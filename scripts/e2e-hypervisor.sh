@@ -173,6 +173,55 @@ run_scenario() {
   return 0
 }
 
+# vm_cmd <action> <uuid> <host> — send a command that has to succeed.
+vm_cmd() {
+  local code; code=$(api POST /api/command -d "{\"action\":\"$1\",\"vm_uuid\":\"$2\",\"host_id\":\"$3\",\"params\":{}}")
+  [[ $code == 200 ]] && api_body | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("success") is True else 1)' 2>/dev/null \
+    || { bad "$1 returned $code: $(api_body | head -c 300)"; return 1; }
+}
+
+# delete_vm <uuid> <host> — remove a test VM and the disks this harness made
+# for it. Deleting a VM keeps its disk files, so they are deleted by name.
+delete_vm() {
+  local uuid=$1 host=$2 disks path other
+  api GET "/api/vms/$uuid" >/dev/null 2>&1
+  disks=$(api_body | python3 -c 'import json,os,sys
+for d in json.load(sys.stdin).get("all_disks") or []:
+    if d.get("device") == "disk" and os.path.basename(d.get("path","")).startswith("e2eharness-"): print(d["path"])' 2>/dev/null)
+  api POST /api/command -d "{\"action\":\"FORCESTOP\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$host\",\"params\":{}}" >/dev/null
+  sleep 2
+  vm_cmd DELETE_VM "$uuid" "$host" || return 1
+  while IFS= read -r path; do
+    [[ -z $path ]] && continue
+    local code; code=$(api DELETE "/api/storage/file?host=$host&path=$path")
+    [[ $code == 200 ]] || note "disk $path on $host was not deleted ($code)"
+    # A VM that was migrated live leaves its old disk on the other host.
+    for other in "$KVMC_HOST" "${KVMC_PEER:-}"; do
+      [[ -z $other || $other == "$host" ]] || api DELETE "/api/storage/file?host=$other&path=$path" >/dev/null
+    done
+  done <<<"$disks"
+}
+
+# wait_drained <uuid> <since> — wait until the VM has left KVMC_HOST. Ends early
+# with the reason when a drain that began after <since> has failed for it.
+wait_drained() {
+  local uuid=$1 since=$2 deadline=$((SECONDS + 1200)) name why
+  while (( SECONDS < deadline )); do
+    api GET "/api/vms/$uuid" >/dev/null
+    name=$(api_body | python3 -c 'import json,sys
+v=json.load(sys.stdin); print("" if v.get("host_id") != sys.argv[1] else v.get("name",""))' "$KVMC_HOST" 2>/dev/null) || { sleep 2; continue; }
+    [[ -z $name ]] && return 0
+    api GET /api/migrations >/dev/null
+    why=$(api_body | python3 -c 'import json,sys
+for m in json.load(sys.stdin):
+    if m["vm_name"] == sys.argv[1] and m["started_at"] >= int(sys.argv[2]) and m["status"] == "failed": print(m.get("error") or "no reason given"); break' "$name" "$since" 2>/dev/null)
+    [[ -z $why ]] || { bad "drain failed: $why"; return 1; }
+    sleep 2
+  done
+  bad "drain did not move the VM within 20 min"
+  return 1
+}
+
 # ── cleanup ───────────────────────────────────────────────────────
 # Runs at the end of the suite. Removes any test VMs / pools / flags
 # the run created. Best-effort — failures are logged but not fatal.
@@ -190,10 +239,7 @@ try:    print(json.load(sys.stdin).get("host_id",""))
 except: print("")' 2>/dev/null)
     [[ -n $live ]] && cur_host=$live
     [[ -z $cur_host ]] && cur_host=$KVMC_HOST
-    api POST /api/command -d "{\"action\":\"FORCESTOP\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$cur_host\",\"params\":{}}" >/dev/null
-    sleep 2
-    api POST /api/command -d "{\"action\":\"DELETE_VM\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$cur_host\",\"params\":{\"remove_disks\":\"true\"}}" >/dev/null
-    note "deleted VM $uuid (on $cur_host)"
+    delete_vm "$uuid" "$cur_host" && note "deleted VM $uuid and its disks (on $cur_host)"
   done
   for pool in "${CREATED_POOLS[@]:-}"; do
     [[ -z $pool ]] && continue
@@ -237,10 +283,7 @@ for v in json.load(sys.stdin):
     uuid=${row%%|*}
     host=${row#*|}
     [[ -z $host ]] && host=$KVMC_HOST
-    api POST /api/command -d "{\"action\":\"FORCESTOP\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$host\",\"params\":{}}" >/dev/null
-    sleep 2
-    api POST /api/command -d "{\"action\":\"DELETE_VM\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$host\",\"params\":{\"remove_disks\":\"true\"}}" >/dev/null
-    note "swept VM $uuid (on $host)"
+    delete_vm "$uuid" "$host" && note "swept VM $uuid and its disks (on $host)"
   done <<<"$rows"
   # Pools: also fleet-wide. /api/storage with no host filter returns
   # every pool keyed by (host_id, name); sweep each one on its own host.
@@ -402,15 +445,15 @@ phase_C1_vm_create() {
 phase_C2_vm_state_transitions() {
   local uuid; uuid=$(cat "$OUTDIR/.vm_uuid" 2>/dev/null) || { bad "no VM from C1"; return 1; }
   # virt-install boots the VM running; FORCESTOP it first.
-  api POST /api/command -d "{\"action\":\"FORCESTOP\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{}}" >/dev/null
+  vm_cmd FORCESTOP "$uuid" "$KVMC_HOST" || return 1
   sleep 5
-  api POST /api/command -d "{\"action\":\"START\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{}}" >/dev/null
+  vm_cmd START "$uuid" "$KVMC_HOST" || return 1
   sleep 8
   api GET "/api/vms/$uuid" >/dev/null
   local s; s=$(api_body | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state",""))')
   [[ $s == running ]] || { bad "after START expected running got $s"; return 1; }
   ok "STOP→START transitioned to running"
-  api POST /api/command -d "{\"action\":\"RESTART\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{}}" >/dev/null
+  vm_cmd RESTART "$uuid" "$KVMC_HOST" || return 1
   sleep 6
   api GET "/api/vms/$uuid" >/dev/null
   s=$(api_body | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state",""))')
@@ -691,16 +734,15 @@ phase_F2_drain_live() {
   vm_name=$(api_body | python3 -c 'import json,sys;print(json.load(sys.stdin).get("name",""))')
   api POST /api/command -d "{\"action\":\"START\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{}}" >/dev/null
   sleep 8
-  local code
+  local code since; since=$(date +%s)
   code=$(api POST "/api/hosts/$KVMC_HOST/maintenance/enter" -d '{"reason":"e2e drain live","drain":true,"mode":"live"}')
   [[ $code == 200 ]] || { bad "enter maint+drain status $code"; return 1; }
   ok "entered maintenance with drain=live"
   # Drain runs sequentially per VM. With H1 having moved the C1 VM
   # off first, this drain only has F2's single VM to handle. 20 min
   # is generous safety for emulated qemu (real KVM finishes in <60s).
-  if ! wait_until 1200 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/vms/$uuid' | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get(\"host_id\") != \"$KVMC_HOST\" else 1)'"; then
+  if ! wait_drained "$uuid" "$since"; then
     api POST "/api/hosts/$KVMC_HOST/maintenance/exit" >/dev/null
-    bad "drain did not move VM within 20 min"
     return 1
   fi
   api GET "/api/vms/$uuid" >/dev/null
@@ -720,13 +762,12 @@ phase_F3_drain_offline() {
   # exercises the right path.
   api POST /api/command -d "{\"action\":\"FORCESTOP\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{}}" >/dev/null
   sleep 4
-  local code
+  local code since; since=$(date +%s)
   code=$(api POST "/api/hosts/$KVMC_HOST/maintenance/enter" -d '{"reason":"e2e drain offline","drain":true,"mode":"offline"}')
   [[ $code == 200 ]] || { bad "enter maint+drain status $code"; return 1; }
   ok "entered maintenance with drain=offline"
-  if ! wait_until 1200 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/vms/$uuid' | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get(\"host_id\") != \"$KVMC_HOST\" else 1)'"; then
+  if ! wait_drained "$uuid" "$since"; then
     api POST "/api/hosts/$KVMC_HOST/maintenance/exit" >/dev/null
-    bad "offline drain did not move VM within 20 min"
     return 1
   fi
   api GET "/api/vms/$uuid" >/dev/null
