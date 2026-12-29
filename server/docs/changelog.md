@@ -23,6 +23,7 @@ history for per-commit detail.
 - Administrators can record an observed success or failure for a stranded (`unknown`) command through `POST /api/admin/command-log/resolve`. Resolutions retain the actor and note, wait for persistence before acknowledgement, and prevent late agent outcomes from replacing the decision.
 
 ### Fixed
+- Offline migration writes its temporary disk copies below `/var/tmp` instead of `/tmp`, which is held in memory on some hosts. The source host needs free space there for the compressed disk. Upgrade agents to get this.
 - Changing the host in Create VM clears the ISO, import disk, bridge, storage pool and OS variant chosen for the previous host, so they can no longer be submitted to a host that does not have them.
 - Server Compose services use an init process and a bounded in-process TLS health probe, avoiding external TLS helper processes. Health status alone does not automatically restart an unhealthy container.
 - MongoDB saves replace retained records without clearing the collection first. Obsolete users relinquish usernames needed by recreated identities; retained IDs are never deleted by that cleanup. Saves remain nontransactional across records and collections.
