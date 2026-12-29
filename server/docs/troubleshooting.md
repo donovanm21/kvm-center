@@ -88,7 +88,7 @@ via `params.watchdog_seconds=<int>`.
 | `DELETE_SNAPSHOT` | 30 min | qemu-img commit can be slow on big VMs. |
 | `REVERT_SNAPSHOT` | 5 min | Rare slow case. |
 | `MIGRATE` (live) | 60 min | Includes convergence loop. |
-| `OFFLINE_MIGRATE` | 90 min | Disk transfer; huge VMs need headroom. |
+| `OFFLINE_MIGRATE` | 90 min | Checks and start only. The copy that follows has no limit. |
 | `EDIT_VM` (no shutdown) | 30 s | Pure XML edit. |
 | `EDIT_VM` (`allow_shutdown=true`) | 5 min | Includes ACPI shutdown + restart. |
 | `CHANGE_MEDIA`, `DELETE_VM` | 30–60 s | |

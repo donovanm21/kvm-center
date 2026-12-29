@@ -95,7 +95,7 @@ func pollFor(t *testing.T, report func(n int32) string) models.MigrationRecord {
 	defer agent.Close()
 	rec := &models.MigrationRecord{ID: "this", VMName: "one", SourceHost: "source", DestHost: "target", Mode: "offline", Status: "running"}
 	s.AddMigration(rec)
-	pollMigrationStatusEvery(s, rec, strings.TrimPrefix(agent.URL, "http://"), time.Millisecond, 100*time.Millisecond)
+	pollMigrationStatusEvery(s, rec, strings.TrimPrefix(agent.URL, "http://"), time.Millisecond, 100*time.Millisecond, 200*time.Millisecond)
 	return theMigration(t, s)
 }
 
@@ -128,6 +128,30 @@ func TestMigrationPollerGivesUp(t *testing.T) {
 	})
 	if m.Status != "failed" || !strings.Contains(m.Error, "check on which host") {
 		t.Errorf("no longer reported: %s, %q", m.Status, m.Error)
+	}
+}
+
+// A copy can take hours. Only an agent that is silent ends the wait.
+func TestMigrationPollerHasNoLimitForTheCopy(t *testing.T) {
+	const active = `{"active":true,"migration_id":"this","vm_name":"one","phase":"transfer"}`
+	started := time.Now()
+	m := pollFor(t, func(int32) string {
+		if time.Since(started) < 600*time.Millisecond {
+			return active
+		}
+		return `{"active":false,"migration_id":"this","vm_name":"one","phase":"complete"}`
+	})
+	if m.Status != "complete" {
+		t.Errorf("record is %s, %q", m.Status, m.Error)
+	}
+	m = pollFor(t, func(n int32) string {
+		if n < 4 {
+			return active
+		}
+		return "command authentication failed"
+	})
+	if m.Status != "failed" || !strings.Contains(m.Error, "cannot be reached; check on which host") {
+		t.Errorf("silent agent: %s, %q", m.Status, m.Error)
 	}
 }
 
