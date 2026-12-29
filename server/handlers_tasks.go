@@ -99,7 +99,7 @@ func handleTaskByID(store *Store) http.HandlerFunc {
 			return
 		}
 		u := userFromRequest(r)
-		isAdmin := u != nil && hasPermission(store, u, models.PermUserManage)
+		isAdmin := u != nil && requestAllows(store, r, models.PermUserManage)
 		for _, e := range store.commandLog.List(0) {
 			if e.RequestID != id {
 				continue
@@ -208,7 +208,7 @@ func visibleTasks(store *Store, r *http.Request, limit int) []*models.CommandLog
 	if u == nil {
 		return nil
 	}
-	if hasPermission(store, u, models.PermUserManage) {
+	if requestAllows(store, r, models.PermUserManage) {
 		return all
 	}
 	out := all[:0]

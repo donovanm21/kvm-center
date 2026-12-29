@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // Server-Sent Events fan-out.
@@ -140,8 +142,17 @@ func (h *SSEHub) Publish(typ string, payload map[string]any) {
 	}
 }
 
+// eventPermission names the permission needed to see what an event is about.
+// Without it a subscriber still gets the event, to refresh what it shows.
+var eventPermission = map[string]string{
+	EventInventory:       models.PermHostView,
+	EventMigration:       models.PermVMView,
+	EventCommand:         models.PermVMView,
+	EventCommandProgress: models.PermVMView,
+}
+
 // handleSSEEvents is the long-lived /api/events handler.
-func handleSSEEvents(hub *SSEHub) http.HandlerFunc {
+func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
@@ -185,7 +196,8 @@ func handleSSEEvents(hub *SSEHub) http.HandlerFunc {
 					return
 				}
 				var data []byte
-				if ev.Payload != nil {
+				perm := eventPermission[ev.Type]
+				if ev.Payload != nil && (perm == "" || requestAllows(store, r, perm)) {
 					var err error
 					data, err = json.Marshal(ev.Payload)
 					if err != nil {

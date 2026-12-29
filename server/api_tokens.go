@@ -326,6 +326,11 @@ func handleAPITokens(store *Store) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			if err := scopesWithinToken(r, req.Scopes); err != nil {
+				audit(store, r, AuditTokenCreate, "token/"+req.Name, map[string]string{"kind": "system"}, false, err.Error())
+				writeError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			full, t, err := store.CreateAPIToken(req.Name, u.ID, "system", exp, req.Scopes)
 			if err != nil {
 				audit(store, r, AuditTokenCreate, "token/"+req.Name, map[string]string{"kind": "system"}, false, err.Error())

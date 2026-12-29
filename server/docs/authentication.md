@@ -70,6 +70,11 @@ The wildcard `admin` in a scope list means "every perm the owner
 holds" — use it on full-access tokens you don't want to enumerate,
 not as a way to escalate.
 
+A token with scopes (other than `admin`) can't manage its owner's
+account: listing, creating or revoking the owner's tokens and changing
+the second factor answer 403. With `user.manage` it can create system
+tokens, but only with scopes it has itself.
+
 Pick scopes when minting:
 
 - **Web UI** — Settings → API Tokens, or User menu → My API tokens.
