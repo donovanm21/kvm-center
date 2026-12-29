@@ -107,7 +107,10 @@ func TestRestartKeepsAMigrationThatJustBegan(t *testing.T) {
 		}
 		return migrations, commands
 	}
-	file := func(s *Store) { s.backend = NewJSONBackend(filepath.Join(t.TempDir(), "data.json")) }
+	file := func(s *Store) {
+		s.saveWG.Wait()
+		s.backend = NewJSONBackend(filepath.Join(t.TempDir(), "data.json"))
+	}
 	s := newTestStore(t)
 	file(s)
 	rec := &models.MigrationRecord{ID: "a", VMName: "web", SourceHost: "hv1", DestHost: "hv2", Status: "running"}
@@ -138,7 +141,9 @@ func TestRestartKeepsAMigrationThatJustBegan(t *testing.T) {
 	}))
 	defer agent.Close()
 	_, port, _ := net.SplitHostPort(agent.Listener.Addr().String())
+	s.mu.Lock()
 	s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
+	s.mu.Unlock()
 	if w := command("1", "source", "fixture-uuid", "START"); w.Code != http.StatusOK || !strings.Contains(before, "START") {
 		t.Errorf("%d %s, in the file during the command: %q", w.Code, w.Body, before)
 	}
