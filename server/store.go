@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"kvm-center/internal/growprotocol"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -486,14 +488,19 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 	}
 
 	// Stamp host_id onto VMs coming from agent (it may omit it).
-	vms := make([]*models.VM, len(p.VMs))
+	vms := make([]*models.VM, 0, len(p.VMs))
+	listed := map[string]bool{}
 	type stateTransition struct {
 		uuid, name, host string
 		from, to         models.VMState
 	}
 	var transitions []stateTransition
-	for i := range p.VMs {
-		v := p.VMs[i]
+	for _, v := range p.VMs {
+		id := cmp.Or(strings.ToLower(v.UUID), "|"+v.Name)
+		if listed[id] {
+			continue // libvirt has no two VMs with one UUID or name; see distinctPools
+		}
+		listed[id] = true
 		v.HostID = p.HostID
 		if v.Networks == nil {
 			v.Networks = []models.VMNetwork{}
@@ -512,7 +519,7 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 			}
 		}
 		s.applyVMSideData(&v)
-		vms[i] = &v
+		vms = append(vms, &v)
 		// Track VM state transitions so the dispatcher can fire
 		// vm.crashed / vm.recovered notifications. Skip the first
 		// observation (prev unset) — otherwise every VM appears to
@@ -536,6 +543,7 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 		pool.HostID = p.HostID
 		pools[i] = &pool
 	}
+	pools = distinctPools(p.HostID, pools)
 	if p.LibvirtError == "" {
 		s.storage[p.HostID] = pools
 	} else {
@@ -625,6 +633,23 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 		}
 	})
 	return nil
+}
+
+// distinctPools leaves out the pools that cannot be told from others. The server
+// saves and backs up everything or nothing, so one such pool would stop that for
+// all the others too.
+func distinctPools(host string, pools []*models.StoragePool) []*models.StoragePool {
+	named := map[string]bool{}
+	return slices.DeleteFunc(pools, func(p *models.StoragePool) bool {
+		if p != nil && p.Name != "" && !strings.Contains(host+p.Name, "|") && !named[p.Name] {
+			named[p.Name] = true
+			return false
+		}
+		if p != nil && shouldLogTelemetry("pool|"+host) {
+			log.Printf("storage pool %q on %s is left out: a pool needs a name of its own without \"|\"", p.Name, host)
+		}
+		return true
+	})
 }
 
 // applyVMSideData rehydrates notes and merges guest-tools data onto a VM record.

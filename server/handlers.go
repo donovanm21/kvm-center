@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -330,6 +331,11 @@ func sameCommand(e *models.CommandLogEntry, action, actorID string, req models.A
 	return maps.Equal(recorded, asked)
 }
 
+// plainKey is what a name in a map from outside may look like. The names become
+// field names in MongoDB, which does not take all of them: one that it refuses
+// would stop all saving.
+var plainKey = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // POST /api/command — proxy a lifecycle command to the target agent.
 func handleCommand(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +347,17 @@ func handleCommand(store *Store) http.HandlerFunc {
 		var req models.APICommandRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+
+		for key := range req.Params {
+			if !plainKey.MatchString(key) {
+				writeError(w, http.StatusBadRequest, "params has a name that no action knows")
+				return
+			}
+		}
+		if req.RequestID = cmp.Or(req.RequestID, r.Header.Get("X-Request-Id")); len(req.RequestID) > 256 {
+			writeError(w, http.StatusBadRequest, "request_id can have 256 characters at most")
 			return
 		}
 
@@ -359,11 +376,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 		//      the cached reply on replay, so a dropped response +
 		//      client retry doesn't double-execute the command.
 		if req.RequestID == "" {
-			if h := r.Header.Get("X-Request-Id"); h != "" {
-				req.RequestID = h
-			} else {
-				req.RequestID = NewRequestID()
-			}
+			req.RequestID = NewRequestID()
 		}
 		w.Header().Set("X-Request-Id", req.RequestID)
 		asked := maps.Clone(req.Params) // the server adds to them below
@@ -1148,6 +1161,8 @@ func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAd
 	finalizeMigration(store, rec, "failed", "migration timed out after 90 minutes")
 }
 
+const maxVMNote = 64 << 10
+
 // POST /api/vms/notes — update the editable notes field for a VM, keyed by UUID.
 func handleVMNotes(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -1165,6 +1180,14 @@ func handleVMNotes(store *Store) http.HandlerFunc {
 		}
 		if req.UUID == "" {
 			writeError(w, http.StatusBadRequest, "uuid required")
+			return
+		}
+		if len(req.Notes) > maxVMNote {
+			writeError(w, http.StatusRequestEntityTooLarge, "a note can have 64 KiB at most")
+			return
+		}
+		if store.GetVMByUUID(req.UUID) == nil {
+			writeError(w, http.StatusNotFound, "vm not found")
 			return
 		}
 		store.SetVMNotes(req.UUID, req.Notes)

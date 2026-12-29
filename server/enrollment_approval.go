@@ -39,6 +39,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -317,6 +318,7 @@ func handleEnrolmentRequest(store *Store, ca *ClusterCA) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
+		maps.DeleteFunc(req.SystemInfo, func(key, _ string) bool { return !plainKey.MatchString(key) })
 		req.HostID = strings.TrimSpace(req.HostID)
 		req.CSR = strings.TrimSpace(req.CSR)
 		if req.HostID == "" || req.CSR == "" {

@@ -371,6 +371,7 @@ func (s *Store) DeleteRole(id string) error {
 // ── Sessions ────────────────────────────────────────────────────────
 
 func (s *Store) CreateSession(userID, userAgent string) (*models.Session, error) {
+	userAgent = strings.ToValidUTF8(userAgent[:min(len(userAgent), 512)], "") // the browser can send anything
 	tok, err := newSessionToken()
 	if err != nil {
 		return nil, err

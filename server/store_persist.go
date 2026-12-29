@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log"
+	"maps"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -324,9 +325,16 @@ func (s *Store) load() {
 	}
 	if d.Storage != nil {
 		s.storage = d.Storage
+		for host, pools := range s.storage {
+			s.storage[host] = distinctPools(host, pools)
+		}
 	}
 	if d.VMNotes != nil {
 		s.vmNotes = d.VMNotes
+		// Earlier versions stored a note for anything that was sent as a UUID.
+		maps.DeleteFunc(s.vmNotes, func(uuid, _ string) bool {
+			return uuid == "" || uuid != strings.ToLower(strings.TrimSpace(uuid))
+		})
 	}
 	if d.GuestData != nil {
 		s.guestData = d.GuestData
