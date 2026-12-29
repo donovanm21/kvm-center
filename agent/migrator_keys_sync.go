@@ -6,11 +6,11 @@ package main
 // at startup and includes it in every telemetry payload. The server
 // aggregates the pubkeys of all active hosts and serves them back at
 // /api/agents/migrator-authorized-keys. This sync goroutine pulls
-// that blob hourly and overwrites the local authorized_keys, so:
+// that blob every minute and overwrites the local authorized_keys, so:
 //
 //   - A new host's pubkey lands in the fleet on the first telemetry
 //     tick and is mirrored into every other host's authorized_keys
-//     within the hour.
+//     within a minute or two.
 //   - A retired host is excluded from the server's response and so
 //     evaporates from every authorized_keys file on the next tick.
 //
@@ -20,21 +20,14 @@ package main
 // root, not the migrator account.
 
 import (
-	"io"
 	"log"
-	"net/http"
 	"os"
-	"os/user"
-	"strconv"
 	"strings"
-	"time"
 )
 
-const (
-	migratorPubkeyPath         = "/var/lib/kvm-migrator/.ssh/id_ed25519.pub"
-	migratorAuthorizedKeysPath = "/var/lib/kvm-migrator/.ssh/authorized_keys"
-	migratorKeysRefreshTick    = 1 * time.Hour
-)
+const migratorPubkeyPath = "/var/lib/kvm-migrator/.ssh/id_ed25519.pub"
+
+var migratorAuthorizedKeysPath = "/var/lib/kvm-migrator/.ssh/authorized_keys"
 
 // cachedMigratorPubkey holds the single-line OpenSSH pubkey for the
 // kvm-migrator user on this host. Populated once at startup; included
@@ -100,53 +93,9 @@ func startMigratorKeysSync(serverURL string) {
 	if serverURL == "" {
 		return
 	}
-	go func() {
-		// 30 s warm-up so the first telemetry tick lands first; the
-		// server can't include our pubkey in the response until we've
-		// reported it.
-		time.Sleep(30 * time.Second)
-		for {
-			if err := pullMigratorAuthorizedKeys(serverURL); err != nil {
-				log.Printf("migrator-keys: refresh failed: %v", err)
-			}
-			time.Sleep(migratorKeysRefreshTick)
-		}
-	}()
+	go refreshMigratorFile("migrator-keys", func() error { return pullMigratorAuthorizedKeys(serverURL) })
 }
 
 func pullMigratorAuthorizedKeys(serverURL string) error {
-	client := &http.Client{
-		Timeout:   10 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: agentServerTLSConfig()},
-	}
-	resp, err := client.Get(serverURL + "/api/agents/migrator-authorized-keys")
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	if len(body) == 0 {
-		// Server has no pubkeys yet (fresh cluster, this agent
-		// hasn't reported its own pubkey yet). Skip rather than
-		// truncate the existing authorized_keys.
-		return nil
-	}
-	tmp := migratorAuthorizedKeysPath + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
-		return err
-	}
-	if u, err := user.Lookup("kvm-migrator"); err == nil {
-		if uid, _ := strconv.Atoi(u.Uid); uid > 0 {
-			if gid, _ := strconv.Atoi(u.Gid); gid > 0 {
-				_ = os.Chown(tmp, uid, gid)
-			}
-		}
-	}
-	return os.Rename(tmp, migratorAuthorizedKeysPath)
+	return pullMigratorFile(serverURL+"/api/agents/migrator-authorized-keys", migratorAuthorizedKeysPath, 0o600)
 }

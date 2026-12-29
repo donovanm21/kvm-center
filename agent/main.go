@@ -155,12 +155,12 @@ func main() {
 	go startLifecycleWatcher(liveCtx, *serverURL, *cmdPort)
 	// v5.46.0: refresh /var/lib/kvm-migrator/.ssh/known_hosts from
 	// the operator-curated content on the server. Once at startup
-	// (after a 30 s warm-up) and again every hour.
+	// (after a 30 s warm-up) and again every minute.
 	startKnownHostsSync(*serverURL)
 	// v5.55.4: read the local kvm-migrator pubkey once so every
 	// telemetry payload can carry it, then launch the periodic
 	// authorized_keys reconciler so a newly enrolled host gets
-	// trusted across the fleet within the hour.
+	// trusted across the fleet within a minute or two.
 	loadMigratorPubkey()
 	startMigratorKeysSync(*serverURL)
 	// Within a minute of a revocation, this host refuses the revoked one.
@@ -168,7 +168,7 @@ func main() {
 	// v5.56.1: read this host's SSH server pubkeys once so every
 	// telemetry payload can carry them. The existing
 	// startKnownHostsSync above already polls the server for the
-	// reconciled fleet known_hosts blob each hour.
+	// reconciled fleet known_hosts blob each minute.
 	loadSSHHostKeys()
 
 	// Collect and send telemetry immediately, then on interval.

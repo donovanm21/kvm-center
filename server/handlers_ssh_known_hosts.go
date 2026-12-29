@@ -84,7 +84,7 @@ func handleSSHKnownHostsPut(store *Store) http.HandlerFunc {
 // (not in removedHosts) contributes one line per reported
 // SSHHostKeys entry, in the standard known_hosts format
 // `<host>,<ip> <key>`. Agents reconcile this whole blob into
-// `/var/lib/kvm-migrator/.ssh/known_hosts` on the hourly tick — so
+// `/var/lib/kvm-migrator/.ssh/known_hosts` every minute — so
 // a reinstalled host's rotated SSH host key replaces the stale
 // entry across the fleet without operator intervention. This is the
 // companion to v5.55.4's MigratorPubkey mesh: that one handles

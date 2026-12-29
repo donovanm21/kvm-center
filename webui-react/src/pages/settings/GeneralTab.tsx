@@ -77,10 +77,9 @@ export function GeneralTab() {
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>Strict SSH host-key checking</div>
             <div style={helpStyle}>
               Forces the agent's SSH-transport migration paths (offline scp, fallback live qemu+ssh) to dial
-              with <code>StrictHostKeyChecking=yes</code>. Operators must populate{' '}
-              <code>/var/lib/kvm-migrator/.ssh/known_hosts</code> on every agent first, otherwise SSH
-              migrations refuse with "host key verification failed". Recommended on shared management
-              networks; the default off matches the legacy posture audit-logged in v5.37.1.
+              with <code>StrictHostKeyChecking=yes</code>. The agents report the SSH host keys of their hosts and
+              get those of all others from the server. Recommended on shared management networks. While it is
+              off, a migration over SSH does not check which host answers.
             </div>
           </div>
           <Toggle
