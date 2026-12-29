@@ -54,7 +54,7 @@ undefine)
   known "$1"; nvram=$(sed -n "s/.*<nvram[^>]*>\\([^<]*\\)<.*/\\1/p" "$vms/$1/xml")
   [ -z "$nvram" ] || case "$*" in *--nvram*) rm -f "$nvram" ;; *) echo "error: cannot undefine domain with nvram" >&2; exit 1 ;; esac
   rm -r "$vms/$1" ;;
-dominfo) known "$1"; echo "Name:           $1"; echo "Autostart:      $([ -e "$vms/$1/autostart" ] && echo enable || echo disable)"; echo "Autostart Once: enable" ;;
+dominfo) known "$1"; echo "Name:           $1"; echo "Autostart:      $([ -e "$vms/$1/autostart" ] && echo enable || echo disable)"; echo "Autostart Once: enable"; echo "Managed save:   $([ -e "$vms/$1/saved" ] && echo yes || echo no)" ;;
 autostart) known "$1"; : >"$vms/$1/autostart" ;;
 snapshot-list) n=$(last "$@"); known "$n"; cat "$vms/$n/snapshots" 2>/dev/null; echo ;;
 list) case "$*" in *--uuid*) cat "$vms"/*/uuid 2>/dev/null; : ;; *) ls "$vms" ;; esac ;;
@@ -649,6 +649,7 @@ func TestOfflineMigrationRefusesToLoseState(t *testing.T) {
 		"TPM": {func(f fakeHosts) {
 			f.change("src", "web", cdrom, "<tpm model='tpm-crb'><backend type='emulator' version='2.0'/></tpm>\n"+cdrom)
 		}, "virtual TPM"},
+		"saved memory": {func(f fakeHosts) { f.write("src/vms/web/saved", "") }, "is saved"},
 		"UEFI variables on the network": {func(f fakeHosts) {
 			f.change("src", "web", "<devices>", "<os><nvram type='network'><source protocol='iscsi' name='x'/></nvram></os>\n<devices>")
 		}, "UEFI variables"},
