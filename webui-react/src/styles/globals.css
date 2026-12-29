@@ -670,6 +670,10 @@ body.light-mode .recent-tasks {
   box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.12);
 }
 .recent-tasks-header {
+  width: 100%;
+  border: none;
+  font-family: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -718,7 +722,7 @@ body.light-mode .recent-tasks-header { background: var(--surface-2); }
 }
 .recent-task-row:nth-child(odd) { background: rgba(255, 255, 255, 0.015); }
 body.light-mode .recent-task-row:nth-child(odd) { background: rgba(0, 0, 0, 0.02); }
-.recent-task-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-task-row > span, .recent-task-row > .task-action { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-task-row > .task-progress { overflow: visible; white-space: normal; }
 .task-cancel-btn {
   background: transparent;
@@ -735,7 +739,7 @@ body.light-mode .recent-task-row:nth-child(odd) { background: rgba(0, 0, 0, 0.02
 .task-cancel-btn:hover { background: rgba(248,81,73,0.12); }
 .task-cancel-spacer { display: block; width: 22px; }
 .recent-task-row:hover { background: var(--surface-hover, rgba(255,255,255,0.03)); }
-.recent-task-row .task-action { font-weight: 600; }
+.recent-task-row .task-action { font: inherit; font-weight: 600; color: inherit; text-align: left; padding: 0; border: none; background: none; cursor: pointer; }
 .recent-task-row .task-target { font-family: var(--font-mono, monospace); font-size: 12px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-task-row .task-progress {
   position: relative;

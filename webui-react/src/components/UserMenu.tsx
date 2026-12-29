@@ -10,6 +10,7 @@ export function UserMenu() {
   const [security, setSecurity] = useState(false);
   const [tokens, setTokens] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const avatar = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -20,6 +21,18 @@ export function UserMenu() {
     return () => document.removeEventListener('click', onDoc);
   }, [open]);
 
+  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      setOpen(false);
+      avatar.current?.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const items = [...e.currentTarget.querySelectorAll('button')];
+      const step = e.key === 'ArrowDown' ? 1 : items.length - 1;
+      items[(items.indexOf(document.activeElement as HTMLButtonElement) + step) % items.length].focus();
+    }
+  };
+
   if (!user) return null;
 
   const initials = (user.username || '?').slice(0, 2).toUpperCase();
@@ -29,29 +42,35 @@ export function UserMenu() {
     <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
       <button
         type="button"
+        ref={avatar}
         aria-label="User menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         style={avatarStyle}
       >
         {initials}
       </button>
       {open && (
-        <div style={menuStyle} role="menu">
+        <div style={menuStyle} role="menu" onKeyDown={onMenuKey}>
           <div style={headerStyle}>
             <div style={{ fontWeight: 600, color: 'var(--text-strong)' }}>{user.username}</div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{roleLabel}</div>
           </div>
-          <div
+          <button
+            type="button"
             role="menuitem"
             style={itemStyle}
+            autoFocus
             onClick={() => {
               setOpen(false);
               setSecurity(true);
             }}
           >
             <LockIcon /> Security &amp; 2FA
-          </div>
-          <div
+          </button>
+          <button
+            type="button"
             role="menuitem"
             style={itemStyle}
             onClick={() => {
@@ -60,8 +79,9 @@ export function UserMenu() {
             }}
           >
             <KeyIcon /> My API tokens
-          </div>
-          <div
+          </button>
+          <button
+            type="button"
             role="menuitem"
             style={{ ...itemStyle, color: '#F85149' }}
             onClick={() => {
@@ -70,7 +90,7 @@ export function UserMenu() {
             }}
           >
             <SignOutIcon /> Sign out
-          </div>
+          </button>
         </div>
       )}
       <SecurityModal open={security} onClose={() => setSecurity(false)} />
@@ -134,6 +154,11 @@ const headerStyle: React.CSSProperties = {
   fontSize: 13,
 };
 const itemStyle: React.CSSProperties = {
+  width: '100%',
+  border: 'none',
+  background: 'none',
+  fontFamily: 'inherit',
+  textAlign: 'left',
   display: 'flex',
   alignItems: 'center',
   gap: 10,

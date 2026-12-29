@@ -118,26 +118,27 @@ export function RecentTasks() {
   // recent history.
 
   // v5.48.6: click-outside the expanded pane collapses it. Skipped
-  // while collapsed (no listener overhead). Modal portals are
-  // excluded so detail / cancel-confirm modals don't dismiss the
-  // pane behind them.
+  // while collapsed (no listener overhead), and while the detail or the
+  // cancel dialog of a task is open: a click there must not dismiss the
+  // pane behind it.
+  const dialogOpen = !!openTask || !!confirmCancel;
   useEffect(() => {
-    if (collapsed) return;
+    if (collapsed || dialogOpen) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
       if (paneRef.current && paneRef.current.contains(target)) return;
-      const modal = (target as Element).closest?.('.modal, .modal-content, .kvm-modal');
-      if (modal) return;
       setCollapsed(true);
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [collapsed]);
+  }, [collapsed, dialogOpen]);
 
   if (isError) return null; // gracefully hide on auth issues
 
   const entries = data?.entries ?? [];
+  // The newest state of the task whose details are open.
+  const shownTask = openTask && (entries.find((e) => e.request_id === openTask.request_id) ?? openTask);
   const inFlight = entries.filter((e) => e.outcome === 'pending');
 
   if (entries.length === 0) return null;
@@ -148,18 +149,18 @@ export function RecentTasks() {
         ref={paneRef}
         className={'recent-tasks' + (collapsed ? ' collapsed' : '')}
       >
-        <header
+        <button
+          type="button"
           className="recent-tasks-header"
           onClick={() => setCollapsed((v) => !v)}
-          role="button"
-          tabIndex={0}
+          aria-expanded={!collapsed}
         >
           <span>Recent Tasks</span>
           {inFlight.length > 0 && (
             <span className="recent-tasks-badge">{inFlight.length} running</span>
           )}
           <span className="recent-tasks-toggle">{collapsed ? '▲' : '▼'}</span>
-        </header>
+        </button>
         {!collapsed && (
           <ul className="recent-tasks-list">
             {entries.slice(0, 8).map((e) => (
@@ -168,7 +169,8 @@ export function RecentTasks() {
                 className={'recent-task-row ' + outcomeClass(e.outcome)}
                 onClick={() => setOpenTask(e)}
               >
-                <span className="task-action">{e.action}</span>
+                {/* For the keyboard; its click reaches the row. */}
+                <button type="button" className="task-action">{e.action}</button>
                 <span className="task-target">
                   {e.vm_name || e.host_id}
                 </span>
@@ -248,51 +250,51 @@ export function RecentTasks() {
           </p>
         </Modal>
       )}
-      {openTask && (
+      {shownTask && (
         <Modal
           open
-          title={`Task ${openTask.request_id}`}
+          title={`Task ${shownTask.request_id}`}
           onClose={() => setOpenTask(null)}
         >
           <dl className="task-detail">
             <dt>Action</dt>
-            <dd>{openTask.action}</dd>
+            <dd>{shownTask.action}</dd>
             <dt>Target</dt>
             <dd>
-              {openTask.vm_name ? `${openTask.vm_name} on ${openTask.host_id}` : openTask.host_id}
+              {shownTask.vm_name ? `${shownTask.vm_name} on ${shownTask.host_id}` : shownTask.host_id}
             </dd>
             <dt>Outcome</dt>
-            <dd className={outcomeClass(openTask.outcome)}>{openTask.outcome}</dd>
+            <dd className={outcomeClass(shownTask.outcome)}>{shownTask.outcome}</dd>
             <dt>Submitted</dt>
-            <dd>{new Date(openTask.submitted_at).toLocaleString()}</dd>
-            {openTask.applied_at && (
+            <dd>{new Date(shownTask.submitted_at).toLocaleString()}</dd>
+            {shownTask.applied_at && (
               <>
                 <dt>Completed</dt>
                 <dd>
-                  {new Date(openTask.applied_at).toLocaleString()} ·{' '}
-                  {fmtDuration(openTask.submitted_at, openTask.applied_at)}
+                  {new Date(shownTask.applied_at).toLocaleString()} ·{' '}
+                  {fmtDuration(shownTask.submitted_at, shownTask.applied_at)}
                 </dd>
               </>
             )}
-            {openTask.actor_id && (
+            {shownTask.actor_id && (
               <>
                 <dt>Initiated by</dt>
-                <dd>{openTask.actor_id}</dd>
+                <dd>{shownTask.actor_id}</dd>
               </>
             )}
-            {openTask.message && (
+            {shownTask.message && (
               <>
                 <dt>Message</dt>
-                <dd>{openTask.message}</dd>
+                <dd>{shownTask.message}</dd>
               </>
             )}
-            {openTask.last_progress && (
+            {shownTask.last_progress && (
               <>
                 <dt>Last progress</dt>
                 <dd>
-                  {openTask.last_progress.progress_pct}% · {openTask.last_progress.phase ?? '—'}
-                  {openTask.last_progress.detail && (
-                    <div className="task-progress-detail">{openTask.last_progress.detail}</div>
+                  {shownTask.last_progress.progress_pct}% · {shownTask.last_progress.phase ?? '—'}
+                  {shownTask.last_progress.detail && (
+                    <div className="task-progress-detail">{shownTask.last_progress.detail}</div>
                   )}
                 </dd>
               </>

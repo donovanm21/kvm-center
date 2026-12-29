@@ -117,6 +117,8 @@ export function SortableTH<K extends string>({
   const active = sort.key === colKey;
   return (
     <th
+      scope="col"
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
       onClick={() => onToggle(colKey)}
       style={{
         cursor: 'pointer',
@@ -125,13 +127,28 @@ export function SortableTH<K extends string>({
         ...style,
       }}
     >
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      {/* For the keyboard; its click reaches the header cell. */}
+      <button type="button" style={sortButtonStyle}>
         {label}
         <Chevron dir={active ? sort.dir : null} />
-      </span>
+      </button>
     </th>
   );
 }
+
+const sortButtonStyle: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  color: 'inherit',
+  font: 'inherit',
+  letterSpacing: 'inherit',
+  textTransform: 'inherit',
+  cursor: 'pointer',
+};
 
 function Chevron({ dir }: { dir: SortDir | null }) {
   if (dir === null) {
