@@ -64,6 +64,35 @@ test('the dialog for an ISO stays open when the host refuses the file', async ({
   expect(sent.map(s => s.params.path)).toEqual(['/var/lib/libvirt/images/fixtrue.iso', '/var/lib/libvirt/images/fixture.iso']);
 });
 
+// Deletes the number in a field, types another one and reads what stands there.
+async function retype(field: import('@playwright/test').Locator, value: string) {
+  await field.press('End');
+  for (let i = 0; i < 5; i++) await field.press('Backspace');
+  await field.pressSequentially(value);
+  await expect(field).toHaveValue(value);
+}
+
+test('the numbers of a snapshot policy and of the settings can be typed anew', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/snapshot-policies', []);
+  await page.goto('/snapshots/policies');
+  await page.getByRole('button', { name: /New policy/ }).click();
+  const dialog = page.getByRole('dialog');
+  await retype(dialog.getByRole('spinbutton', { name: 'Interval in minutes' }), '30');
+  await retype(dialog.getByRole('spinbutton', { name: /Retention/ }), '5');
+
+  await mockGet(page, '**/api/settings/audit-shipping', { enabled: true, type: 'syslog', endpoint: 'udp://127.0.0.1:9', batch_size: 50, flush_seconds: 10, syslog_facility: 0 });
+  await page.goto('/settings/audit');
+  const facility = page.getByRole('spinbutton', { name: 'Syslog facility (1-23)' });
+  await expect(facility).toHaveValue('1');
+  await retype(facility, '16');
+  await retype(page.getByRole('spinbutton', { name: 'Batch size (events)' }), '200');
+  await retype(page.getByRole('spinbutton', { name: 'Flush interval (seconds)' }), '30');
+
+  await page.goto('/settings/notifications');
+  await retype(page.getByRole('spinbutton', { name: 'SMTP port' }), '25');
+});
+
 test('a sign-in code can be pasted as "123 456"', async ({ page }) => {
   const sent: any[] = [];
   await page.route('**/api/auth/login', route => {

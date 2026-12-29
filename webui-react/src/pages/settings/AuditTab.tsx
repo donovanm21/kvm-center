@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, apiPut } from '@/api/client';
+import { NumberInput } from '@/components/FormBits';
 import { useAuth } from '@/hooks/useAuth';
 import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
@@ -240,8 +241,8 @@ function ShippingPanel() {
         )}
         {form.type === 'syslog' && (
           <>
-            <FormField label="Syslog facility (0-23)">
-              <input type="number" min={0} max={23} value={form.syslog_facility ?? 1} onChange={(e) => update({ syslog_facility: parseInt(e.target.value, 10) || 1 })} style={input} disabled={!form.enabled} />
+            <FormField label="Syslog facility (1-23)">
+              <NumberInput min={1} max={23} value={form.syslog_facility || 1} onValue={(syslog_facility) => update({ syslog_facility })} style={input} disabled={!form.enabled} />
             </FormField>
             <FormField label="Syslog app name">
               <input type="text" value={form.syslog_app_name ?? 'kvm-center'} onChange={(e) => update({ syslog_app_name: e.target.value })} style={input} disabled={!form.enabled} />
@@ -249,10 +250,10 @@ function ShippingPanel() {
           </>
         )}
         <FormField label="Batch size (events)">
-          <input type="number" min={1} max={1000} value={form.batch_size ?? 50} onChange={(e) => update({ batch_size: parseInt(e.target.value, 10) || 50 })} style={input} disabled={!form.enabled} />
+          <NumberInput min={1} max={1000} value={form.batch_size || 50} onValue={(batch_size) => update({ batch_size })} style={input} disabled={!form.enabled} />
         </FormField>
         <FormField label="Flush interval (seconds)">
-          <input type="number" min={1} max={3600} value={form.flush_seconds ?? 10} onChange={(e) => update({ flush_seconds: parseInt(e.target.value, 10) || 10 })} style={input} disabled={!form.enabled} />
+          <NumberInput min={1} max={3600} value={form.flush_seconds || 10} onValue={(flush_seconds) => update({ flush_seconds })} style={input} disabled={!form.enabled} />
         </FormField>
       </div>
 

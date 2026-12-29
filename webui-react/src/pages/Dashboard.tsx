@@ -6,6 +6,7 @@ import { FleetActivityWidget } from '@/components/FleetActivityWidget';
 import { Pagination } from '@/components/Pagination';
 import { HostStatusPill } from '@/components/StatePill';
 import { useHosts, useStorage, useVMs } from '@/hooks/useInventory';
+import { useDedupedVMs } from '@/hooks/useVMLocks';
 import type { Host, StoragePool, VM } from '@/types';
 
 const HOSTS_PER_PAGE = 10;
@@ -13,6 +14,7 @@ const HOSTS_PER_PAGE = 10;
 export function Dashboard() {
   const hosts = useHosts();
   const vms = useVMs();
+  const uniqueVMs = useDedupedVMs().data ?? [];
   const storage = useStorage();
   const [page, setPage] = useState(1);
 
@@ -32,8 +34,8 @@ export function Dashboard() {
   );
   const onlineHosts = hostList.filter((h) => h.status === 'online');
   const offlineHosts = hostList.filter((h) => h.status === 'offline');
-  const totalVMs = vms.data?.length ?? 0;
-  const running = (vms.data ?? []).filter((v) => v.state === 'running').length;
+  const totalVMs = uniqueVMs.length;
+  const running = uniqueVMs.filter((v) => v.state === 'running').length;
   const stopped = totalVMs - running;
   const avgCPU =
     onlineHosts.length > 0

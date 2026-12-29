@@ -5,12 +5,13 @@ import { apiDelete, apiGet, apiPost, apiPut } from '@/api/client';
 import { Modal } from '@/components/Modal';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { useAuth } from '@/hooks/useAuth';
-import { useFeatures, useVMs } from '@/hooks/useInventory';
+import { useFeatures } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { qk } from '@/queryKeys';
 import { z } from 'zod';
-import { Field } from '@/components/FormBits';
+import { Field, NumberInput } from '@/components/FormBits';
 
 // Policy-name schema: human-readable, but server stores it as-is so
 // we lock against script-injection-shaped strings + long titles. The
@@ -76,7 +77,7 @@ export function SnapshotPolicies() {
     queryFn: () => apiGet<SnapshotPolicy[]>('/api/snapshot-policies'),
     refetchInterval: 60_000,
   });
-  const vms = useVMs();
+  const vms = useDedupedVMs();
 
   const [editing, setEditing] = useState<SnapshotPolicy | null>(null);
 
@@ -320,14 +321,14 @@ function PolicyEditor({
           </div>
           <div style={{ marginTop: 8 }}>
             Every&nbsp;
-            <input type="number" aria-label="Interval in minutes" min={1} value={form.every_minutes} onChange={(e) => update({ every_minutes: parseInt(e.target.value, 10) || 60 })} style={{ ...input, width: 90, display: 'inline-block' }} />
+            <NumberInput aria-label="Interval in minutes" min={1} value={form.every_minutes} onValue={(every_minutes) => update({ every_minutes })} style={{ ...input, width: 90, display: 'inline-block' }} />
             &nbsp;minutes
             <span style={{ marginLeft: 10, color: 'var(--text-faded)', fontSize: 11 }}>({humanInterval(form.every_minutes)})</span>
           </div>
         </Field>
 
         <Field label="Retention (keep last N policy-generated snapshots per VM)">
-          <input type="number" min={1} max={100} value={form.retention_keep} onChange={(e) => update({ retention_keep: parseInt(e.target.value, 10) || 1 })} style={{ ...input, width: 90 }} />
+          <NumberInput min={1} max={100} value={form.retention_keep} onValue={(retention_keep) => update({ retention_keep })} style={{ ...input, width: 90 }} />
         </Field>
 
         <Field label={`VMs (${form.vm_uuids.length} selected)`}>

@@ -5,7 +5,7 @@ import { InventoryStatus } from '@/components/InventoryStatus';
 import { Modal } from '@/components/Modal';
 import { SnapshotActions } from '@/components/SnapshotActions';
 import { Field, TextInput } from '@/components/FormBits';
-import { useVMs } from '@/hooks/useInventory';
+import { useDedupedVMs } from '@/hooks/useVMLocks';
 import {
   useCreateSnapshot,
   useSnapshots,
@@ -22,7 +22,7 @@ import type { VM } from '@/types';
  * came from Snapshots in v3 land somewhere familiar.
  */
 export function SnapshotsOverview() {
-  const vms = useVMs();
+  const vms = useDedupedVMs();
   const { uuid } = useParams<{ uuid: string }>();
   const [query, setQuery] = useState('');
 

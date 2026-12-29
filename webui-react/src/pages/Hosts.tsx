@@ -9,6 +9,13 @@ import type { Host } from '@/types';
 
 type HostSortKey = 'id' | 'ip' | 'status' | 'vm_count' | 'cpu_usage' | 'mem_total_mb' | 'os' | 'uptime';
 
+// "3d 2h 5m" or "0h 5m", as the agents report it, in minutes.
+const minutes = (uptime = '') => {
+  const parts = [...uptime.matchAll(/(\d+)([dhm])/g)];
+  return parts.length ? parts.reduce((sum, [, n, unit]) => sum + Number(n) * { d: 1440, h: 60, m: 1 }[unit as 'd' | 'h' | 'm'], 0) : undefined;
+};
+const sortValue = (h: Host, key: HostSortKey) => (key === 'uptime' ? minutes(h.uptime) : h[key]);
+
 export function Hosts() {
   const hosts = useHosts();
   const vms = useVMs();
@@ -39,7 +46,7 @@ export function Hosts() {
           return hay.includes(q);
         });
     return [...base].sort((a, b) => {
-      const primary = compare(a[sort.key], b[sort.key]);
+      const primary = compare(sortValue(a, sort.key), sortValue(b, sort.key));
       return primary !== 0 ? primary : a.id.localeCompare(b.id);
     });
   }, [hosts.data, query, sort, compare]);
