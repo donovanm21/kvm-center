@@ -2,8 +2,10 @@ package main
 
 import (
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -15,7 +17,8 @@ import (
 
 // ldapAuthenticate verifies username+password against the directory and,
 // on success, returns a (subject, email, username) triple so the common
-// federated-provisioning path can find or create the local account.
+// federated-provisioning path can find or create the local account. rawGUID is
+// what earlier versions used as the subject for Active Directory, or "".
 //
 // Flow:
 //  1. Dial (ldap:// or ldaps://) with a 10s timeout.
@@ -26,7 +29,7 @@ import (
 //     the filter mode covers AD and OpenLDAP equivalently.
 //  4. Bind as the discovered user DN with the submitted password.
 //  5. Return attributes needed by federatedLogin.
-func ldapAuthenticate(p *models.IdentityProvider, username, password string) (subject, email, uname string, err error) {
+func ldapAuthenticate(p *models.IdentityProvider, username, password string) (subject, rawGUID, email, uname string, err error) {
 	if p.LDAP == nil {
 		err = errors.New("provider has no LDAP config")
 		return
@@ -41,7 +44,7 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 		return
 	}
 	tlsCfg := &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify}
-	conn, derr := ldap.DialURL(cfg.URL, ldap.DialWithTLSConfig(tlsCfg))
+	conn, derr := ldap.DialURL(cfg.URL, ldap.DialWithTLSConfig(tlsCfg), ldap.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}))
 	if derr != nil {
 		err = fmt.Errorf("ldap dial: %w", derr)
 		return
@@ -70,12 +73,7 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 
 	// 2. Search for the user. Filter may contain either %s (printf-style)
 	//    or {username} (Mustache-ish) as the placeholder.
-	filter := cfg.UserFilter
-	esc := ldap.EscapeFilter(username)
-	filter = strings.ReplaceAll(filter, "{username}", esc)
-	if strings.Contains(filter, "%s") {
-		filter = fmt.Sprintf(filter, esc)
-	}
+	filter := ldapFilter(cfg.UserFilter, username)
 	usernameAttr := cfg.UsernameAttr
 	if usernameAttr == "" {
 		usernameAttr = "sAMAccountName"
@@ -113,7 +111,8 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 	// 4. Assemble the (subject, email, username) tuple. Prefer a stable ID
 	//    (objectGUID on AD, entryUUID on OpenLDAP); fall back to the DN so
 	//    renames still resolve to the same local user.
-	subject = entry.GetAttributeValue("objectGUID")
+	rawGUID = string(entry.GetRawAttributeValue("objectGUID"))
+	subject = hex.EncodeToString([]byte(rawGUID)) // 16 bytes that are no text
 	if subject == "" {
 		subject = entry.GetAttributeValue("entryUUID")
 	}
@@ -126,6 +125,13 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 		uname = username
 	}
 	return
+}
+
+// ldapFilter puts the name into every placeholder. A filter often names it more
+// than once: (|(uid=%s)(mail=%s)).
+func ldapFilter(filter, username string) string {
+	name := ldap.EscapeFilter(username)
+	return strings.NewReplacer("{username}", name, "%s", name).Replace(filter)
 }
 
 // tryLDAPLogin walks every enabled LDAP provider and returns the local
@@ -141,9 +147,12 @@ func tryLDAPLogin(store *Store, r *http.Request, username, password string) (*mo
 		if full == nil {
 			continue
 		}
-		subject, email, uname, err := ldapAuthenticate(full, username, password)
+		subject, rawGUID, email, uname, err := ldapAuthenticate(full, username, password)
 		if err != nil {
 			continue // try the next provider
+		}
+		if rawGUID != "" {
+			store.adoptRawGUID(p.ID, rawGUID, subject)
 		}
 		claims := map[string]any{
 			"sub":                subject,
