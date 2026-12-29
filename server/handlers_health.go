@@ -439,7 +439,7 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 			p.Severity = "red"
 		}
 		if !nowT.Before(c.NotAfter) {
-			p.Summary = "Enrolment certificate has expired and reports of the host are refused; enrol it again"
+			p.Summary = "Enrolment certificate has expired; enrol the host again"
 		}
 		probs = append(probs, p)
 	}

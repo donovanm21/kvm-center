@@ -204,8 +204,9 @@ The control plane bootstraps a self-signed leaf cert into
 - **Hypervisor certificates:** 1 year. They are **not** renewed
   automatically: run `install.sh` on the host again with a new
   enrollment token, or approve its request, before the year is over.
-  After that the server refuses the host's reports and the host goes
-  offline. Its VMs keep running.
+  After that, migrations over TLS to and from the host fail, and its
+  agent counts like one without a certificate: it can report from its
+  recorded address only and gets no new secret. Its VMs keep running.
 
 **System Health** and the notifications warn 30 days before a server
 or hypervisor certificate expires, and 180 days before the CA does.

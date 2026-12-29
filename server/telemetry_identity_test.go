@@ -269,3 +269,17 @@ func TestAgentSecretRotate(t *testing.T) {
 		t.Fatal("rotation not persisted")
 	}
 }
+
+// The documentation describes this: an expired certificate makes the host one
+// without a certificate, not an unknown one.
+func TestTelemetry_ExpiredCertificate(t *testing.T) {
+	h := newIdentityHarness(t)
+	if st, _ := h.post(h.enrol("hv01"), report("hv01")); st != 200 {
+		t.Fatal(st)
+	}
+	h.s.hypervisorCerts["hv01"].NotAfter = time.Now().Add(-time.Hour)
+	st, out := h.post(nil, report("hv01")) // agents don't send an expired one
+	if st != 200 || out["console_secret"] != nil || !h.s.telemetryUncertified("hv01") || h.s.HostMTLSReady("hv01") {
+		t.Fatalf("status=%d reply=%v", st, out)
+	}
+}
