@@ -133,6 +133,17 @@ case "$MODE" in
         REPLY="${REPLY:-$def}"
       fi
     }
+    # Only characters that stay the same in .env and in the address of the
+    # database, where the server could not start with an @ or a slash.
+    prompt_mongo() {
+      # $1 = message, $2 = default, sets REPLY
+      local LC_ALL=C msg="$1"
+      while true; do
+        prompt "MongoDB" "$msg" "$2" || return 1
+        [[ "$REPLY" =~ ^[A-Za-z0-9._~-]*$ ]] && return 0
+        msg="Only letters, digits and . _ ~ - are possible. $1"
+      done
+    }
     ask_yesno() {
       local title="$1" msg="$2"
       if [[ $HAVE_WHIPTAIL -eq 1 ]]; then
@@ -240,10 +251,10 @@ VM / hypervisor data on your hypervisors is NOT touched. Proceed?"; then
       esac
     fi
 
-    prompt "MongoDB" "MongoDB username" "kvmcenter" || { echo aborted; exit 1; }
+    prompt_mongo "MongoDB username" "kvmcenter" || { echo aborted; exit 1; }
     MONGO_USER="$REPLY"
 
-    prompt "MongoDB" "MongoDB password (empty = auto-generate)" "" || { echo aborted; exit 1; }
+    prompt_mongo "MongoDB password (empty = auto-generate)" "" || { echo aborted; exit 1; }
     MONGO_PW="$REPLY"
     if [[ -z "$MONGO_PW" ]]; then
       MONGO_PW=$(openssl rand -base64 33 | tr -d '=+/' | head -c 40)

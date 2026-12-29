@@ -23,6 +23,8 @@ elif args[:2] == ["volume", "inspect"]:
     sys.exit(not os.path.isdir(os.path.join(root, args[2])))
 elif args[:2] == ["volume", "create"]:
     os.mkdir(os.path.join(root, args[2]))
+elif args[0] == "inspect":
+    sys.exit(1)
 elif args[0] == "run":
     mounts = [args[i + 1].split(":") for i, a in enumerate(args) if a == "-v"]
     script = args[-1]
@@ -43,6 +45,22 @@ while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done
 [ -n "$out" ] && printf '#!/bin/sh\necho "$*" >>"$FAKE/update-args"\n' >"$out"
 '''
 
+# Answers every question for which $FAKE/answers has a line "question|answer"
+# with the first such line, and removes it. Else the default is taken.
+WHIPTAIL = r'''#!/usr/bin/env python3
+import os, sys
+if sys.argv[3] != "--inputbox": sys.exit(1)
+path, question, answer = os.path.join(os.environ["FAKE"], "answers"), sys.argv[4], sys.argv[7]
+lines = open(path).read().splitlines()
+for line in lines:
+    if line.split("|")[0] in question:
+        lines.remove(line)
+        answer = line.split("|")[1]
+        break
+open(path, "w").write("\n".join(lines))
+sys.stderr.write(answer)
+'''
+
 
 class BootstrapTests(unittest.TestCase):
     def setUp(self):
@@ -53,7 +71,7 @@ class BootstrapTests(unittest.TestCase):
         (self.repo / "scripts").mkdir(parents=True)
         self.bin.mkdir()
         shutil.copyfile(SCRIPTS / "bootstrap.sh", self.repo / "scripts/bootstrap.sh")
-        for name, text in {"docker": DOCKER, "ssh": SSH, "curl": CURL,
+        for name, text in {"docker": DOCKER, "ssh": SSH, "curl": CURL, "whiptail": WHIPTAIL,
                            "systemctl": "#!/bin/sh\nexit 1\n",
                            "hostname": "#!/bin/sh\necho 192.0.2.1\n",
                            "go": '#!/bin/sh\necho "$KVM_CENTER_ADDR|$KVM_CENTER_DATA|$*"\n'}.items():
@@ -98,6 +116,20 @@ class BootstrapTests(unittest.TestCase):
                            "other_kvm-center-tls/server.crt": b"certificate"}.items():
             self.assertEqual((self.root / path).read_bytes(), data)
         self.assertIn("docker volume rm other_kvm-center-mongo-data", result.stdout)
+
+    def test_a_database_password_that_breaks_its_address_is_asked_again(self):
+        answers = self.root / "answers"
+        answers.write_text("password|p@ss\nOnly letters|a/b%41\npassword|pa$$ word\npassword|good-Pass_1.~\n")
+        result = self.run_script("--interactive")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(answers.read_text(), "")
+        dotenv = (self.repo / ".env").read_text().splitlines()
+        self.assertIn("KVM_MONGO_USER=kvmcenter", dotenv)
+        self.assertIn("KVM_MONGO_PASSWORD=good-Pass_1.~", dotenv)
+
+        (self.repo / ".env").unlink()
+        self.assertEqual(self.run_script("--interactive").returncode, 0)
+        self.assertRegex((self.repo / ".env").read_text(), r"(?m)^KVM_MONGO_PASSWORD=[A-Za-z0-9]{40}$")
 
     def test_documented_options(self):
         result = self.run_script("--server", "--addr", ":9000", "--data", "/x/data.json")
