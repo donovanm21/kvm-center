@@ -17,6 +17,7 @@ import (
 	"maps"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"kvm-center/internal/models"
@@ -198,6 +199,47 @@ func (s *Store) snapshotBytes() ([]byte, map[string]uint64, error) {
 		return nil, nil, fmt.Errorf("store: snapshot fingerprints: %w", err)
 	}
 	return raw, hashes, nil
+}
+
+// detach copies d, so that it can be used without the store's lock: a question to
+// the database can take many seconds, and every request needs the lock. unlock
+// releases the lock, which the caller holds, as soon as that is possible.
+func (d persistData) detach(unlock func()) (*persistData, error) {
+	raw, err := json.Marshal(d)
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+	var out persistData
+	return &out, json.Unmarshal(raw, &out)
+}
+
+// fitsBackup reports whether the data can still be backed up with the change
+// that add makes to it. The caller must not hold the store's lock.
+func (s *Store) fitsBackup(add func(*persistData)) error {
+	s.mu.RLock()
+	unlock := sync.OnceFunc(s.mu.RUnlock)
+	defer unlock()
+	d := s.persistDataLocked()
+	backend := s.backend
+	d.HostHistory, d.Migrations, d.CommandLog = nil, nil, nil // large, and without influence here
+	next, err := d.detach(unlock)
+	if err != nil {
+		return err
+	}
+	add(next)
+	if b, ok := backend.(*MongoBackend); ok {
+		ctx, cancel := contextWithTimeout(15 * time.Second)
+		defer cancel()
+		_, err = b.captureEntityOverlay(ctx, next)
+		return err
+	}
+	old := next.EntityOverlay
+	if old == nil {
+		old = &entityOverlay{Version: 8, Collections: map[string]map[string][]byte{}}
+	}
+	_, err = reconcileOverlay(next, old)
+	return err
 }
 
 // persistDataLocked is the single inventory of persisted fields for saves

@@ -166,17 +166,21 @@ func rejectGuestJSONAliases(raw bson.Raw, typ reflect.Type) error {
 	return nil
 }
 
-// Caller holds s.mu: stage and validate before changing the report, VM view or
-// pending instruction queues. This is single-writer compatibility preflight,
-// not a durability acknowledgement or a transaction with other DB writers.
-func (s *Store) preflightGuestUpdateLocked(id string, entry *guestEntry) error {
+// Stage and validate before changing the report, VM view or pending instruction
+// queues. The caller must not hold s.mu: the database can take long to answer.
+// This is single-writer compatibility preflight, not a durability
+// acknowledgement or a transaction with other DB writers.
+func (s *Store) preflightGuestUpdate(id string, entry *guestEntry) error {
 	d := &persistData{GuestData: map[string]*guestEntry{id: entry}}
 	if err := validateEntitySnapshot(d); err != nil {
 		return err
 	}
 	candidate := overlayCandidates(d)[mcoGuestData]
-	if b, ok := s.backend.(*MongoBackend); ok {
-		if !s.saveGateOpen {
+	s.mu.RLock()
+	backend, gateOpen, overlay := s.backend, s.saveGateOpen, s.entityOverlay
+	s.mu.RUnlock()
+	if b, ok := backend.(*MongoBackend); ok {
+		if !gateOpen {
 			return errors.New("guest persistence unavailable")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -203,11 +207,11 @@ func (s *Store) preflightGuestUpdateLocked(id string, entry *guestEntry) error {
 		_, err = preserveEntityBSON(old, raw, reflect.TypeOf(entityGuestReport{}), nil)
 		return err
 	}
-	if s.entityOverlay != nil {
-		if err := s.entityOverlay.validate(); err != nil {
+	if overlay != nil {
+		if err := overlay.validate(); err != nil {
 			return err
 		}
-		if old, ok := s.entityOverlay.Collections[mcoGuestData][id]; ok {
+		if old, ok := overlay.Collections[mcoGuestData][id]; ok {
 			raw, err := bson.Marshal(candidate[0])
 			if err != nil {
 				return err

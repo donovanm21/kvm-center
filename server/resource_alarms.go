@@ -46,25 +46,10 @@ func (s *Store) SetResourceAlarms(in []*models.Alarm) error {
 	}
 	next := cloneAlarms(in)
 	sort.Slice(next, func(i, j int) bool { return next[i].ID < next[j].ID })
-	s.mu.Lock()
-	candidate := s.persistDataLocked()
-	candidate.Alarms = next
-	old := candidate.EntityOverlay
-	if old == nil {
-		old = &entityOverlay{Version: 8, Collections: map[string]map[string][]byte{}}
-	}
-	var err error
-	if b, ok := s.backend.(*MongoBackend); ok {
-		ctx, cancel := contextWithTimeout(15 * time.Second)
-		_, err = b.captureEntityOverlay(ctx, &candidate)
-		cancel()
-	} else {
-		_, err = reconcileOverlay(&candidate, old)
-	}
-	if err != nil {
-		s.mu.Unlock()
+	if err := s.fitsBackup(func(d *persistData) { d.Alarms = next }); err != nil {
 		return err
 	}
+	s.mu.Lock()
 	// Retain unchanged definitions' episodes. Reset edited/disabled/deleted IDs
 	// so previous thresholds or scope never leave stale firing status behind.
 	previous := map[string]*models.Alarm{}

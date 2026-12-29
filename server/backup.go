@@ -42,6 +42,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -88,9 +89,8 @@ type backupManifest struct {
 // shape as JSONBackend writes on disk; a dump from here is a
 // drop-in replacement for data.json.
 //
-// Locks the store for the full marshal (v5.41.0) — same race
-// closure as Save(). Backup endpoints are infrequent so the
-// exclusive read window doesn't matter.
+// Holds the store's lock while it copies the data (v5.41.0) — same race
+// closure as Save() — but not while it asks MongoDB.
 func (s *Store) ExportSnapshot() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -99,7 +99,8 @@ func (s *Store) ExportSnapshot() ([]byte, error) {
 	}
 	defer s.saveMu.Unlock()
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	unlock := sync.OnceFunc(s.mu.RUnlock)
+	defer unlock()
 	if s.guestGrowUncertain {
 		return nil, fmt.Errorf("guest grow durability uncertain; export refused")
 	}
@@ -111,11 +112,14 @@ func (s *Store) ExportSnapshot() ([]byte, error) {
 	}
 	d := s.persistDataLocked()
 	if b, ok := s.backend.(*MongoBackend); ok {
-		var err error
-		d.EntityOverlay, err = b.captureEntityOverlay(ctx, &d)
+		own, err := d.detach(unlock)
 		if err != nil {
 			return nil, err
 		}
+		if own.EntityOverlay, err = b.captureEntityOverlay(ctx, own); err != nil {
+			return nil, err
+		}
+		return json.MarshalIndent(own, "", "  ")
 	}
 	return json.MarshalIndent(&d, "", "  ")
 }

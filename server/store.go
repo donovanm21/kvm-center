@@ -724,23 +724,29 @@ func (s *Store) SetVMNotes(uuid, notes string) {
 // NIC MAC and returns the corrected UUID so the guest can pin itself
 // for subsequent reports.
 func (s *Store) ApplyGuestTelemetry(p *models.GuestTelemetryPayload) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if p.Timestamp.IsZero() {
 		p.Timestamp = time.Now()
 	}
+	s.mu.RLock()
 	canonical := s.resolveCanonicalUUID(p)
+	known := s.guestVMKnownLocked(canonical)
+	s.mu.RUnlock()
+	if !known {
+		return "", errUnknownGuestVM
+	}
 	originalLower := strings.ToLower(p.VMUUID)
 	candidate := *p
 	if !strings.EqualFold(canonical, candidate.VMUUID) {
 		candidate.VMUUID = canonical
 	}
-	if key := strings.ToLower(canonical); s.guestData[key] == nil && !s.knownVMLocked(key) {
-		return "", errUnknownGuestVM
-	}
 	entry := &guestEntry{Payload: candidate, UpdatedAt: time.Now()}
-	if err := s.preflightGuestUpdateLocked(strings.ToLower(canonical), entry); err != nil {
+	if err := s.preflightGuestUpdate(strings.ToLower(canonical), entry); err != nil {
 		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.guestVMKnownLocked(canonical) { // removed in the meantime
+		return "", errUnknownGuestVM
 	}
 	if !strings.EqualFold(canonical, p.VMUUID) {
 		log.Printf("guest-telemetry: UUID collision — payload %s resolved to %s (MAC match)", p.VMUUID, canonical)
@@ -770,6 +776,10 @@ func (s *Store) ApplyGuestTelemetry(p *models.GuestTelemetryPayload) (string, er
 // credentials, so storing such reports would let anyone fill the database. A
 // new VM's guest is accepted once its host has reported the VM.
 var errUnknownGuestVM = errors.New("no VM with this UUID or MAC address is known yet")
+
+func (s *Store) guestVMKnownLocked(uuid string) bool {
+	return s.guestData[strings.ToLower(uuid)] != nil || s.knownVMLocked(uuid)
+}
 
 func (s *Store) knownVMLocked(uuid string) bool {
 	for _, vms := range s.vms {
@@ -817,7 +827,7 @@ func clearStaleGuestData(v *models.VM) {
 //	        doesn't happen to match any existing VM".
 //	Pass 2: neither — return the client's claim; the caller refuses it.
 //
-// Called under s.mu; caller must hold the write lock.
+// The caller holds s.mu.
 func (s *Store) resolveCanonicalUUID(p *models.GuestTelemetryPayload) string {
 	// Pass 0: the client claims a UUID that exists as a real libvirt
 	// domain. Trust it. If two libvirt domains somehow share the same
