@@ -330,7 +330,7 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	}
 	params["migration_transport"] = migrationTransport(store, sourceID, dest.ID)
 	store.setStreamTLS(params, sourceID, dest.ID)
-	if params["migration_transport"] == "tls" {
+	if needsGrant(action, params) {
 		modeLabel := "live"
 		if action == "OFFLINE_MIGRATE" {
 			modeLabel = "offline"

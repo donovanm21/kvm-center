@@ -84,12 +84,15 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	setSSHStrict(req.Params["strict_host_key"] == "yes")
 	// v5.11: forward the server-minted migration grant to the
 	// destination agent so the dest validates + records it before
-	// libvirtd's TLS handshake starts. Only applies to mTLS
-	// migrations; legacy ssh path ignores the param.
-	if grant := req.Params["grant"]; grant != "" && req.Params["migration_transport"] == "tls" {
+	// libvirtd's handshake starts. Over SSH its libvirt hook decides:
+	// without the hook the migration works without the grant too.
+	if grant := req.Params["grant"]; grant != "" {
 		if err := forwardGrant(grantAddress(req), grant); err != nil {
-			respond(w, false, "destination rejected migration grant: "+err.Error())
-			return
+			if req.Params["migration_transport"] == "tls" {
+				respond(w, false, "destination rejected migration grant: "+err.Error())
+				return
+			}
+			log.Printf("migrate: the grant did not reach the destination: %v", err)
 		}
 	}
 	uri, done, err := migrationURI(dest, req.Params["migration_transport"])
@@ -216,6 +219,9 @@ func explainLiveFailure(msg string) string {
 	}
 	if strings.Contains(msg, "Migration without shared storage is unsafe") {
 		return "The VM's disks are on its own host. Turn on copying the storage (copy_storage=true, in kvmctl --copy-storage). (" + msg + ")"
+	}
+	if strings.Contains(msg, "Hook script execution failed") {
+		return "The migration hook of the destination refused the VM: its agent got no permission from the server for this migration. The log of the agent on the source host says why. (" + msg + ")"
 	}
 	if strings.Contains(msg, "canceled by client") {
 		return "Cancelled. The VM stays on its host. (" + msg + ")"
