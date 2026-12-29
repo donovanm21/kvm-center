@@ -2,11 +2,13 @@ package main
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,6 +16,10 @@ import (
 
 	"kvm-center/internal/models"
 )
+
+// ldapRootCAs are the authorities that sign the certificates of directories;
+// nil means those of the system.
+var ldapRootCAs *x509.CertPool
 
 // ldapAuthenticate verifies username+password against the directory and,
 // on success, returns a (subject, email, username) triple so the common
@@ -43,7 +49,14 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 		err = errors.New("ldap provider is missing url/user_base_dn/user_filter")
 		return
 	}
-	tlsCfg := &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify}
+	address, uerr := url.Parse(cfg.URL)
+	if uerr != nil {
+		err = fmt.Errorf("ldap url: %w", uerr)
+		return
+	}
+	// StartTLS does not take the name from the URL, and Go refuses to check a
+	// certificate without one.
+	tlsCfg := &tls.Config{ServerName: address.Hostname(), RootCAs: ldapRootCAs, InsecureSkipVerify: cfg.InsecureSkipVerify}
 	conn, derr := ldap.DialURL(cfg.URL, ldap.DialWithTLSConfig(tlsCfg), ldap.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}))
 	if derr != nil {
 		err = fmt.Errorf("ldap dial: %w", derr)

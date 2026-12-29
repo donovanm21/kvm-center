@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -87,7 +89,8 @@ func ldapTLV(tag byte, parts ...[]byte) []byte {
 
 // fakeDirectory answers every bind but the first with userCode, and finds one
 // user for every search. The first bind on a connection is the service account.
-func fakeDirectory(t *testing.T, userCode byte) string {
+// With a certificate it can also do StartTLS.
+func fakeDirectory(t *testing.T, userCode byte, certs ...tls.Certificate) string {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +130,9 @@ func fakeDirectory(t *testing.T, userCode byte) string {
 					case 0x63: // search
 						reply(ldapTLV(0x64, ldapTLV(0x04, []byte("uid=dora")), ldapTLV(0x30)))
 						reply(result(0x65, 0))
+					case 0x77: // extended request: StartTLS
+						reply(result(0x78, 0))
+						c = tls.Server(c, &tls.Config{Certificates: certs})
 					default:
 						return
 					}
@@ -173,6 +179,47 @@ func TestDirectoryFailureIsInTheAuditLog(t *testing.T) {
 			e := events[0]
 			if e.Detail["via"] != tc.via || !strings.Contains(e.Error, tc.detail) || strings.Contains(e.Error, "pw-not-logged") {
 				t.Errorf("audited via %q: %q, want %q: %q", e.Detail["via"], e.Error, tc.via, tc.detail)
+			}
+		})
+	}
+}
+
+// StartTLS is preselected for a new directory. It worked only when the check of
+// the certificate was switched off.
+func TestDirectoryStartTLSChecksTheCertificate(t *testing.T) {
+	useTestSecretKey(t)
+	web := httptest.NewTLSServer(nil) // its certificate is for 127.0.0.1, not for localhost
+	defer web.Close()
+	directory := fakeDirectory(t, 0, web.TLS.Certificates...)
+	known := x509.NewCertPool()
+	known.AddCert(web.Certificate())
+	defer func(old *x509.CertPool) { ldapRootCAs = old }(ldapRootCAs)
+	for name, tc := range map[string]struct {
+		url     string
+		roots   *x509.CertPool
+		skip    bool
+		refused string
+	}{
+		"valid":             {directory, known, false, ""},
+		"other name":        {strings.Replace(directory, "127.0.0.1", "localhost", 1), known, false, "not localhost"},
+		"unknown authority": {directory, x509.NewCertPool(), false, "unknown authority"},
+		"not checked":       {directory, x509.NewCertPool(), true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ldapRootCAs = tc.roots
+			password, err := EncryptSecret("svc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			subject, _, _, _, err := ldapAuthenticate(&models.IdentityProvider{Kind: "ldap", LDAP: &models.LDAPConfig{
+				URL: tc.url, StartTLS: true, InsecureSkipVerify: tc.skip,
+				UserBaseDN: "dc=test", UserFilter: "(uid=%s)", BindDN: "cn=svc", BindPassword: password,
+			}}, "dora", "synthetic-password")
+			if tc.refused == "" && (err != nil || subject != "uid=dora") {
+				t.Errorf("signed in as %q, %v", subject, err)
+			}
+			if tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused)) {
+				t.Errorf("error %v, want one with %q", err, tc.refused)
 			}
 		})
 	}
