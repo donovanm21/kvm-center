@@ -628,6 +628,9 @@ func handleCommand(store *Store) http.HandlerFunc {
 			})
 			return
 		}
+		if !replay {
+			store.AsyncSave()
+		}
 		if replay && !sameCommand(existing, action, actorID, req, asked) {
 			auditMessage = "request_id was already used for another command"
 			writeError(w, http.StatusConflict, auditMessage)
