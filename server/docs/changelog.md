@@ -77,6 +77,7 @@ history for per-commit detail.
 - System Health and `overall` of `/health` are no longer green while a problem is listed. A failed scheduled backup, or a hypervisor certificate that has expired, did not count.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.
 - Notification channels can subscribe to tasks that failed, were cancelled or have an unknown result, and to hypervisors that wait for approval. These notifications were announced before, but no channel could get them. Choose them in Settings → Notifications.
+- kvm-tools updates can be queued from the web interface when it is opened over plain HTTP. Every attempt failed.
 - Editing an identity provider refuses a missing name or client ID. When the address of the provider changes, its secret has to be entered again.
 - The audit log names the user, the address and the API token of a request that was denied. It showed no name, and "WebUI" for tokens.
 - A command with the `request_id` of another command is refused. It got the answer of the other one, usually "success", and nothing was done.

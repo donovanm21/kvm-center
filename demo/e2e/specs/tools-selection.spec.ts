@@ -71,3 +71,22 @@ test('the selection survives a filter, and unloaded VMs are not "up to date"', a
   await page.getByRole('button', { name: /^Warnings/ }).click();
   await expect(page.getByText(/All guests on the latest|No VMs match/)).toHaveCount(0);
 });
+
+test('an update can be queued over plain HTTP', async ({ page }) => {
+  // Browsers have no crypto.randomUUID there.
+  await page.addInitScript(() => Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined }));
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', [vm(1)]);
+  await mockGet(page, '**/api/migrations', []);
+  await mockGet(page, '**/api/kvm-tools/version', { version: 'v2' });
+  const queued: { request_id: string; uuids: string[] }[] = [];
+  await page.route('**/api/kvm-tools/update', async route => {
+    queued.push(route.request().postDataJSON());
+    await route.fulfill({ json: { status: 'queued', count: 1 } });
+  });
+  await page.goto('/kvm-tools');
+  await page.getByRole('checkbox', { name: 'Select vm-1' }).check();
+  await page.getByRole('button', { name: 'Update 1 selected' }).click();
+  await expect(page.getByText(/^Retained 1 update request;/)).toBeVisible();
+  expect(queued).toEqual([{ request_id: expect.stringMatching(/^[0-9a-f]{32}$/), uuids: [vm(1).uuid] }]);
+});
