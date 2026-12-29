@@ -40,6 +40,11 @@ history for per-commit detail.
 - Storage file uploads and deletions are recorded in the audit log, including refused and failed attempts.
 - Commands with the same request ID execute once while in flight and replay recorded outcomes after agent restarts. Unavailable operation storage now blocks dispatch safely.
 - Uploading a file from the storage browser works; the page and the agent disagreed about the format, so every upload failed. An upload no longer replaces an existing file, which could be the disk of a VM, and an interrupted one leaves nothing behind. Files up to 16 GiB are accepted.
+- Reading the notification settings no longer replaces the stored webhook secrets with their masked form. Secrets that were lost this way must be entered again: check that each webhook with a secret still passes its test.
+- The first-run setup wizard saves its notification and metrics steps; neither was ever stored. It moves on only when the server has confirmed the step, and shows the reason otherwise.
+- **Download backup** reports what the server answered. It claimed success before the server had replied.
+- KVM Tools updates only the selected VMs that are outdated and not migrating at that moment, and says how many were left out.
+- The operating system choices of the install snippet can be used with the keyboard, and unknown addresses below Settings and Snapshots lead to their first page instead of an empty one.
 
 ### Security
 - Agents identify themselves on telemetry with their enrolment certificate. Existing agents keep reporting until upgraded, but unknown hosts must enrol. After upgrading all agents, replace the agent secret with `POST /api/admin/agent-secret/rotate`; see Deployment.
