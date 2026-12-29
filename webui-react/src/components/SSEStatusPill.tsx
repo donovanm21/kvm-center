@@ -9,9 +9,8 @@ import { type SSEStatus, getSSEStatus, subscribeSSEStatus } from '@/api/events';
 // "live" was no longer live.
 //
 // "open" is the default success state and renders unobtrusively (a
-// small green dot). "reconnecting" pulses amber. "closed" goes red
-// — that's a terminal EventSource state usually meaning auth
-// expired and a reload is needed.
+// small green dot). "reconnecting" pulses amber. "closed" goes red:
+// nothing is subscribed.
 
 const STATE_LABEL: Record<SSEStatus, string> = {
   connecting: 'connecting…',
@@ -38,7 +37,7 @@ export function SSEStatusPill() {
     <span
       role="status"
       aria-label={`Live event stream is ${STATE_LABEL[s]}`}
-      title={s === 'closed' ? 'Connection closed — reload the tab' : 'Live event stream temporarily unavailable'}
+      title="Live event stream temporarily unavailable"
       style={{
         display: 'inline-flex',
         alignItems: 'center',
