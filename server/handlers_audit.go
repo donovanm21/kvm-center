@@ -185,7 +185,7 @@ func handleAuditShippingTest(store *Store) http.HandlerFunc {
 			Success:   true,
 			Detail:    map[string]string{"note": "test ping from kvm-center"},
 		}
-		if err := shipAuditBatch(cfg, []*models.AuditEvent{ev}); err != nil {
+		if err := shipAuditBatch(r.Context(), cfg, []*models.AuditEvent{ev}); err != nil {
 			writeError(w, http.StatusBadGateway, err.Error())
 			return
 		}

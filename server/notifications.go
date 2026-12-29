@@ -6,18 +6,23 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
+	"mime"
+	"net"
 	"net/http"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"kvm-center/internal/models"
 )
@@ -212,16 +217,7 @@ func sendWebhook(ch *models.NotificationChannel, ev *models.NotificationEvent) e
 		mac.Write(body)
 		req.Header.Set("X-KVMCenter-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("%s replied %d", ch.WebhookURL, resp.StatusCode)
-	}
-	return nil
+	return deliver(req)
 }
 
 // webhookPayload picks a body shape compatible with the destination.
@@ -256,6 +252,10 @@ func webhookPayload(rawURL, format string, ev *models.NotificationEvent) ([]byte
 
 // discordPayload ships a Discord embed — color-coded by severity,
 // with the resource as a clickable title link back to kvm-center.
+//
+// Discord refuses the whole message when a title has more than 256 characters,
+// a field more than 1024, or there are more than 25 fields or 6000 characters
+// in all. The output of a failed command easily does, so texts are shortened.
 func discordPayload(ev *models.NotificationEvent) ([]byte, error) {
 	color := severityColorInt(ev.Severity)
 	fields := []map[string]any{
@@ -265,15 +265,19 @@ func discordPayload(ev *models.NotificationEvent) ([]byte, error) {
 	if ev.Resource != "" {
 		fields = append(fields, map[string]any{"name": "Resource", "value": "`" + ev.Resource + "`", "inline": false})
 	}
-	for k, v := range ev.Detail {
+	for _, k := range sortedKeys(ev.Detail) {
+		v := ev.Detail[k]
 		if k == "" || v == "" {
 			continue
 		}
-		fields = append(fields, map[string]any{"name": k, "value": v, "inline": true})
+		if len(fields) == 25 {
+			break
+		}
+		fields = append(fields, map[string]any{"name": clip(k, 256), "value": clip(v, 1024), "inline": true})
 	}
 	embed := map[string]any{
-		"title":       ev.Title,
-		"description": ev.Message,
+		"title":       clip(ev.Title, 256),
+		"description": clip(ev.Message, 2048),
 		"color":       color,
 		"timestamp":   ev.At.UTC().Format(time.RFC3339),
 		"fields":      fields,
@@ -286,6 +290,14 @@ func discordPayload(ev *models.NotificationEvent) ([]byte, error) {
 		"username": "kvm-center",
 		"embeds":   []any{embed},
 	})
+}
+
+// clip shortens s to at most n characters.
+func clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
 }
 
 // slackPayload ships an attachments envelope — same idea: color-coded
@@ -414,14 +426,17 @@ func sendEmail(cfg *models.NotificationConfig, ch *models.NotificationChannel, e
 	if port == 0 {
 		port = 587
 	}
-	addr := cfg.SMTPHost + ":" + strconv.Itoa(port)
-
 	tos := splitAndTrim(ch.EmailTo, ",")
-	subject := "[" + strings.ToUpper(ev.Severity) + "] " + ev.Title
+	if len(tos) == 0 {
+		return errors.New("email_to required on channel")
+	}
+	// Encoded when it is not plain ASCII, which also covers line breaks.
+	subject := mime.QEncoding.Encode("utf-8", "["+strings.ToUpper(ev.Severity)+"] "+ev.Title)
 	var body bytes.Buffer
 	body.WriteString("From: " + from + "\r\n")
 	body.WriteString("To: " + strings.Join(tos, ", ") + "\r\n")
 	body.WriteString("Subject: " + subject + "\r\n")
+	body.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
 	body.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n")
 	body.WriteString(ev.Message + "\n\n")
 	body.WriteString("Type: " + ev.Type + "\n")
@@ -435,7 +450,72 @@ func sendEmail(cfg *models.NotificationConfig, ch *models.NotificationChannel, e
 	if cfg.SMTPUser != "" {
 		auth = smtp.PlainAuth("", cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPHost)
 	}
-	return smtp.SendMail(addr, auth, from, tos, body.Bytes())
+	return sendMail(cfg.SMTPHost, port, auth, from, tos, body.Bytes())
+}
+
+// smtpTimeout bounds one e-mail. All channels share one worker, so a server
+// that does not answer must not hold it.
+var smtpTimeout = 30 * time.Second
+
+// sendMail is smtp.SendMail with a time limit, TLS from the start on port 465,
+// and addresses that may have a display name ("KVM Center <kvm@example.org>").
+func sendMail(host string, port int, auth smtp.Auth, from string, to []string, msg []byte) error {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 10*time.Second)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(smtpTimeout))
+	tlsConf := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if port == 465 {
+		conn = tls.Client(conn, tlsConf)
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return fmt.Errorf("no greeting from the SMTP server: %w", err)
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); ok && port != 465 {
+		if err := c.StartTLS(tlsConf); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("the SMTP server does not offer a login here")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(bareAddress(from)); err != nil {
+		return err
+	}
+	for _, a := range to {
+		if err := c.Rcpt(bareAddress(a)); err != nil {
+			return err
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(msg); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	// The server has accepted the message; how it says goodbye does not matter.
+	_ = c.Quit()
+	return nil
+}
+
+func bareAddress(a string) string {
+	if p, err := mail.ParseAddress(a); err == nil {
+		return p.Address
+	}
+	return a
 }
 
 func splitAndTrim(s, sep string) []string {

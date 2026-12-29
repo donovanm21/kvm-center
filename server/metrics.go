@@ -276,15 +276,7 @@ func pushToInflux(cfg *models.MetricsConfig, batch []metricSample) error {
 		req.Header.Set("Authorization", "Token "+cfg.Token)
 	}
 	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("influx %d", resp.StatusCode)
-	}
-	return nil
+	return deliver(req)
 }
 
 // writeLineProtocol emits one line-protocol record. Tags sorted for

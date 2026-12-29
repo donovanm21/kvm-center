@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -13,8 +14,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"time"
+	"unicode"
 
 	"kvm-center/internal/models"
 )
@@ -63,6 +64,15 @@ func (s *Store) startAuditShipper(ctx context.Context) {
 		for {
 			select {
 			case <-ctx.Done():
+				// The last events before a stop belong to the trail too.
+				drain()
+				if cfg := s.auditShippingSnapshot(); len(batch) > 0 && cfg != nil && cfg.Enabled {
+					last, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					if err := shipAuditBatch(last, cfg, batch); err != nil {
+						log.Printf("audit-shipping: %s: %v (%d events not sent before the stop)", cfg.Type, err, len(batch))
+					}
+				}
 				return
 			case ev := <-s.auditShipQueue:
 				batch = append(batch, ev)
@@ -92,7 +102,7 @@ func (s *Store) startAuditShipper(ctx context.Context) {
 			if !ready {
 				continue
 			}
-			if err := shipAuditBatch(cfg, batch); err != nil {
+			if err := shipAuditBatch(ctx, cfg, batch); err != nil {
 				s.recordShipResult(err, int64(len(batch)))
 				log.Printf("audit-shipping: %s: %v (batch=%d)", cfg.Type, err, len(batch))
 				// Keep the batch on failure; next iteration retries. If
@@ -155,15 +165,15 @@ func (s *Store) recordShipResult(err error, count int64) {
 
 // shipAuditBatch routes the batch to the right transport. Pure
 // function (no store state) so it's easy to test in isolation.
-func shipAuditBatch(cfg *models.AuditShipping, events []*models.AuditEvent) error {
+func shipAuditBatch(ctx context.Context, cfg *models.AuditShipping, events []*models.AuditEvent) error {
 	if len(events) == 0 {
 		return nil
 	}
 	switch cfg.Type {
 	case "http":
-		return shipHTTP(cfg, events)
+		return shipHTTP(ctx, cfg, events)
 	case "syslog":
-		return shipSyslog(cfg, events)
+		return shipSyslog(ctx, cfg, events)
 	default:
 		return fmt.Errorf("unknown shipping type %q", cfg.Type)
 	}
@@ -173,7 +183,7 @@ func shipAuditBatch(cfg *models.AuditShipping, events []*models.AuditEvent) erro
 // TLS posture of the caller: if they want skip-verify they can front
 // the kvm-center with a proxy that terminates, we never lower the bar
 // on outbound egress. Bearer or basic auth both supported.
-func shipHTTP(cfg *models.AuditShipping, events []*models.AuditEvent) error {
+func shipHTTP(ctx context.Context, cfg *models.AuditShipping, events []*models.AuditEvent) error {
 	if cfg.Endpoint == "" {
 		return errors.New("endpoint required")
 	}
@@ -185,7 +195,7 @@ func shipHTTP(cfg *models.AuditShipping, events []*models.AuditEvent) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, cfg.Endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -195,16 +205,7 @@ func shipHTTP(cfg *models.AuditShipping, events []*models.AuditEvent) error {
 	} else if cfg.BasicAuth != "" {
 		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(cfg.BasicAuth)))
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("%s replied %d", cfg.Endpoint, resp.StatusCode)
-	}
-	return nil
+	return deliver(req)
 }
 
 // shipSyslog sends one RFC 5424 message per event. Endpoint format:
@@ -213,7 +214,7 @@ func shipHTTP(cfg *models.AuditShipping, events []*models.AuditEvent) error {
 //
 // Structured data carries the event fields so downstream parsers
 // (syslog-ng, rsyslog, Graylog) can index them without regex.
-func shipSyslog(cfg *models.AuditShipping, events []*models.AuditEvent) error {
+func shipSyslog(ctx context.Context, cfg *models.AuditShipping, events []*models.AuditEvent) error {
 	if cfg.Endpoint == "" {
 		return errors.New("endpoint required")
 	}
@@ -227,46 +228,91 @@ func shipSyslog(cfg *models.AuditShipping, events []*models.AuditEvent) error {
 	default:
 		return fmt.Errorf("unsupported syslog scheme %q (use udp:// or tcp://)", proto)
 	}
-	conn, err := net.DialTimeout(proto, hostport, 5*time.Second)
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, proto, hostport)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	deadline := time.Now().Add(10 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = conn.SetWriteDeadline(deadline)
 
 	facility := cfg.SyslogFacility
 	if facility <= 0 {
 		facility = 1 // user-level
 	}
-	app := cfg.SyslogAppName
+	app := syslogHeaderField(cfg.SyslogAppName)
 	if app == "" {
 		app = "kvm-center"
 	}
 	host, _ := os.Hostname()
+	host = syslogHeaderField(host)
 	if host == "" {
 		host = "kvm-center"
 	}
-	var buf bytes.Buffer
+	// One event is one message: one datagram over UDP, one line over TCP.
+	w := bufio.NewWriter(conn)
 	for _, ev := range events {
 		severity := 6 // informational
 		if !ev.Success {
 			severity = 3 // error
 		}
-		pri := facility*8 + severity
-		sd := syslogSD(ev)
-		msg := fmt.Sprintf("action=%s resource=%s actor=%s success=%v",
-			ev.Action, ev.Resource, ev.ActorName, ev.Success)
-		line := fmt.Sprintf("<%d>1 %s %s %s - - %s %s\n",
-			pri,
+		line := fmt.Sprintf("<%d>1 %s %s %s - - %s action=%s resource=%s actor=%s success=%v",
+			facility*8+severity,
 			ev.At.UTC().Format(time.RFC3339),
-			host, app,
-			sd, msg)
-		buf.WriteString(line)
+			host, app, syslogSD(ev),
+			syslogValue(ev.Action), syslogValue(ev.Resource), syslogValue(ev.ActorName), ev.Success)
+		if proto == "udp" {
+			// A larger datagram cannot be sent, and would hold up the rest.
+			if len(line) > syslogDatagramMax {
+				line = strings.ToValidUTF8(line[:syslogDatagramMax], "")
+			}
+			if _, err := conn.Write([]byte(line)); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := w.WriteString(line + "\n"); err != nil {
+			return err
+		}
 	}
-	if _, err := conn.Write(buf.Bytes()); err != nil {
-		return err
+	return w.Flush()
+}
+
+const (
+	syslogDatagramMax = 60000
+	syslogValueMax    = 4096
+)
+
+// syslogValue makes a value safe to put in one message. Control characters
+// become visible text, because a line break ends a message over TCP.
+func syslogValue(v string) string {
+	if len(v) > syslogValueMax {
+		v = v[:syslogValueMax] + "…"
 	}
-	return nil
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(v, "\uFFFD") {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			fmt.Fprintf(&b, `\x%02x`, r)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// syslogHeaderField keeps what RFC 5424 allows in a header: at most 48
+// printable ASCII characters without spaces.
+func syslogHeaderField(v string) string {
+	v = strings.Map(func(r rune) rune {
+		if r <= ' ' || r > '~' {
+			return -1
+		}
+		return r
+	}, v)
+	return v[:min(len(v), 48)]
 }
 
 // syslogSD formats an AuditEvent as a single RFC 5424 SD-ELEMENT.
@@ -294,7 +340,7 @@ func syslogSD(ev *models.AuditEvent) string {
 
 func sdEscape(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `]`, `\]`)
-	return r.Replace(s)
+	return r.Replace(syslogValue(s))
 }
 
 // sdSafeKey strips characters that aren't legal in RFC 5424 SD-NAME.
@@ -314,7 +360,3 @@ func sdSafeKey(s string) string {
 	}
 	return b.String()
 }
-
-// Sanity import keep in case a future refactor loses the only
-// reference — belt-and-suspenders.
-var _ = sync.Mutex{}
