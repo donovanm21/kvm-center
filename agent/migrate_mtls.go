@@ -42,7 +42,7 @@ const defaultMTLSPool = "default"
 
 func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptions) error {
 	logStep := func(msg string) { log.Printf("offline-migrate-mtls %s→%s: %s", vmName, dest, msg) }
-	uri := fmt.Sprintf("qemu+tls://%s/system", dest)
+	uri := fmt.Sprintf("qemu+tls://%s/system", inURL(dest))
 	dst, undo := tlsVirsh(ctx, uri), tlsVirsh(context.Background(), uri)
 	pool := opts.TargetPool
 	if pool == "" {

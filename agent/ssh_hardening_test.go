@@ -65,6 +65,19 @@ func TestMigrationsCheckTheHostKey(t *testing.T) {
 	}
 }
 
+func TestMigrationURIsWithIPv6(t *testing.T) {
+	for _, transport := range []string{"tls", "ssh"} {
+		uri, done, err := migrationURI("2001:db8::7", transport)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done()
+		if u, err := url.Parse(uri); err != nil || u.Host != "[2001:db8::7]" || u.Path != "/system" {
+			t.Errorf("%s: %s %v", transport, uri, err)
+		}
+	}
+}
+
 func TestLiveMigrationOverSSHUsesTheHostKeyCheck(t *testing.T) {
 	t.Cleanup(func() { setSSHStrict(false) })
 	var program string
