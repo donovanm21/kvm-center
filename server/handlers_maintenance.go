@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -338,7 +339,11 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 		finalizeMigration(store, rec, "failed", refusal)
 		return errors.New(refusal)
 	}
-	finalizeMigration(store, rec, "complete", "live drain migration finished")
+	var done struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(answer, &done)
+	finalizeMigration(store, rec, "complete", cmp.Or(done.Message, "live drain migration finished"))
 	return nil
 }
 

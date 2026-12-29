@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -901,10 +902,10 @@ func handleCommand(store *Store) http.HandlerFunc {
 			finalizeMigration(store, migRec, "failed", auditMessage)
 		}
 		if migRec != nil && action == "MIGRATE" && resp.StatusCode != http.StatusAccepted {
-			if resp.StatusCode >= 400 {
-				finalizeMigration(store, migRec, "failed", strings.TrimSpace(string(respBody)))
+			if refusal := agentRefusal(resp.StatusCode, respBody); refusal != "" {
+				finalizeMigration(store, migRec, "failed", refusal)
 			} else {
-				finalizeMigration(store, migRec, "complete", "live migration finished")
+				finalizeMigration(store, migRec, "complete", cmp.Or(msg, "live migration finished"))
 			}
 		}
 		// v5.27.7: EDIT_VM + CHANGE_MEDIA return UpdatedFields in the

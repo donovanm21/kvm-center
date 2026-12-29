@@ -277,14 +277,15 @@ func cmdVM(args []string) int {
 		to := fs.String("to", "", "destination host id")
 		mode := fs.String("mode", "live", "live|offline")
 		discard := fs.Bool("discard-snapshots", false, "offline: migrate although the VM's snapshots are lost")
+		copyStorage := fs.Bool("copy-storage", false, "live: copy the disks too, for VMs whose disks are not on shared storage")
 		_ = fs.Parse(rest)
 		if *to == "" {
 			fmt.Fprintln(os.Stderr, "--to required")
 			return 1
 		}
 		// The two modes differ in what happens to the VM, so do not guess.
-		if fs.NArg() > 0 || (*mode != "live" && *mode != "offline") || (*discard && *mode != "offline") {
-			fmt.Fprintln(os.Stderr, "usage: kvmctl vm migrate <uuid> --to <host> [--mode live | --mode offline [--discard-snapshots]]")
+		if fs.NArg() > 0 || (*mode != "live" && *mode != "offline") || (*discard && *mode != "offline") || (*copyStorage && *mode != "live") {
+			fmt.Fprintln(os.Stderr, "usage: kvmctl vm migrate <uuid> --to <host> [--mode live [--copy-storage] | --mode offline [--discard-snapshots]]")
 			return 1
 		}
 		destIP, err := lookupHostIP(cfg, *to)
@@ -300,6 +301,9 @@ func cmdVM(args []string) int {
 		params := map[string]string{"destination": destIP}
 		if *discard {
 			params["discard_snapshots"] = "true"
+		}
+		if *copyStorage {
+			params["copy_storage"] = "true"
 		}
 		body["params"] = params
 	default:
