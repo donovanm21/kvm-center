@@ -594,7 +594,7 @@ PYEOF
     echo "  1. The server imports the restored store only into an empty"
     echo "     database. If there is one already, save it and remove it:"
     echo "       docker run --rm -v $MONGO_VOL:/from:ro -v \"\$PWD:/to\" alpine:3.21 \\"
-    echo "         tar czf /to/mongo-before-restore.tgz -C /from ."
+    echo "         sh -c 'umask 077; tar czf /to/mongo-before-restore.tgz -C /from .'"
     echo "       docker volume rm $MONGO_VOL"
     echo "  2. Start the stack:"
     echo "       $0 --deploy"

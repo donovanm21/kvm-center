@@ -26,6 +26,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- `kvmc-backup` and the backup commands in the documentation create their files with mode 0600, like the server and `kvmctl` do. The documented command for the Docker host no longer leaves copies in `/tmp`.
 - An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
 - Retiring a hypervisor removes only the agent from `/opt/kvm-center`. It deleted the whole folder, and with it the server and the `.env` file with the database password when both run on one computer. A `/etc/libvirt/hooks/qemu` that KVM Center did not install is kept. Upgrade the agents before you retire such a host.

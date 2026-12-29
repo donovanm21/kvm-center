@@ -13,6 +13,8 @@
 # kvm-center docker host (needs to read the container volumes).
 
 set -euo pipefail
+# The archive holds the CA key, password hashes and the database password.
+umask 077
 
 OUT_DIR="/var/backups/kvm-center"
 SERVER_URL="${KVMCTL_SERVER:-https://localhost:8190}"
@@ -39,8 +41,9 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$OUT_DIR"
 
 echo "==> API store export"
+# As an argument the token would show in the process list.
 curl -fsSLk -o "$STAGE/store.tar.gz" \
-  -H "Authorization: Bearer $KVMCTL_TOKEN" \
+  -H @<(printf 'Authorization: Bearer %s\n' "$KVMCTL_TOKEN") \
   "$SERVER_URL/api/admin/backup"
 
 echo "==> TLS + CA material"
