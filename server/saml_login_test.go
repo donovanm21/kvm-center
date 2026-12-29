@@ -69,7 +69,6 @@ func newSAMLTestIDP(t *testing.T) *samlTestIDP {
 	key, cert := samlTestKeyPair(t)
 	p := &models.IdentityProvider{
 		Kind: "saml", Name: "Test SSO", Enabled: true,
-		ClientID: "unused", // CreateIDP requires one for every kind
 		SAML: &models.SAMLConfig{
 			IDPEntityID: samlTestIDPID,
 			SSOURL:      samlTestSSO,
