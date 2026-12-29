@@ -37,6 +37,8 @@ class IntegrationWorkflowTests(unittest.TestCase):
         self.assertIn('python3 -m unittest discover -s scripts/tests -v', mongo)
         self.assertIn('python3 scripts/validate.py --profile mongo --timeout 600', mongo)
         self.assertIn('npx --no-install playwright install --with-deps chromium webkit', browser)
+        # A try that timed out leaves apt-get running with its lock.
+        self.assertLess(browser.index('playwright install'), browser.index('sudo pkill -x apt-get'))
         self.assertIn('KVMC_TEST_BACKEND: mongo', browser)
         self.assertIn('run: scripts/run-browser-fixture.sh', browser)
         self.assertIn('run: python3 scripts/validate-first-run.py\n', browser)
