@@ -22,6 +22,23 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The reason of a refusal: {error} from the server, {message} from an agent, or
+ * plain text, which agents send for some. HTTP/2 has no status text to fall
+ * back to, and the page of a proxy says nothing in a message.
+ */
+async function errorOf(r: Response): Promise<ApiError> {
+  const text = (await r.text().catch(() => '')).trim();
+  let msg: string | undefined;
+  try {
+    const d = JSON.parse(text);
+    msg = d?.error || d?.message;
+  } catch {
+    if (!text.startsWith('<')) msg = text.slice(0, 300);
+  }
+  return new ApiError(r.status, msg || `HTTP ${r.status} ${r.statusText}`.trim());
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = {
     method,
@@ -31,21 +48,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   };
   const r = await fetch(path, init);
   if (r.status === 401) throw new UnauthorizedError();
-  if (!r.ok) {
-    let msg = r.statusText;
-    try {
-      const d = await r.json();
-      // Support both {error:"..."} (server writeError) and
-      // {success:false,message:"..."} (agent respond). Without the
-      // latter, EDIT_VM business rejections (e.g. "cannot raise vCPU
-      // cap while running") surfaced as useless "Internal Server Error".
-      if (d?.error) msg = d.error;
-      else if (d?.message) msg = d.message;
-    } catch {
-      // swallow — fall back to statusText
-    }
-    throw new ApiError(r.status, msg);
-  }
+  if (!r.ok) throw await errorOf(r);
   // Some endpoints return 204/empty body.
   const text = await r.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -67,17 +70,7 @@ export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
     body: form,
   });
   if (r.status === 401) throw new UnauthorizedError();
-  if (!r.ok) {
-    let msg = r.statusText;
-    try {
-      const d = await r.json();
-      if (d?.error) msg = d.error;
-      else if (d?.message) msg = d.message;
-    } catch {
-      // swallow
-    }
-    throw new ApiError(r.status, msg);
-  }
+  if (!r.ok) throw await errorOf(r);
   const text = await r.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }

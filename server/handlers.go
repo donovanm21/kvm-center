@@ -974,6 +974,10 @@ func handleCommand(store *Store) http.HandlerFunc {
 				store.ApplyVMFieldUpdates(req.HostID, req.VMUUID, req.VMName, parsed.UpdatedFields)
 			}
 		}
+		if resp.StatusCode >= 400 && !json.Valid(respBody) {
+			// Agents refuse some requests in plain text.
+			respBody, _ = json.Marshal(map[string]string{"error": msg})
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(respBody)
