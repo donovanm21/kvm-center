@@ -72,3 +72,22 @@ func TestValidationJSONIsIsolatedAndNeverOverwrites(t *testing.T) {
 		t.Fatal("overwrote existing fixture")
 	}
 }
+
+func TestSeedModesExcludeEachOther(t *testing.T) {
+	const export, cleanup, mongo = "KVMC_VALIDATION_JSON", "KVMC_VALIDATION_CLEANUP", "KVM_CENTER_DEMO_MONGO_URL"
+	for _, tc := range []struct {
+		env map[string]string
+		ok  bool
+	}{
+		{map[string]string{export: "/x/data.json"}, true},
+		{map[string]string{export: "/x/data.json", mongo: ""}, true},
+		{map[string]string{mongo: "mongodb://127.0.0.1"}, true},
+		{map[string]string{mongo: "mongodb://127.0.0.1", cleanup: "1"}, true},
+		{map[string]string{export: "/x/data.json", mongo: "mongodb://127.0.0.1"}, false},
+		{map[string]string{export: "/x/data.json", cleanup: "1"}, false},
+	} {
+		if err := checkSeedMode(func(k string) string { return tc.env[k] }); (err == nil) != tc.ok {
+			t.Errorf("%v: %v", tc.env, err)
+		}
+	}
+}

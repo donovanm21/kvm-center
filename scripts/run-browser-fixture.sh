@@ -20,6 +20,9 @@ verify_candidate() {
     exit 1
   fi
 }
+# These select what the seeder does and where it writes. Only this script sets
+# them, per call; an inherited value would redirect the seed or the cleanup.
+unset KVMC_VALIDATION_JSON KVMC_VALIDATION_CLEANUP
 export KVMC_TEST_BACKEND="${KVMC_TEST_BACKEND:-mongo}"
 case "$KVMC_TEST_BACKEND" in
   mongo)
