@@ -157,3 +157,39 @@ func TestFailedIDPUpdateChangesNothing(t *testing.T) {
 		t.Error("an update changed a provider that a reader already holds")
 	}
 }
+
+func TestIDPEditThatCannotWorkIsRefused(t *testing.T) {
+	useTestSecretKey(t)
+	s := newTestStore(t)
+	sendIDP(t, handleIDPsCreate(s), "/api/idps/new", `{"id":"oidc1","kind":"oidc","name":"SSO","issuer":"https://a.test","client_id":"c","client_secret":"`+idpTestSecret+`"}`)
+	sendIDP(t, handleIDPsCreate(s), "/api/idps/new", `{"id":"ldap1","kind":"ldap","name":"Directory","ldap":{"url":"ldaps://a.test","bind_dn":"cn=svc","bind_password":"`+idpTestPassword+`"}}`)
+	s.idps["old"] = &models.IdentityProvider{ID: "old", Kind: "oidc", Name: "Incomplete", Enabled: true}
+
+	for _, tc := range []struct{ id, body, want string }{
+		{"oidc1", `{"name":" "}`, "name required"},
+		{"oidc1", `{"client_id":""}`, "client_id required"},
+		{"ldap1", `{"kind":"oidc"}`, "client_id required"},
+		{"oidc1", `{"issuer":"https://b.test","client_secret":""}`, "client secret again"},
+		{"oidc1", `{"token_url":"https://b.test/token"}`, "client secret again"},
+		{"oidc1", `{"kind":"google"}`, "client secret again"},
+		{"ldap1", `{"ldap":{"url":"ldap://b.test","bind_dn":"cn=svc"}}`, "bind password again"},
+		{"oidc1", `{"issuer":"https://b.test","client_secret":"` + idpTestSecret + `"}`, ""},
+		{"ldap1", `{"ldap":{"url":"ldap://b.test","bind_dn":"cn=svc","bind_password":"` + idpTestPassword + `"}}`, ""},
+		{"old", `{"enabled":false}`, ""}, // incomplete before: can still be turned off
+	} {
+		w := httptest.NewRecorder()
+		handleIDPUpdate(s).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/idps/"+tc.id, strings.NewReader(tc.body)))
+		if tc.want == "" {
+			if w.Code != http.StatusOK {
+				t.Errorf("%s %s: %d %s", tc.id, tc.body, w.Code, w.Body)
+			}
+			continue
+		}
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s %s: %d %s, want %q", tc.id, tc.body, w.Code, w.Body, tc.want)
+		}
+		if p := s.GetIDP(tc.id); p.Name == " " || p.Issuer == "https://b.test" {
+			t.Errorf("%s %s: refused, but the provider changed", tc.id, tc.body)
+		}
+	}
+}

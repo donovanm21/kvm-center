@@ -37,16 +37,39 @@ func (s *Store) GetIDP(id string) *models.IdentityProvider {
 	return &cp
 }
 
-func (s *Store) CreateIDP(p *models.IdentityProvider) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if p.Name == "" {
+// checkIDP names a field without which the provider cannot work.
+func checkIDP(p *models.IdentityProvider) error {
+	if strings.TrimSpace(p.Name) == "" {
 		return errors.New("name required")
 	}
 	// client_id only exists in OAuth2 / OIDC. LDAP and SAML have none, and
 	// their forms don't ask for one.
 	if p.Kind != "ldap" && p.Kind != "saml" && p.ClientID == "" {
 		return errors.New("client_id required")
+	}
+	return nil
+}
+
+// keepsSecretForNewAddress names the secret that an edit left alone although
+// it changed where that secret is sent. Nobody can read a stored secret, so it
+// must not go to another server without being entered again.
+func keepsSecretForNewAddress(old, next *models.IdentityProvider) string {
+	if old.ClientSecret != "" && next.ClientSecret == old.ClientSecret &&
+		(next.Kind != old.Kind || next.Issuer != old.Issuer || next.TokenURL != old.TokenURL) {
+		return "client secret"
+	}
+	if old.LDAP != nil && next.LDAP != nil && old.LDAP.BindPassword != "" &&
+		next.LDAP.BindPassword == old.LDAP.BindPassword && next.LDAP.URL != old.LDAP.URL {
+		return "bind password"
+	}
+	return ""
+}
+
+func (s *Store) CreateIDP(p *models.IdentityProvider) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := checkIDP(p); err != nil {
+		return err
 	}
 	if _, err := sealIDPSecrets(p); err != nil {
 		return err
@@ -74,6 +97,13 @@ func (s *Store) UpdateIDP(id string, mutate func(*models.IdentityProvider) error
 	next := cloneIDP(p)
 	if err := mutate(next); err != nil {
 		return err
+	}
+	// A provider that was incomplete before can still be disabled or renamed.
+	if err := checkIDP(next); err != nil && checkIDP(p) == nil {
+		return err
+	}
+	if secret := keepsSecretForNewAddress(p, next); secret != "" {
+		return fmt.Errorf("the address of the provider changed: enter the %s again", secret)
 	}
 	if _, err := sealIDPSecrets(next); err != nil {
 		return err

@@ -123,7 +123,7 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
     <>
       <h3 style={h3}>Your stack is running.</h3>
       <p style={p}>
-        MongoDB, the server, and the download portal are all up. The next few steps
+        The server and the download portal are up. The next few steps
         help you connect a hypervisor and (optionally) turn on notifications + metrics.
       </p>
       <p style={p}>
