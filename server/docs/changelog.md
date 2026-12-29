@@ -26,6 +26,19 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
+- An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
+- The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
+- A VM that two hosts list, because the first one failed and the VM was started on the second, is managed on the host that still reports. Snapshot policies asked the dead host about every second time.
+- An edit of a snapshot policy is checked like a new one, and VMs that no longer exist can be taken out of it.
+- Users of an LDAP directory or Active Directory keep their account after a restart of the server. With Active Directory each restart gave them a new account without their roles. A search filter may use its placeholder more than once.
+- **Force Off** works for VMs that are paused, for example by a full disk, or crashed. **Edit resources** shows the real boot device, CPU mode, video adapter and number of vCPUs also when they are not in its lists.
+- A feature switch in Settings → General can be changed only when all of them were loaded. Before, a change could switch the others on again. Another kind chosen for a new identity provider no longer keeps the addresses of the first.
+- The TLS page shows waiting enrolments also when the server runs with `-no-tls`, and shows the expiry on the last day of a certificate, too. An expired certificate "has expired" instead of expiring in "-3 days".
+- The audit log can be filtered by every action. Refused sign-ins, backups, storage changes and two-factor changes were missing. An upload or renewal of the TLS certificate is recorded with its outcome.
+- A new group whose members could not be saved is no longer created a second time when it is saved again. A guest is no longer called up to date while the current version of kvm-tools is not known.
+- Actions for a storage pool with `#` or `?` in its name no longer reach another pool.
+- `bootstrap.sh --interactive` asks again for a MongoDB password with characters that the server cannot use. After an installation, `install.sh` names the log file of the service.
 - Offline migration no longer deletes or overwrites files on the destination, and refuses to start if the destination has another VM with that name. It could delete that VM's disk. Migrating to the same host is refused too. Upgrade agents to get this and the next three changes.
 - VMs that were shut off stay off after an offline migration, an offline drain or a rollback.
 - VMs with raw disks boot after an offline migration over mTLS with the default options. Before, the VM's definition kept the old format. To repair such a VM, set the disk's driver type to `qcow2` with `virsh edit`.
@@ -71,6 +84,7 @@ history for per-commit detail.
 - A host whose libvirt does not answer keeps its VMs and storage pools in the inventory, and System Health and the host's page say what is wrong. The VMs vanished, without any alarm. An agent whose libvirt hangs still reports, so the host no longer looks offline. Upgrade agents to get this.
 - Agents work on hosts that are set to another language than English. Every VM there had the state "unknown", and many actions failed. Upgrade agents to get this.
 - Watching the VMs of a host takes about a tenth of the processor time: with 20 idle VMs, the agent used almost two CPUs of the host only for this. Upgrade agents to get this.
+- A snapshot that libvirt cannot delete stays in the list, with the reason. Only its record was removed, and its data stayed in the disk image. Upgrade agents to get this.
 - More than 32 guests get an update of kvm-tools, and a guest that has been updated once gets the next version too.
 - The Migrate dialog moves a VM to the host that it shows. With a filter that left out the chosen host, it could move it to another one.
 - Create VM offers every operating system that the host knows. The list ended after 400 entries, before Ubuntu and Windows.
@@ -123,6 +137,11 @@ history for per-commit detail.
 ### Security
 - **Before upgrading with SAML sign-in:** set the Public URL in Settings → General (or `KVM_CENTER_PUBLIC_URL`) to the address your identity provider has on record, or enter an SP entity ID in the provider's settings. Without either, SAML sign-in is refused. The server took its own address from the request, so it accepted sign-ins that were meant for another service.
 - **Update agents and guest tools after this upgrade.** Requests to agents are signed whole, with their address and content, and work once. Requests that only read, such as VM screens, need the signature too; scripts that call an agent directly get `401`. Allow port 8081 only from the server and the other hypervisors.
+- **Sign-ins through OIDC and OAuth providers: check your accounts after the upgrade.** An account whose provider sent an empty user ID could be shared by several people. The server repairs such accounts when it starts and names them in its log: check their roles, API tokens and passwords, and what the audit log has about them.
+- What hypervisors, users and enrolment requests send is checked before it is stored, so it can no longer keep the server from saving. Notes have at most 64 KiB and need a VM that exists. Storage pools with `|` in their name are left out of the inventory, with a line in the log.
+- Refused requests of strangers can no longer push the actions of users out of the audit log: they take up at most a fifth of it.
+- A password set by an administrator needs at least 8 characters when an account is edited, too.
+- The agent limits the time and the size of requests that carry no credentials. Upgrade agents to get this.
 - **Revoking the certificate of a hypervisor, or retiring it, now ends its access to the other hypervisors.** They went on accepting it over libvirt's TLS port until the certificate expired, and a revoked one over SSH too. This includes the earlier certificates of a host that was enrolled again. **Upgrade all agents**: they install the server's revocation list within a minute. Certificates that show as revoked are put on the list when the upgraded server starts. Hosts that were retired before cannot be put on it, because their certificates are no longer known: if you do not trust such a host, block ports 16514 and 22 from it on the other hypervisors until its certificate has expired, a year after it was issued. A revoked host can no longer report either, until it is enrolled again.
 - An open console closes within seconds when its user signs out, is disabled or loses `vm.console`, when the API token is revoked or expires, or when remote consoles are switched off. It stayed usable for as long as the connection lasted. The audit log has an entry for every connection.
 - A failed sign-in could add made-up entries to an audit trail that is shipped over syslog, with a line break in the user name. Entries shipped as JSON over HTTP and the audit log in KVM Center itself were not affected.
