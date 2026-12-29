@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, apiPut } from '@/api/client';
+import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 
@@ -66,21 +67,18 @@ export function NotificationsTab() {
     queryFn: () => apiGet<DGStatus>('/api/settings/discord-gateway'),
     refetchInterval: 5_000,
   });
-  const [form, setForm] = useState<NotifConfig | null>(null);
-
-  useEffect(() => {
-    if (q.data) {
-      const cfg = { ...q.data.config };
-      if (!cfg.event_types) cfg.event_types = {};
-      if (!cfg.channels) cfg.channels = [];
-      setForm(cfg);
-    }
+  const loaded = useMemo<NotifConfig | undefined>(() => q.data && {
+    ...q.data.config,
+    event_types: q.data.config.event_types ?? {},
+    channels: q.data.config.channels ?? [],
   }, [q.data]);
+  const { form, edited, setForm, saved } = useSettingsForm(loaded);
 
   const save = useMutation({
     mutationFn: (cfg: NotifConfig) => apiPut('/api/settings/notifications', cfg),
-    onSuccess: () => {
+    onSuccess: (_, sent) => {
       toast("success", 'Notification settings saved');
+      saved(sent);
       qc.invalidateQueries({ queryKey: qk.notifications() });
     },
     onError: (e: Error) => toast("error", 'Save failed: ' + e.message),
@@ -194,7 +192,8 @@ export function NotificationsTab() {
                   <button
                     type="button"
                     className="btn-secondary-sm"
-                    disabled={test.isPending}
+                    disabled={edited || test.isPending}
+                    title={edited ? 'Save your changes first: the test uses the saved settings' : undefined}
                     onClick={() => test.mutate(ch.id)}
                   >
                     Send test
@@ -278,17 +277,7 @@ export function NotificationsTab() {
                 onResetToDefault={() => updateChannel(idx, { event_types: undefined })}
                 onCopyFromDefault={() => updateChannel(idx, { event_types: { ...form.event_types } })}
               />
-              {(ch.last_send_at || ch.last_send_error) && (
-                <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-faded)' }}>
-                  Last send: {ch.last_send_at || '—'}
-                  {ch.last_send_count ? ` · ${ch.last_send_count} successes` : ''}
-                  {ch.last_send_error && (
-                    <div className="tone-pill danger" style={{ marginTop: 4, display: 'inline-block' }}>
-                      {ch.last_send_error}
-                    </div>
-                  )}
-                </div>
-              )}
+              <LastSend channel={loaded?.channels.find((c) => c.id === ch.id)} />
             </div>
           ))}
         </div>
@@ -506,6 +495,22 @@ const DG_STATUS_TONE: Record<string, string> = {
   revoked:     'tone-pill danger',
   timeout:     'tone-pill danger',
 };
+
+// From the loaded settings, not from the form, which may hold older results.
+function LastSend({ channel }: { channel?: Channel }) {
+  if (!channel?.last_send_at && !channel?.last_send_error) return null;
+  return (
+    <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-faded)' }}>
+      Last send: {channel.last_send_at || '—'}
+      {channel.last_send_count ? ` · ${channel.last_send_count} successes` : ''}
+      {channel.last_send_error && (
+        <div className="tone-pill danger" style={{ marginTop: 4, display: 'inline-block' }}>
+          {channel.last_send_error}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function DiscordGatewayPanel() {
   const qc = useQueryClient();
