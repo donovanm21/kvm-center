@@ -33,6 +33,14 @@ func validDestination(dest string) bool {
 	return hostNameRe.MatchString(dest) || net.ParseIP(dest) != nil
 }
 
+// inURL puts an IPv6 address in brackets. scp needs them too, ssh does not take them.
+func inURL(host string) string {
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
 // handleMigrate runs a synchronous live migration via
 // `virsh migrate --live --verbose`. Streams progress frames over
 // gRPC for the duration; the SPA reads them off /migrate-status

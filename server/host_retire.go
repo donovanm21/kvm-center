@@ -32,6 +32,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -147,10 +148,6 @@ func sendAgentRetire(store *Store, host *models.Host, removeFiles bool) error {
 	if host == nil || host.IP == "" {
 		return fmt.Errorf("host has no IP — agent unreachable")
 	}
-	port := host.AgentPort
-	if port == 0 {
-		port = 8081
-	}
 	rf := "true"
 	if !removeFiles {
 		rf = "false"
@@ -159,7 +156,7 @@ func sendAgentRetire(store *Store, host *models.Host, removeFiles bool) error {
 		"action": "RETIRE",
 		"params": map[string]string{"remove_files": rf},
 	})
-	url := fmt.Sprintf("http://%s:%d/command", host.IP, port)
+	url := fmt.Sprintf("http://%s/command", net.JoinHostPort(host.IP, itoa(agentPort(host))))
 	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	client := store.newAgentClient(host.ID, 10*time.Second)

@@ -9,6 +9,7 @@ package main
 import (
 	"cmp"
 	"log"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -366,7 +367,7 @@ func (s *Store) GetHostAgentAddr(hostID string) string {
 	if !ok || h.IP == "" {
 		return ""
 	}
-	return h.IP + ":" + itoa(agentPort(h))
+	return net.JoinHostPort(h.IP, itoa(agentPort(h)))
 }
 
 func agentPort(h *models.Host) int {

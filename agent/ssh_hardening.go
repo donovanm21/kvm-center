@@ -39,7 +39,7 @@ func sshHostKeyOpts() []string {
 func migrationURI(dest, transport string) (uri string, done func(), err error) {
 	if transport == "tls" {
 		// libvirt checks the chain against /etc/pki/CA/cacert.pem on both sides.
-		return fmt.Sprintf("qemu+tls://%s/system", dest), func() {}, nil
+		return fmt.Sprintf("qemu+tls://%s/system", inURL(dest)), func() {}, nil
 	}
 	// libvirt starts ssh itself, and knows no option for the host keys but
 	// one that turns the check off.
@@ -47,7 +47,7 @@ func migrationURI(dest, transport string) (uri string, done func(), err error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("prepare the SSH connection: %w", err)
 	}
-	return fmt.Sprintf("qemu+ssh://%s@%s/system?keyfile=%s&command=%s", migratorUser, dest, url.QueryEscape(migratorKey), url.QueryEscape(path)),
+	return fmt.Sprintf("qemu+ssh://%s@%s/system?keyfile=%s&command=%s", migratorUser, inURL(dest), url.QueryEscape(migratorKey), url.QueryEscape(path)),
 		func() { _ = os.Remove(path) }, nil
 }
 

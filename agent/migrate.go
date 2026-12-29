@@ -383,7 +383,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 
 	copyTo := func(local, remote string) error {
 		args := append([]string{"-i", migratorKey}, sshHostKeyOpts()...)
-		out, err := exec.CommandContext(ctx, "scp", append(args, local, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remote))...).CombinedOutput()
+		out, err := exec.CommandContext(ctx, "scp", append(args, local, fmt.Sprintf("%s@%s:%s", migratorUser, inURL(dest), remote))...).CombinedOutput()
 		if err != nil {
 			return errors.New(strings.TrimSpace(string(out)))
 		}

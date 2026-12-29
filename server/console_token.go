@@ -109,14 +109,10 @@ func handleConsoleToken(store *Store) http.HandlerFunc {
 		if featureBlocked(w, store, "console", "remote console") {
 			return
 		}
-		h := store.GetHost(hostID)
-		if h == nil || h.IP == "" {
+		agentAddr := store.GetHostAgentAddr(hostID)
+		if agentAddr == "" {
 			writeError(w, http.StatusNotFound, "host not found or no IP")
 			return
-		}
-		port := h.AgentPort
-		if port == 0 {
-			port = 8081
 		}
 		token, exp, nonce, err := store.SignConsoleToken(hostID, vmName)
 		if err != nil {
@@ -126,8 +122,8 @@ func handleConsoleToken(store *Store) http.HandlerFunc {
 		// The token opens the console at the agent, past the server.
 		audit(store, r, AuditConsoleOpen, "vm/"+vmName, map[string]string{"host_id": hostID, "route": "agent"}, true, "")
 
-		consoleURL := fmt.Sprintf("http://%s:%d/console/%s?token=%s&exp=%d&nonce=%s",
-			h.IP, port, url.PathEscape(vmName),
+		consoleURL := fmt.Sprintf("http://%s/console/%s?token=%s&exp=%d&nonce=%s",
+			agentAddr, url.PathEscape(vmName),
 			url.QueryEscape(token), exp, url.QueryEscape(nonce))
 		log.Printf("console-token: minted for vm=%s host=%s exp=%d", vmName, hostID, exp)
 		writeJSON(w, http.StatusOK, map[string]any{
