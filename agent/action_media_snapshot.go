@@ -5,6 +5,7 @@ package main
 // dispatcher refactor (P2 #1).
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os/exec"
@@ -63,7 +64,8 @@ func handleChangeMedia(w http.ResponseWriter, req models.CommandRequest, vmTarge
 // handleDeleteSnapshot removes a libvirt domain snapshot. External
 // snapshots with backing chains can't be fully deleted while the VM
 // is running, so we fall back to --metadata (removes the snapshot
-// record but preserves the backing disk files).
+// record but preserves the backing disk files). The data of an internal
+// snapshot is in the disk image, where nobody finds it without the record.
 func handleDeleteSnapshot(w http.ResponseWriter, req models.CommandRequest, vmTarget string) {
 	snapName := req.Params["name"]
 	if snapName == "" {
@@ -72,6 +74,11 @@ func handleDeleteSnapshot(w http.ResponseWriter, req models.CommandRequest, vmTa
 	}
 	out, err := exec.Command("virsh", "snapshot-delete", "--", vmTarget, snapName).CombinedOutput()
 	if err != nil {
+		if !isExternalSnapshot(vmTarget, snapName) {
+			log.Printf("command failed: DELETE_SNAPSHOT vm=%s snap=%s: %v", vmTarget, snapName, err)
+			respond(w, false, strings.TrimSpace(string(out)))
+			return
+		}
 		metaOut, metaErr := exec.Command("virsh", "snapshot-delete", "--metadata", "--", vmTarget, snapName).CombinedOutput()
 		if metaErr == nil {
 			msg := "Snapshot metadata removed (external snapshot — disk backing files preserved): " + strings.TrimSpace(string(metaOut))
@@ -85,4 +92,16 @@ func handleDeleteSnapshot(w http.ResponseWriter, req models.CommandRequest, vmTa
 	msg := strings.TrimSpace(string(out))
 	log.Printf("command ok: DELETE_SNAPSHOT vm=%s snap=%s: %s", vmTarget, snapName, msg)
 	respond(w, true, msg)
+}
+
+func isExternalSnapshot(vmTarget, snapName string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	out, _ := virshRead(ctx, "snapshot-info", "--", vmTarget, snapName)
+	for _, line := range strings.Split(string(out), "\n") {
+		if value, ok := strings.CutPrefix(line, "Location:"); ok {
+			return strings.TrimSpace(value) == "external"
+		}
+	}
+	return false
 }
