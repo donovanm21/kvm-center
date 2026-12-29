@@ -48,18 +48,22 @@ const INVALIDATION_MAP: Record<string, readonly (readonly string[])[]> = {
   command_progress: [qk.tasks()],
 };
 
+const RETRY_MS = 5_000;
+
 /**
  * Opens the SSE stream and hooks each event type to its query-key set.
  * Returns a disposer the caller invokes on unmount / logout.
  *
- * The browser's EventSource handles reconnection with a growing backoff
- * automatically, so we don't need our own retry loop — but we do want
- * to clean up on logout to avoid a ghost connection authed as the
- * previous user.
+ * The browser's EventSource reconnects by itself when the connection breaks,
+ * but gives up for good when the answer is an HTTP error: from a proxy while
+ * the server restarts, from a server with too many streams, or because the
+ * session ended. onRefused is called then, to check the session, and a new
+ * stream is opened a little later.
  */
-export function subscribeToServerEvents(qc: QueryClient): () => void {
+export function subscribeToServerEvents(qc: QueryClient, onRefused: () => void): () => void {
   setSSEStatus('connecting');
-  const es = new EventSource('/api/events');
+  let es: EventSource;
+  let retry: number | undefined;
 
   const invalidate = (type: string) => {
     const targets = INVALIDATION_MAP[type];
@@ -75,31 +79,37 @@ export function subscribeToServerEvents(qc: QueryClient): () => void {
     }
   };
 
-  for (const type of Object.keys(INVALIDATION_MAP)) {
-    es.addEventListener(type, () => invalidate(type));
-  }
-
-  let opened = false;
-  es.onopen = () => {
+  let missedEvents = false;
+  const onOpen = () => {
     setSSEStatus('open');
-    if (opened) {
+    if (missedEvents) {
       // Events of the time without a connection are not sent again.
       for (const key of Object.values(INVALIDATION_MAP).flat()) {
         qc.invalidateQueries({ queryKey: [...key] });
       }
     }
-    opened = true;
+    missedEvents = true;
   };
 
-  es.onerror = () => {
-    // EventSource auto-reconnects with backoff; surface the state so
-    // the topbar pill can show "reconnecting…" while we wait. CLOSED
-    // is the terminal state (will not reconnect — usually means the
-    // /api/events handler returned 401).
-    setSSEStatus(es.readyState === EventSource.CLOSED ? 'closed' : 'reconnecting');
+  const connect = () => {
+    es = new EventSource('/api/events');
+    for (const type of Object.keys(INVALIDATION_MAP)) {
+      es.addEventListener(type, () => invalidate(type));
+    }
+    es.onopen = onOpen;
+    es.onerror = () => {
+      // The topbar pill shows "reconnecting…" while we wait.
+      setSSEStatus('reconnecting');
+      if (es.readyState !== EventSource.CLOSED) return;
+      missedEvents = true;
+      onRefused();
+      retry = window.setTimeout(connect, RETRY_MS);
+    };
   };
+  connect();
 
   return () => {
+    window.clearTimeout(retry);
     es.close();
     setSSEStatus('closed');
   };

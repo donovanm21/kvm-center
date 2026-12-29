@@ -66,7 +66,7 @@ function useMobileAutoRedirect() {
 }
 
 function Shell() {
-  const { user, loading, hasPerm } = useAuth();
+  const { user, loading, hasPerm, refresh } = useAuth();
   const qc = useQueryClient();
   const location = useLocation();
   useMobileAutoRedirect();
@@ -82,10 +82,12 @@ function Shell() {
   // authenticated session. Server events invalidate the matching query
   // keys so the UI reflects changes within ~100 ms instead of waiting
   // for the 60 s safety-net poll.
+  const userID = user?.id;
   useEffect(() => {
-    if (!user) return;
-    return subscribeToServerEvents(qc);
-  }, [user, qc]);
+    if (!userID) return;
+    // An ended session leads back to the login page.
+    return subscribeToServerEvents(qc, () => void refresh());
+  }, [userID, qc, refresh]);
 
   // First-boot wizard gate. Runs after login so it has user context.
   // Only admins see the wizard; non-admins skip it entirely because
