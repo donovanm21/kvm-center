@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"kvm-center/internal/models"
@@ -68,9 +69,9 @@ func handleCommandCancel(store *Store) http.HandlerFunc {
 			return
 		}
 		buf, _ := json.Marshal(map[string]string{"reason": reason})
-		url := fmt.Sprintf("http://%s/command/cancel?request_id=%s", addr, id)
+		endpoint := fmt.Sprintf("http://%s/command/cancel?request_id=%s", addr, url.QueryEscape(id))
 		client := store.newAgentClient(target.HostID, 10*time.Second)
-		resp, err := client.Post(url, "application/json", bytes.NewReader(buf))
+		resp, err := client.Post(endpoint, "application/json", bytes.NewReader(buf))
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "agent cancel failed: "+err.Error())
 			return

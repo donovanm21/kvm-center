@@ -631,6 +631,26 @@ func handleCommand(store *Store) http.HandlerFunc {
 			return
 		}
 
+		// A command refused below never reaches the agent. Left pending, it
+		// would lock the VM, and a migration its hosts, against later commands.
+		var migRec *models.MigrationRecord
+		dispatched := false
+		defer func() {
+			if dispatched {
+				return
+			}
+			if migRec != nil {
+				store.FinalizeMigration(migRec, "failed", auditMessage)
+			}
+			if !replay { // a retry says nothing about the first attempt
+				store.commandLog.Update(req.RequestID, "failed", auditMessage, http.StatusConflict, false)
+			}
+		}()
+		refuse := func(msg string) {
+			auditMessage = msg
+			writeError(w, http.StatusConflict, msg)
+		}
+
 		// Do not reinterpret completed replays or overwrite an uncertain pending
 		// outcome when telemetry changes. New live requests must pass admission;
 		// the agent revalidates native state when execution actually begins.
@@ -646,17 +666,14 @@ func handleCommand(store *Store) http.HandlerFunc {
 		}
 		if action == "MIGRATE" {
 			if err := store.liveMigrationSource(req, time.Now()); err != nil {
-				auditMessage = err.Error()
-				store.commandLog.Update(req.RequestID, "failed", err.Error(), http.StatusConflict, false)
-				writeError(w, http.StatusConflict, err.Error())
+				refuse(err.Error())
 				return
 			}
 		}
 
 		if affinityReservation != nil {
 			if err := store.recheckAffinity(*affinityReservation); err != nil {
-				auditMessage = err.Error()
-				writeError(w, http.StatusConflict, err.Error())
+				refuse(err.Error())
 				return
 			}
 		}
@@ -666,7 +683,6 @@ func handleCommand(store *Store) http.HandlerFunc {
 		// Track migrations in the store so the Migrations summary page
 		// reflects in-flight + historical state without the React SPA
 		// needing to POST /api/migrations/record explicitly.
-		var migRec *models.MigrationRecord
 		if action == "MIGRATE" || action == "OFFLINE_MIGRATE" {
 			mode := "offline"
 			if action == "MIGRATE" {
@@ -678,8 +694,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 			// draining for patch/reboot. The whole point of maintenance
 			// mode is to move workload off the host, not onto it.
 			if destHost != "" && store.IsHostInMaintenance(destHost) {
-				writeError(w, http.StatusConflict,
-					"destination host "+destHost+" is in maintenance mode — pick a different target")
+				refuse("destination host " + destHost + " is in maintenance mode — pick a different target")
 				return
 			}
 			// Guard against piling up concurrent migrations on the same
@@ -693,15 +708,13 @@ func handleCommand(store *Store) http.HandlerFunc {
 					continue
 				}
 				if m.SourceHost == req.HostID {
-					writeError(w, http.StatusConflict,
-						fmt.Sprintf("a migration is already in progress on source host %s (vm=%s, phase=%s) — wait for it to finish before starting another",
-							req.HostID, m.VMName, m.Phase))
+					refuse(fmt.Sprintf("a migration is already in progress on source host %s (vm=%s, phase=%s) — wait for it to finish before starting another",
+						req.HostID, m.VMName, m.Phase))
 					return
 				}
 				if destHost != "" && m.DestHost == destHost {
-					writeError(w, http.StatusConflict,
-						fmt.Sprintf("a migration is already in progress targeting %s (vm=%s, phase=%s) — wait for it to finish before starting another",
-							destHost, m.VMName, m.Phase))
+					refuse(fmt.Sprintf("a migration is already in progress targeting %s (vm=%s, phase=%s) — wait for it to finish before starting another",
+						destHost, m.VMName, m.Phase))
 					return
 				}
 			}
@@ -734,11 +747,6 @@ func handleCommand(store *Store) http.HandlerFunc {
 			// has no way to correlate frames back to the server's record.
 			agentCmd.Params["migration_id"] = migRec.ID
 			body, _ = json.Marshal(agentCmd)
-			if action == "OFFLINE_MIGRATE" {
-				// Offline migrations run async on the agent; mirror the
-				// /migrate-status feed onto the record until terminal.
-				store.goWork("migration-poll", func() { pollMigrationStatus(store, migRec, agentAddr) })
-			}
 		}
 
 		// Migrations with copy-storage can take many minutes.
@@ -761,13 +769,19 @@ func handleCommand(store *Store) http.HandlerFunc {
 		client := store.newAgentClient(req.HostID, timeout)
 		if affinityReservation != nil {
 			if err := store.recheckAffinity(*affinityReservation); err != nil {
-				writeError(w, http.StatusConflict, err.Error())
+				refuse(err.Error())
 				return
 			}
 			if store.GetHostAgentAddr(req.HostID) != agentAddr {
-				writeError(w, http.StatusConflict, "affinity source address changed before dispatch")
+				refuse("affinity source address changed before dispatch")
 				return
 			}
+		}
+		dispatched = true
+		if action == "OFFLINE_MIGRATE" {
+			// Offline migrations run async on the agent; mirror the
+			// /migrate-status feed onto the record until terminal.
+			store.goWork("migration-poll", func() { pollMigrationStatus(store, migRec, agentAddr) })
 		}
 		resp, err := client.Post(url, "application/json", bytes.NewReader(body))
 		if err != nil {
@@ -1560,9 +1574,9 @@ func handleCancelMigration(store *Store) http.HandlerFunc {
 		store.AddMigration(rec)
 
 		audit(store, r, AuditMigrationCancel, "migration/"+id, map[string]string{"vm": rec.VMName, "phase": rec.Phase}, true, "")
-		url := fmt.Sprintf("http://%s/cancel-migrate?vm=%s", agentAddr, rec.VMName)
+		endpoint := fmt.Sprintf("http://%s/cancel-migrate?vm=%s", agentAddr, url.QueryEscape(rec.VMName))
 		client := store.newAgentClient(rec.SourceHost, 10*time.Second)
-		resp, err := client.Post(url, "application/json", nil)
+		resp, err := client.Post(endpoint, "application/json", nil)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
 			return
