@@ -160,26 +160,35 @@ info()    { echo -e "${GREEN}✓${NC} $1" >&2; }
 warn()    { echo -e "${YELLOW}⚠${NC} $1" >&2; }
 fail()    { echo -e "${RED}✗${NC} $1" >&2; exit 1; }
 
+# Downloads and answers of the server go here: only root can enter it, so
+# nobody can exchange a file before it is installed.
+WORK_DIR="$(mktemp -d)"
+STAGE_DIR=""
+trap 'rm -rf "$WORK_DIR" ${STAGE_DIR:+"$STAGE_DIR"}' EXIT
+
 # fetch_or_local <local-name> <download-name>
 # Looks for the binary next to the script first; falls back to /downloads/
-# on the control plane.
+# on the control plane. A local file must belong to root or to the owner of the
+# script: in a shared directory such as /tmp anybody can put one.
 fetch_or_local() {
   local local_name="$1"
   local dl_name="$2"
   local out=""
-  for candidate in \
-      "${SCRIPT_DIR:+${SCRIPT_DIR}/${local_name}}" \
-      "${SCRIPT_DIR:+${SCRIPT_DIR}/${local_name%-*}}" \
-      "./${local_name}" \
-      "./${local_name%-*}"; do
-    if [[ -n "$candidate" && -f "$candidate" ]]; then
-      out="$candidate"
-      break
-    fi
-  done
+  if [[ -n "$SCRIPT_DIR" ]]; then
+    local candidate owner
+    for candidate in "${SCRIPT_DIR}/${local_name}" "${SCRIPT_DIR}/${local_name%-*}"; do
+      [[ -f "$candidate" ]] || continue
+      owner="$(stat -Lc %u "$candidate")"
+      if [[ "$owner" == 0 || "$owner" == "$(stat -Lc %u "${BASH_SOURCE[0]}")" ]]; then
+        out="$candidate"
+        break
+      fi
+      warn "Ignoring $candidate: it belongs to another user"
+    done
+  fi
   if [[ -z "$out" ]]; then
     local url="${SERVER_URL%/}/downloads/${dl_name}"
-    out="/tmp/${dl_name}"
+    out="${WORK_DIR}/${dl_name}"
     info "Downloading $dl_name from $url"
     curl -fsSLk "$url" -o "$out" || fail "could not fetch $url"
     chmod +x "$out"
@@ -266,20 +275,28 @@ EOF
 
   # ── kvm-migrator user for live migration ────────────────────────────────
   info "Setting up kvm-migrator user for VM live migration"
+  # The group of QEMU is called qemu on RHEL and Fedora, kvm on Debian and Ubuntu.
+  local group groups=""
+  for group in libvirt kvm qemu; do
+    getent group "$group" >/dev/null && groups="${groups:+$groups,}$group"
+  done
   if ! id kvm-migrator &>/dev/null; then
-    useradd -r -m -d /var/lib/kvm-migrator -s /bin/bash -G libvirt,kvm,qemu kvm-migrator
-  else
-    usermod -aG libvirt,kvm,qemu kvm-migrator 2>/dev/null
+    useradd -r -m -d /var/lib/kvm-migrator -s /bin/bash ${groups:+-G "$groups"} kvm-migrator
+  elif [[ -n "$groups" ]]; then
+    usermod -aG "$groups" kvm-migrator
   fi
 
-  chown root:qemu /var/lib/libvirt/images 2>/dev/null
-  chmod 775 /var/lib/libvirt/images 2>/dev/null
+  if [[ ",$groups," == *,qemu,* && -d /var/lib/libvirt/images ]]; then
+    chown root:qemu /var/lib/libvirt/images
+    chmod 775 /var/lib/libvirt/images
+  fi
 
   for bconf in /etc/qemu-kvm/bridge.conf /etc/qemu/bridge.conf; do
     [[ -d "$(dirname "$bconf")" ]] || continue
     grep -q "allow br0" "$bconf" 2>/dev/null || echo "allow br0" >> "$bconf"
   done
 
+  mkdir -p /etc/polkit-1/rules.d
   cat > /etc/polkit-1/rules.d/50-kvm-migrator.rules <<'POLKIT_EOF'
 polkit.addRule(function(action, subject) {
     if (action.id.indexOf("org.libvirt.") === 0 &&
@@ -334,10 +351,13 @@ POLKIT_EOF
   # install_agent — see the fail-fast block earlier in the function.
   mkdir -p "$tls_dir"
   chmod 700 "$tls_dir"
-  local key_path="$tls_dir/agent.key"
-  local csr_path="$tls_dir/agent.csr"
-  local cert_path="$tls_dir/agent.crt"
-  local ca_path="$tls_dir/ca.crt"
+  # The new identity replaces the old one only when it is complete. A refused
+  # or unanswered request leaves an enrolled host as it was.
+  STAGE_DIR="$(mktemp -d "$tls_dir/.new-XXXXXX")"
+  local key_path="$STAGE_DIR/agent.key"
+  local csr_path="$STAGE_DIR/agent.csr"
+  local cert_path="$STAGE_DIR/agent.crt"
+  local ca_path="$STAGE_DIR/ca.crt"
 
   info "Generating agent keypair + CSR for host ID '$HOST_ID'"
   openssl ecparam -name prime256v1 -genkey -noout -out "$key_path" 2>/dev/null
@@ -448,27 +468,20 @@ except Exception:
     submit_resp="$(cat "$submit_resp_file")"
     rm -f "$submit_resp_file"
 
-    # Parse {id, poll_token, fingerprint, status, ...} via env var
-    # for the same stdin-conflict reason documented above.
-    local enr_id enr_token enr_fp enr_status auto_cert auto_ca auto_notafter
-    KVMC_ENR_RESP="$submit_resp" python3 - <<'PYEOF' > /tmp/.kvmc-enr-fields
-import json, os
+    # Parse {id, poll_token, fingerprint, status} via env var for the same
+    # stdin-conflict reason documented above. The certificate of an automatic
+    # approval has several lines, so Python stores it instead of printing it.
+    local enr_fields enr_id enr_token enr_fp enr_status
+    enr_fields="$(KVMC_ENR_RESP="$submit_resp" python3 - "$cert_path" "$ca_path" <<'PYEOF'
+import json, os, sys
 d = json.loads(os.environ["KVMC_ENR_RESP"])
-out = [
-    d.get("id", ""),
-    d.get("poll_token", ""),
-    d.get("fingerprint", ""),
-    d.get("status", ""),
-    d.get("cert", ""),       # populated only when auto-approved
-    d.get("ca_cert", ""),
-    d.get("not_after", ""),
-]
-# tab-separated so cert/ca PEM body (with newlines) doesn't collide
-# with the field separator.
-print("\t".join(out).replace("\r", ""))
+if d.get("status") == "delivered" and d.get("cert"):
+    open(sys.argv[1], "w").write(d["cert"])
+    open(sys.argv[2], "w").write(d["ca_cert"])
+print("\t".join(str(d.get(k, "")) for k in ("id", "poll_token", "fingerprint", "status")))
 PYEOF
-    IFS=$'\t' read -r enr_id enr_token enr_fp enr_status auto_cert auto_ca auto_notafter < /tmp/.kvmc-enr-fields
-    rm -f /tmp/.kvmc-enr-fields
+)"
+    IFS=$'\t' read -r enr_id enr_token enr_fp enr_status <<< "$enr_fields"
     [[ -n "$enr_id" && -n "$enr_token" ]] || fail "Enrolment response missing id / poll_token"
 
     echo
@@ -479,11 +492,8 @@ PYEOF
     echo "  └────────────────────────────────────────────────────────────────────"
     echo
 
-    if [[ "$enr_status" = "delivered" && -n "$auto_cert" ]]; then
-      info "Auto-approved by KVMC_AUTO_APPROVE_CIDR — writing cert immediately"
-      printf '%s' "$auto_cert" > "$cert_path"
-      printf '%s' "$auto_ca"   > "$ca_path"
-      [[ -n "$auto_notafter" ]] && echo "  Issued cert valid until ${auto_notafter}"
+    if [[ "$enr_status" = "delivered" && -s "$cert_path" ]]; then
+      info "Auto-approved by KVMC_AUTO_APPROVE_CIDR"
     else
       info "Polling for approval (every 5s, up to 30 minutes)…"
       local poll_url poll_resp tries=0 max_tries=360
@@ -533,6 +543,8 @@ PYEOF
     fi
   fi
     chmod 644 "$cert_path" "$ca_path"
+    mv -f "$key_path" "$csr_path" "$cert_path" "$ca_path" "$tls_dir/"
+    key_path="$tls_dir/agent.key" cert_path="$tls_dir/agent.crt" ca_path="$tls_dir/ca.crt"
     info "PKI bundle ready: $cert_path / $key_path / $ca_path"
 
     # libvirt qemu+tls bootstrap.
