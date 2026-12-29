@@ -116,6 +116,7 @@ class BootstrapTests(unittest.TestCase):
                            "other_kvm-center-tls/server.crt": b"certificate"}.items():
             self.assertEqual((self.root / path).read_bytes(), data)
         self.assertIn("docker volume rm other_kvm-center-mongo-data", result.stdout)
+        self.assertIn("umask 077; tar czf /to/mongo-before-restore.tgz", result.stdout)
 
     def test_a_database_password_that_breaks_its_address_is_asked_again(self):
         answers = self.root / "answers"

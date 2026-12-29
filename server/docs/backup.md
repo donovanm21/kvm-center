@@ -33,6 +33,7 @@ Not included (out-of-band — back up separately):
 `POST /api/admin/backup` (requires `user.manage`) streams a `tar.gz`:
 
 ```sh
+umask 077   # the file holds the CA key and password hashes
 curl -fsSLOJ \
   -H "Authorization: Bearer $KVMCTL_TOKEN" \
   -k https://kvm-center.example.com:8190/api/admin/backup
@@ -48,17 +49,20 @@ copy, pair it with a filesystem copy of the server's data volume:
 
 ```sh
 ssh <your-docker-host> '
-  mkdir -p /tmp/kvmc-dr
+  set -e
+  umask 077          # only you may read the copies
+  d=$(mktemp -d)
   # 1. API export (catches the full store snapshot)
-  curl -fsSLk -o /tmp/kvmc-dr/store.tar.gz \
+  curl -fsSLk -o "$d/store.tar.gz" \
     -H "Authorization: Bearer $KVMCTL_TOKEN" \
     https://localhost:8190/api/admin/backup
   # 2. TLS + CA material (on-disk)
-  docker cp kvm-center-server:/var/lib/kvm-center/tls  /tmp/kvmc-dr/tls
-  docker cp kvm-center-server:/var/lib/kvm-center/ca   /tmp/kvmc-dr/ca
+  docker cp kvm-center-server:/var/lib/kvm-center/tls  "$d/tls"
+  docker cp kvm-center-server:/var/lib/kvm-center/ca   "$d/ca"
   # 3. .env (contains KVM_MONGO_PASSWORD — keep safe)
-  cp /opt/kvm-center/.env /tmp/kvmc-dr/env
-  tar czf /tmp/kvmc-dr-$(date +%Y%m%d).tar.gz -C /tmp kvmc-dr
+  cp /opt/kvm-center/.env "$d/env"
+  tar czf ~/kvmc-dr-$(date +%Y%m%d).tar.gz -C "$d" .
+  rm -rf "$d"
 '
 ```
 
@@ -124,6 +128,7 @@ docker compose -f /opt/kvm-center/docker-compose.yml exec kvm-center-mongo sh -c
     --archive=/tmp/kvmc.archive --gzip'
 docker compose -f /opt/kvm-center/docker-compose.yml cp \
   kvm-center-mongo:/tmp/kvmc.archive ./kvmc-mongo-$(date +%Y%m%d).archive
+chmod 600 ./kvmc-mongo-*.archive
 ```
 
 Pair with the `/api/admin/backup` export and you cover both the
