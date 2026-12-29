@@ -305,7 +305,9 @@ func handleGrantSignerRotate(store *Store, signer *GrantSigner) http.HandlerFunc
 			writeError(w, http.StatusInternalServerError, "rotate: "+err.Error())
 			return
 		}
-		signGuestToolBinaries(os.Getenv("KVM_CENTER_DOWNLOADS_DIR"), signer)
+		dir := os.Getenv("KVM_CENTER_DOWNLOADS_DIR")
+		signAgentBinaries(dir, signer)
+		signGuestToolBinaries(dir, signer)
 		newHex := hex.EncodeToString(pub)
 		audit(store, r, "grants.rotate", "grant-signer", map[string]string{
 			"new_pubkey_prefix": newHex[:16],

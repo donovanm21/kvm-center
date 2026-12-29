@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
 	"kvm-center/internal/downloadkey"
@@ -24,6 +25,11 @@ func TestGuestToolDownloadsAreSignedAcrossKeyChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	signGuestToolBinaries(dir, signer)
+	const agent = "kvm-center-agent-amd64"
+	if err := os.WriteFile(filepath.Join(dir, agent), []byte("agent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	signAgentBinaries(dir, signer)
 	first := signer.PublicKey()
 
 	check := func(when string) {
@@ -53,6 +59,14 @@ func TestGuestToolDownloadsAreSignedAcrossKeyChanges(t *testing.T) {
 		digest := sha256.Sum256([]byte("binary"))
 		if err := m.Check(key, name, digest[:]); err != nil {
 			t.Fatalf("%s: %v", when, err)
+		}
+		var a struct {
+			Sig []byte `json:"sig"`
+		}
+		b, err = os.ReadFile(filepath.Join(dir, agent+".sig"))
+		digest = sha256.Sum256([]byte("agent"))
+		if err != nil || json.Unmarshal(b, &a) != nil || !ed25519.Verify(current, digest[:], a.Sig) {
+			t.Fatalf("%s: the agent is not signed with the current key: %v", when, err)
 		}
 	}
 	check("before a change")
