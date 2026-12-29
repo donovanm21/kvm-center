@@ -12,7 +12,7 @@ import (
 )
 
 // storageFixture points the storage browser at one temporary root and returns
-// it with a sibling directory that is outside every root.
+// it with a sibling directory that is outside every root. The host has no VMs.
 func storageFixture(t *testing.T) (root, outside string) {
 	t.Helper()
 	base := t.TempDir()
@@ -25,6 +25,7 @@ func storageFixture(t *testing.T) (root, outside string) {
 	previous := defaultBrowseRoots
 	defaultBrowseRoots = []string{root}
 	t.Cleanup(func() { defaultBrowseRoots = previous })
+	virshAnswers(t, `"list --all --name") echo ;;`)
 	return root, outside
 }
 

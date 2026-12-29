@@ -275,13 +275,34 @@ func checkOfflineMigration(vmName, finalName string, discardSnapshots bool, dst 
 	if err != nil {
 		return "", false, fmt.Errorf("cannot read the VM definition: %w", err)
 	}
-	if uuid, _, err = offlineDomain(definition); err != nil {
+	uuid, disks, err := offlineDomain(definition)
+	if err != nil {
 		return "", false, err
 	}
 	if err := checkLosses(vmName, definition, discardSnapshots); err != nil {
 		return "", false, err
 	}
+	if err := checkOtherUsers(vmName, disks); err != nil {
+		return "", false, err
+	}
 	return uuid, state == "running", checkDestinationVMs(uuid, finalName, dst)
+}
+
+// checkOtherUsers refuses a VM with a disk that another VM needs, such as the
+// base of linked clones: the migration ends with the removal of the disks here.
+func checkOtherUsers(vmName string, disks []migrationDisk) error {
+	paths := make([]string, len(disks))
+	for i, d := range disks {
+		paths[i] = d.Path
+	}
+	user, path, err := diskUser(vmName, paths...)
+	if err != nil {
+		return fmt.Errorf("cannot check whether other VMs use the disks: %w", err)
+	}
+	if user != "" {
+		return fmt.Errorf("the VM %s on this host also uses %s, which an offline migration would delete here", user, path)
+	}
+	return nil
 }
 
 func checkDestinationVMs(uuid, name string, dst virshFunc) error {
@@ -514,7 +535,7 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 				return fmt.Errorf("%s changed while it was copied; the VM stays here", d.Path)
 			}
 		}
-		return nil
+		return checkOtherUsers(m.vmName, disks)
 	}
 
 	var moved []migrationDisk

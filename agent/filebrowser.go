@@ -366,6 +366,13 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 		storageError(w, http.StatusBadRequest, "not a regular file")
 		return
 	}
+	if vm, _, err := diskUser("", filePath); err != nil {
+		storageError(w, http.StatusInternalServerError, "cannot check whether a VM uses the file: "+err.Error())
+		return
+	} else if vm != "" {
+		storageError(w, http.StatusConflict, "the VM "+vm+" uses this file")
+		return
+	}
 
 	if err := os.Remove(filePath); err != nil {
 		w.Header().Set("Content-Type", "application/json")
