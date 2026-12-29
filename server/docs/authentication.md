@@ -20,6 +20,15 @@ The SPA uses cookie-backed sessions. Login flows:
   with the IdP's default role; subsequent logins match by
   `(provider_id, subject)`.
 
+A first sign-in is linked to the local account with the same email
+address, if there is one. For OAuth2 / OIDC this needs an address the
+provider confirms with `email_verified: true` (github.com addresses
+count as confirmed). Otherwise the sign-in is refused when a local
+account has that address. If your provider doesn't send the claim and
+you control every account there, turn on **Trust email addresses from
+this provider** in Settings → Providers. For Microsoft, first replace
+`common` in the issuer URL with your tenant ID.
+
 Session cookies are `HttpOnly`, `SameSite=Strict`, scoped to `/`.
 Expiry defaults to 24 h and slides on activity. The store prunes
 expired sessions every 10 minutes.

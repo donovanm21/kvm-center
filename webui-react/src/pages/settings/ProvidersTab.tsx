@@ -282,6 +282,14 @@ function OAuthFields({
           onChange={(e) => set({ issuer: e.target.value })}
         />
       </Field>
+      <label style={{ marginTop: 12, display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+        <input type="checkbox" checked={data.trust_email ?? false} onChange={(e) => set({ trust_email: e.target.checked })} />
+        <span style={{ fontSize: 12, color: 'var(--text-body)' }}>
+          Trust email addresses from this provider. A first sign-in is linked to the local account with the same
+          address, so turn this on only if you control every account there. For Microsoft, use your own tenant in the
+          issuer URL, not <code>common</code>. Not needed if the provider sends <code>email_verified</code>.
+        </span>
+      </label>
       <details style={detailsStyle}>
         <summary style={summaryStyle}>Advanced: endpoint overrides &amp; claim mapping</summary>
         <Field label="Authorization URL">
