@@ -700,6 +700,7 @@ function HostVMRow({
 
   const running = vm.state === 'running';
   const stopped = vm.state === 'stopped';
+  const paused = vm.state === 'paused';
   const run = (action: Parameters<typeof cmd.mutate>[0]['action']) => () =>
     cmd.mutate({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, action });
 
@@ -757,7 +758,7 @@ function HostVMRow({
       </td>
       <td>
         <div style={{ display: 'flex', gap: 4 }}>
-          <IconAction title="Start" tone="primary" disabled={!stopped || !canLife} onClick={run('START')} icon="▶" />
+          <IconAction title={paused ? 'Resume' : 'Start'} tone="primary" disabled={!(stopped || paused) || !canLife} onClick={run('START')} icon="▶" />
           <IconAction title="Shutdown" tone="warn"    disabled={!running || !canLife} onClick={run('STOP')}    icon="■" />
           <IconAction title="Restart"  tone="ghost"   disabled={!running || !canLife} onClick={run('RESTART')} icon="↺" />
           <IconAction title="Take snapshot" tone="ghost" disabled={!canSnap || !running} onClick={() => setSnapOpen(true)} icon="📷" />
