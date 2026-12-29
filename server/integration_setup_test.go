@@ -112,7 +112,7 @@ func TestIntegration_Reconciler_MarksCompletedWhenVMOnDest(t *testing.T) {
 	// Skip the 60-s grace by calling the same finalization code the
 	// reconciler would reach once it sees the VM on the destination.
 	rec := h.Store.GetMigrations()[0]
-	if !vmIsOnHost(h.Store, rec.VMName, rec.DestHost) {
+	if !vmHasArrived(h.Store, rec.VMName, rec.DestHost) {
 		t.Fatal("precondition: vm not reported on destination")
 	}
 	finalizeMigration(h.Store, rec, "complete", "reconciled in test")
