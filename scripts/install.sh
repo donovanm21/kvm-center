@@ -625,7 +625,8 @@ DROPIN
         fi
         if [[ -n "$hook_src" && -s "$hook_src" ]]; then
           install -d -m 755 /etc/libvirt/hooks
-          install -m 755 "$hook_src" /etc/libvirt/hooks/qemu
+          sed "s|127\.0\.0\.1:8081|127.0.0.1:${AGENT_PORT}|" "$hook_src" > "$WORK_DIR/qemu-hook"
+          install -m 755 "$WORK_DIR/qemu-hook" /etc/libvirt/hooks/qemu
           warn "Migration hook installed; schedule a libvirt restart to activate it"
         fi
         [[ -z "$hook_tmp" ]] || rm -f "$hook_tmp"

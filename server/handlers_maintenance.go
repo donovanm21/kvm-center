@@ -252,6 +252,7 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 		if serverGrantSigner != nil {
 			if envelope, grant, gerr := serverGrantSigner.Issue(sourceID, dest.ID, vm.UUID, vm.Name, modeLabel); gerr == nil {
 				params["grant"] = envelope
+				params["destination_agent_port"] = store.GetHostAgentPort(dest.ID)
 				auditSystem(store, AuditMigrationGrantIssue, "vm/"+vm.UUID, map[string]string{
 					"grant_id": grant.ID, "src": grant.Source, "dst": grant.Dest, "mode": grant.Mode,
 					"via": "drain",

@@ -287,11 +287,25 @@ func (s *Store) GetHostAgentAddr(hostID string) string {
 	if !ok || h.IP == "" {
 		return ""
 	}
-	port := h.AgentPort
-	if port == 0 {
-		port = 8081
+	return h.IP + ":" + itoa(agentPort(h))
+}
+
+func agentPort(h *models.Host) int {
+	if h.AgentPort == 0 {
+		return 8081
 	}
-	return h.IP + ":" + itoa(port)
+	return h.AgentPort
+}
+
+// GetHostAgentPort is the port that other agents use to reach this host's agent.
+func (s *Store) GetHostAgentPort(hostID string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	h, ok := s.hosts[hostID]
+	if !ok {
+		return ""
+	}
+	return itoa(agentPort(h))
 }
 
 // phantomHostPruneAfterDefault is the fallback retention when

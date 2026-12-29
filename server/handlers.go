@@ -543,6 +543,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 					log.Printf("grants: issue failed for %s→%s vm=%s: %v", req.HostID, destHostID, req.VMName, gerr)
 				} else {
 					req.Params["grant"] = envelope
+					req.Params["destination_agent_port"] = store.GetHostAgentPort(destHostID)
 					auditSystem(store, AuditMigrationGrantIssue, "vm/"+req.VMUUID, map[string]string{
 						"grant_id": grant.ID,
 						"src":      grant.Source,

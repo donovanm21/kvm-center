@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -310,12 +311,22 @@ func LoadConsumedGrantsLog() {
 	log.Printf("grants: %d consumed grants rehydrated from %s", count, grantLogPath)
 }
 
+// grantAddress is the command listener of the destination agent. A server that
+// does not name its port is older than this parameter.
+func grantAddress(req models.CommandRequest) string {
+	port := req.Params["destination_agent_port"]
+	if port == "" {
+		port = "8081"
+	}
+	return net.JoinHostPort(req.Params["destination"], port)
+}
+
 // forwardGrantToDest — called from the source agent's MIGRATE branch
 // right before virsh migrate. Dials the destination agent's
 // /prepare-grant endpoint and returns nil on 200, error otherwise.
 func forwardGrantToDest(destAddr, envelope string) error {
 	body, _ := json.Marshal(map[string]string{"grant": envelope})
-	req, err := http.NewRequest(http.MethodPost, "http://"+destAddr+":8081/prepare-grant", bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, "http://"+destAddr+"/prepare-grant", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

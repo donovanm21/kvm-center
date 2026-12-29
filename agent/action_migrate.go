@@ -68,7 +68,7 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	// libvirtd's TLS handshake starts. Only applies to mTLS
 	// migrations; legacy ssh path ignores the param.
 	if grant := req.Params["grant"]; grant != "" && req.Params["migration_transport"] == "tls" {
-		if err := forwardGrant(dest, grant); err != nil {
+		if err := forwardGrant(grantAddress(req), grant); err != nil {
 			respond(w, false, "destination rejected migration grant: "+err.Error())
 			return
 		}
@@ -132,7 +132,7 @@ func handleOfflineMigrateWithStarter(w http.ResponseWriter, req models.CommandRe
 	// forward it to the destination so the libvirt hook on dest
 	// authorises the eventual VM start.
 	if grant := req.Params["grant"]; grant != "" && req.Params["migration_transport"] == "tls" {
-		if err := forwardGrantToDest(dest, grant); err != nil {
+		if err := forwardGrantToDest(grantAddress(req), grant); err != nil {
 			respond(w, false, "destination rejected migration grant: "+err.Error())
 			return
 		}
