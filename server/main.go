@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"kvm-center/internal/models"
+	"kvm-center/internal/novnc"
 )
 
 // serverCtx is cancelled on SIGINT/SIGTERM. Background workers
@@ -605,6 +606,7 @@ func main() {
 		log.Fatalf("server: v4 SPA bundle not embedded: %v", err)
 	}
 	mux.Handle("/", spaHandler(sub4))
+	mux.Handle(novnc.Path, novnc.Handler())
 	mux.Handle("/legacy", http.RedirectHandler("/", http.StatusPermanentRedirect))
 	mux.Handle("/legacy/", http.RedirectHandler("/", http.StatusPermanentRedirect))
 	mux.Handle("/v4", http.RedirectHandler("/", http.StatusPermanentRedirect))
@@ -834,14 +836,12 @@ func bodySizeMiddleware(next http.Handler) http.Handler {
 // KVM_CENTER_CSP env var if a future use case needs it.
 //
 // /api/console/* gets a relaxed CSP because the noVNC console page
-// (server/console_html.go) loads noVNC from the jsDelivr CDN via a
-// dynamic ESM import inside an inline <script type="module">. The
-// strict default would block both the inline script AND the CDN
-// fetch, leaving the operator stuck at "connecting…" forever. The
-// console page is auth-gated on `vm.console` and operator-only;
-// loosening its CSP doesn't widen the SPA's attack surface.
-// Override via KVM_CENTER_CONSOLE_CSP if you've self-hosted noVNC
-// or want to lock the CDN host down further.
+// (server/console_html.go) has an inline <script type="module">, which
+// the strict default would block. noVNC itself comes from this server
+// (internal/novnc), so no other source is allowed. The console page is
+// auth-gated on `vm.console` and operator-only; loosening its CSP
+// doesn't widen the SPA's attack surface.
+// Override via KVM_CENTER_CONSOLE_CSP.
 func securityHeaders(next http.Handler) http.Handler {
 	csp := os.Getenv("KVM_CENTER_CSP")
 	if csp == "" {
@@ -852,8 +852,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		consoleCSP = "default-src 'self'; " +
 			"img-src 'self' data: blob:; " +
 			"style-src 'self' 'unsafe-inline'; " +
-			"script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
-			"connect-src 'self' https://cdn.jsdelivr.net wss: ws:; " +
+			"script-src 'self' 'unsafe-inline'; " +
+			"connect-src 'self' wss: ws:; " +
 			"frame-ancestors 'none'"
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -865,7 +865,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		// Per-path CSP: the console page needs inline + CDN; everything
+		// Per-path CSP: the console page needs an inline script; everything
 		// else stays locked down.
 		if strings.HasPrefix(r.URL.Path, "/api/console/") {
 			w.Header().Set("Content-Security-Policy", consoleCSP)

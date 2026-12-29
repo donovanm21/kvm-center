@@ -53,6 +53,7 @@ history for per-commit detail.
 - When a directory (LDAP or Active Directory) cannot be asked at sign-in, the audit log says why. It said "invalid credentials".
 - Reconciling a host says when the host's report was refused. It answered "refreshed" with no differences. Upgrade agents to get this, and live metrics with an IPv6 server address.
 - When only one of the server's HTTPS certificate and key is missing, the other one is kept as `.old` instead of being overwritten by the new self-signed pair.
+- VM consoles work without internet access: noVNC comes with KVM Center. A VM that has its own VNC password can be opened, the console page asks for it. Upgrade agents to get this for consoles opened directly on the host.
 - The storage browser says when a folder is not allowed. It blamed the connection to the agent.
 - VM commands no longer fail now and then with "durable completion is unconfirmed" when the agent stores two things at once. Upgrade agents to get this.
 - Create VM works without an OS variant for PXE, imported disks and ISOs that are not recognised, and offers bridges that nothing is connected to yet. Upgrade agents to get this.
