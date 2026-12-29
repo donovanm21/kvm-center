@@ -96,8 +96,13 @@ export function NotificationsTab() {
     onError: (e: Error) => toast("error", 'Test failed: ' + e.message),
   });
 
-  if (q.isLoading || !form) return <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading…</div>;
-  if (q.error) return <div className="tone-pill danger">Failed to load: {(q.error as Error).message}</div>;
+  // The form is filled from the first answer, so check for a failure first. Once
+  // it is filled, keep it on screen: it may hold unsaved edits.
+  if (!form) {
+    return q.error
+      ? <div className="tone-pill danger">Failed to load: {(q.error as Error).message}. Refresh the page to retry.</div>
+      : <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading…</div>;
+  }
 
   const update = (patch: Partial<NotifConfig>) => setForm({ ...form, ...patch });
   const updateChannel = (idx: number, patch: Partial<Channel>) => {
@@ -123,6 +128,9 @@ export function NotificationsTab() {
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {q.error && (
+        <div className="tone-pill warn" role="status">Could not refresh these settings; showing the values loaded earlier.</div>
+      )}
       {/* v5.60.0 — Gateways hero. Operators get the strongest signal
           to opt into a gateway over wiring N individual webhooks,
           which is why it lives at the top of the page now. */}
@@ -558,7 +566,11 @@ function DiscordGatewayPanel() {
     onError: (e: Error) => toast('error', 'Test failed: ' + e.message),
   });
 
-  if (!form) return null;
+  if (!form) {
+    return q.error
+      ? <div className="tone-pill danger">Discord Gateway settings failed to load: {(q.error as Error).message}. Trying again.</div>
+      : <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading Discord Gateway…</div>;
+  }
 
   const status = q.data?.status || 'disabled';
   const toneCls = DG_STATUS_TONE[status] || 'tone-pill';

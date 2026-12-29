@@ -46,13 +46,21 @@ export function MetricsTab() {
     onError: (e: Error) => toast('error', 'Test failed: ' + e.message),
   });
 
-  if (q.isLoading || !form) return <div style={muted}>Loading…</div>;
-  if (q.error) return <div className="tone-pill danger">Failed to load: {(q.error as Error).message}</div>;
+  // The form is filled from the first answer, so check for a failure first. Once
+  // it is filled, keep it on screen: it may hold unsaved edits.
+  if (!form) {
+    return q.error
+      ? <div className="tone-pill danger">Failed to load: {(q.error as Error).message}. Refresh the page to retry.</div>
+      : <div style={muted}>Loading…</div>;
+  }
 
   const update = (patch: Partial<MetricsConfig>) => setForm({ ...form, ...patch });
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      {q.error && (
+        <div className="tone-pill warn" role="status">Could not refresh these settings; showing the values loaded earlier.</div>
+      )}
       <div className="panel">
         <h2 style={{ margin: 0, marginBottom: 4 }}>InfluxDB v2 telemetry sink</h2>
         <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
