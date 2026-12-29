@@ -30,6 +30,7 @@ history for per-commit detail.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
 - The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
 - A VM that two hosts list, because the first one failed and the VM was started on the second, is managed on the host that still reports. Snapshot policies asked the dead host about every second time.
+- With MongoDB, requests that do not need the database are answered while it is slow or away. Every guest report and sign-in stopped the whole server for several seconds.
 - An edit of a snapshot policy is checked like a new one, and VMs that no longer exist can be taken out of it.
 - Users of an LDAP directory or Active Directory keep their account after a restart of the server. With Active Directory each restart gave them a new account without their roles. A search filter may use its placeholder more than once.
 - **Force Off** works for VMs that are paused, for example by a full disk, or crashed. **Edit resources** shows the real boot device, CPU mode, video adapter and number of vCPUs also when they are not in its lists.
