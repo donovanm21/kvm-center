@@ -154,9 +154,10 @@ Recovery checklist:
    agent restarts cleanly.
 
 Hosts that sent no report for 30 days are removed from the inventory,
-with their VMs. `phantom_host_prune_after_days` in `/api/features`
-changes that time (1–365 days). The audit log has an entry `host.pruned`
-for each of them. The host comes back with its next report.
+with their VMs. To change that time, get the
+settings from `/api/settings`, set `phantom_host_prune_after_days`
+(1–365) and send them back whole to `/api/settings/update`. The audit
+log has an entry `host.pruned` for each of them. The host comes back with its next report.
 
 ### Resetting a forgotten admin password
 
