@@ -32,7 +32,7 @@ order: 80
 | Symptom | Fix |
 |---------|-----|
 | `invalid or expired token` on kvmctl | Token may be revoked or expired. `kvmctl logout` then re-login with a fresh token. Personal tokens default to 30 days. |
-| Lost admin access | Use a system token with `admin` permission (still valid even if the admin password is lost). If none exists, run the server with `--recovery-admin` (v5.15+) or restore from backup. |
+| Lost admin access | Use a system token with `admin` permission (still valid even if the admin password is lost). If none exists, start the server once with `-recovery-admin`, see [below](#resetting-a-forgotten-admin-password), or restore from backup. |
 
 ## Metrics
 
@@ -153,10 +153,11 @@ Recovery checklist:
    Hypervisor PKI. The new cert replaces the old in place; the
    agent restarts cleanly.
 
-The "phantom prune" sweep removes hosts with no telemetry for >
-24 h *and* zero VMs — it never deletes a host whose VM rows are
-still being reported by another path. So a stale-but-lived-in
-host stays visible until you explicitly remove it.
+Hosts that sent no report for 30 days are removed from the inventory,
+with their VMs. To change that time, get the
+settings from `/api/settings`, set `phantom_host_prune_after_days`
+(1–365) and send them back whole to `/api/settings/update`. The audit
+log has an entry `host.pruned` for each of them. The host comes back with its next report.
 
 ### Resetting a forgotten admin password
 
@@ -166,11 +167,14 @@ Three escape hatches in priority order:
    reset another user's password via Settings → Users → Edit →
    Reset password. Tokens never carry TOTP, so this works even if
    the human admin lost their authenticator.
-2. **`--recovery-admin` flag** (v5.15+) — start the server once
-   with this flag set and an `admin` / `recovery` account is
-   created (or its password reset, if it already exists) at boot.
-   Log in, change the password, and remove the flag. Audit row is
-   written so the action is visible afterwards.
+2. **`-recovery-admin`** — start the server once with this flag, or
+   with `KVM_CENTER_RECOVERY_ADMIN=1` in its environment (with Docker
+   Compose: in `.env`, then `docker compose up -d`). The account
+   `admin` gets a new random password, the Administrator role and no
+   second factor; it is created if there is none. The password is in
+   the server's log, on the line that starts with `recovery-admin:`.
+   Sign in, change it, and remove the setting: each start with it
+   sets a new password. The change is in the audit log.
 3. **Restore from backup** — last resort if you don't have a
    system token *and* can't restart the server with new flags.
    See `backup.md` for the import path; the restored snapshot
