@@ -71,7 +71,13 @@ func EnsureGrantSigner(dir string) (*GrantSigner, error) {
 	privPath := filepath.Join(dir, "grant.ed25519.key")
 	pubPath := filepath.Join(dir, "grant.ed25519.pub")
 
-	if _, err := os.Stat(privPath); os.IsNotExist(err) {
+	fresh, err := bothMissing(privPath, pubPath)
+	if err != nil {
+		if _, perr := os.Stat(privPath); perr != nil { // the public key alone can be spared
+			return nil, err
+		}
+	}
+	if fresh {
 		pub, priv, kerr := ed25519.GenerateKey(rand.Reader)
 		if kerr != nil {
 			return nil, fmt.Errorf("grant keygen: %w", kerr)

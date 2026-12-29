@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -138,5 +142,50 @@ func TestSignHypervisorCSR_RejectsMalformed(t *testing.T) {
 	bad := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: []byte{0x00, 0x01}})
 	if _, _, _, _, _, err := ca.SignHypervisorCSR(bad, "hv", nil, nil); err == nil {
 		t.Error("expected error on garbage CSR")
+	}
+}
+
+// A file that is left when the other one of its pair was lost must survive the
+// start: hosts and guests trust it, and a backup may hold the lost one.
+func TestLostKeyFileDoesNotReplaceTheOther(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := EnsureClusterCA(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureGrantSigner(dir); err != nil {
+		t.Fatal(err)
+	}
+	ca := func() error { _, err := EnsureClusterCA(dir); return err }
+	grants := func() error { _, err := EnsureGrantSigner(dir); return err }
+	for _, tc := range []struct {
+		lost, left string
+		start      func() error
+		refused    bool
+	}{
+		{"ca.crt", "ca.key", ca, true},
+		{"ca.key", "ca.crt", ca, true},
+		{"grant.ed25519.key", "grant.ed25519.pub", grants, true},
+		{"grant.ed25519.pub", "grant.ed25519.key", grants, false}, // only the private key is read
+	} {
+		lost, left := filepath.Join(dir, tc.lost), filepath.Join(dir, tc.left)
+		was, err := os.ReadFile(left)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(lost, lost+".lost"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.start(); (err != nil) != tc.refused || err != nil && !strings.Contains(err.Error(), tc.lost+" is missing") {
+			t.Errorf("without %s: %v", tc.lost, err)
+		}
+		if now, err := os.ReadFile(left); err != nil || !bytes.Equal(now, was) {
+			t.Errorf("without %s, %s was replaced (%v)", tc.lost, tc.left, err)
+		}
+		if err := os.Rename(lost+".lost", lost); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.start(); err != nil {
+			t.Errorf("with %s back: %v", tc.lost, err)
+		}
 	}
 }

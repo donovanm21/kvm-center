@@ -134,6 +134,7 @@ history for per-commit detail.
 - **Download backup** reports what the server answered. It claimed success before the server had replied.
 - KVM Tools updates only the selected VMs that are outdated and not migrating at that moment, and says how many were left out.
 - The operating system choices of the install snippet can be used with the keyboard, and unknown addresses below Settings and Snapshots lead to their first page instead of an empty one.
+- The server no longer replaces its certificate authority or grant key when only one file of the pair is missing. It refuses to start and names the file to restore from a backup.
 
 ### Security
 - **Before upgrading with SAML sign-in:** set the Public URL in Settings → General (or `KVM_CENTER_PUBLIC_URL`) to the address your identity provider has on record, or enter an SP entity ID in the provider's settings. Without either, SAML sign-in is refused. The server took its own address from the request, so it accepted sign-ins that were meant for another service.
