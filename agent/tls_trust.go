@@ -3,7 +3,7 @@ package main
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"log"
+	"fmt"
 	"os"
 	"sync"
 )
@@ -25,6 +25,10 @@ var (
 	tlsTrustOnce   sync.Once
 	tlsTrustPool   *x509.CertPool
 	tlsTrustVerify bool
+	// tlsTrustFault says why the CA bundle cannot be used. Then no
+	// certificate is accepted. The agent keeps running, so that VM
+	// commands and migrations of the host still work.
+	tlsTrustFault error
 )
 
 func loadTLSTrust() {
@@ -37,13 +41,11 @@ func loadTLSTrust() {
 		if caPath == "" {
 			return
 		}
-		pem, err := os.ReadFile(caPath)
-		if err != nil {
-			log.Fatalf("kvm-center-agent: KVM_CENTER_SERVER_CA=%q unreadable: %v", caPath, err)
-		}
 		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			log.Fatalf("kvm-center-agent: KVM_CENTER_SERVER_CA=%q contains no PEM certs", caPath)
+		if pem, err := os.ReadFile(caPath); err != nil {
+			tlsTrustFault = fmt.Errorf("KVM_CENTER_SERVER_CA is unreadable: %w", err)
+		} else if !pool.AppendCertsFromPEM(pem) {
+			tlsTrustFault = fmt.Errorf("KVM_CENTER_SERVER_CA: no PEM certificates in %s", caPath)
 		}
 		tlsTrustPool = pool
 	})

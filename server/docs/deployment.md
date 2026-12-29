@@ -339,26 +339,26 @@ shut down the old one."
 ## Production trust model — agent TLS verification
 
 The default agent build trusts any TLS certificate the server presents.
-That's intentional for first-boot homelab pairing: the server's auto-
-generated self-signed cert lands at `/var/lib/kvm-center/ca/server.crt`
-on first run, and a fleet of agents reaching it via `https://kvm-center:8190`
-can pair without needing the operator to push the CA out-of-band.
+That's intentional for first-boot homelab pairing: on first run the server
+makes a self-signed certificate (in `/var/lib/kvm-center/tls/`), and a
+fleet of agents reaching it via `https://kvm-center:8190` can pair without
+needing the operator to push the certificate out-of-band.
 
 For any deployment where the server has a real CA-signed certificate
 (public Let's Encrypt cert, internal corporate CA, ACME-issued cert
-from a private root), you should flip agents to verifying mode:
+from a private root), you should flip agents to verifying mode. Put this
+on each hypervisor:
 
 ```ini
-# /etc/kvm-center/agent.env  (read by the systemd unit)
-KVM_CENTER_SERVER=https://kvm-center.example.com:8190
+# /etc/kvm-center/agent.env  (read by the agent when it starts)
 KVM_CENTER_AGENT_VERIFY_TLS=1
-# Optional — point at a CA bundle if the cert chain isn't in the
-# system trust store (most internal CAs):
+# Optional: a file with the CA certificates (PEM) if the cert chain isn't
+# in the system trust store (most internal CAs):
 KVM_CENTER_SERVER_CA=/etc/kvm-center/server-ca.pem
 ```
 
-Restart the agent (`systemctl restart kvm-center-agent`) and check the
-journal — you should see:
+Restart the agent (`systemctl restart kvm-center-agent`) and check its
+log, `/var/log/kvm-center-agent.log`. You should see:
 
 ```
 kvm-center-agent: TLS verification ENABLED for https://kvm-center.example.com:8190 (system trust store)
@@ -368,6 +368,22 @@ instead of the default
 
 ```
 ⚠ kvm-center-agent: TLS verification DISABLED for ...
+```
+
+The certificate must be valid for the server name that the agent uses (the
+`-server` option in `systemctl cat kvm-center-agent`). The one that the
+server makes for itself is valid for the server's host name only, not for
+its IP address: replace it in **Settings → TLS** first. If the agent does
+not trust it, the log says `telemetry: send failed`, the host goes offline
+in the UI and updates of its agent fail, until you correct the file and
+restart the agent. Its VMs keep running.
+
+Older agents ignore `agent.env`; their log still says DISABLED. Upgrade
+them, or set the variables with `systemctl edit kvm-center-agent`:
+
+```ini
+[Service]
+Environment=KVM_CENTER_AGENT_VERIFY_TLS=1
 ```
 
 This applies uniformly to the agent's HTTP telemetry POSTs, gRPC
@@ -461,3 +477,4 @@ the self-signed control plane; set `KVMCTL_VERIFY_TLS=1` or
 `KVM_TOOLS_VERIFY_TLS=1` to require certificate verification, mirroring
 the agent's `KVM_CENTER_AGENT_VERIFY_TLS=1`. Updates of kvm-tools are
 signed as well: a guest installs only what the server it first met has signed.
+In a guest, set the variable with `systemctl edit kvm-tools`.
