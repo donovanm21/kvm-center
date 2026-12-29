@@ -94,8 +94,8 @@ func buildTestMux(s *Store) *http.ServeMux {
 
 	// API tokens (admin-scoped + self-service).
 	mux.Handle("/api/tokens", requirePerm(s, "user.manage", http.HandlerFunc(handleAPITokens(s))))
-	mux.Handle("/api/tokens/me", http.HandlerFunc(handleMyAPITokens(s)))
-	mux.Handle("/api/tokens/me/", http.HandlerFunc(handleMyAPIToken(s)))
+	mux.Handle("/api/tokens/me", ownAccount(s, http.HandlerFunc(handleMyAPITokens(s))))
+	mux.Handle("/api/tokens/me/", ownAccount(s, http.HandlerFunc(handleMyAPIToken(s))))
 	mux.Handle("/api/tokens/", requirePerm(s, "user.manage", http.HandlerFunc(handleAPIToken(s))))
 
 	// Users (user.manage).

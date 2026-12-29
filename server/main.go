@@ -303,7 +303,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	// API routes.
-	mux.HandleFunc("/api/events", handleSSEEvents(hub))
+	mux.HandleFunc("/api/events", handleSSEEvents(store, hub))
 	mux.HandleFunc("/api/telemetry", handleTelemetry(store))
 	registerInventoryRoutes(mux, store)
 	// v5.54.0 — list deny-listed (retired) host_ids. Settings → TLS
@@ -344,8 +344,8 @@ func main() {
 	// Self-service user tokens (any signed-in user). More-specific path
 	// must be registered before /api/tokens/ so http.ServeMux picks the
 	// right handler.
-	mux.Handle("/api/tokens/me", http.HandlerFunc(handleMyAPITokens(store)))
-	mux.Handle("/api/tokens/me/", http.HandlerFunc(handleMyAPIToken(store)))
+	mux.Handle("/api/tokens/me", ownAccount(store, http.HandlerFunc(handleMyAPITokens(store))))
+	mux.Handle("/api/tokens/me/", ownAccount(store, http.HandlerFunc(handleMyAPIToken(store))))
 	mux.Handle("/api/tokens/", requirePerm(store, "user.manage", http.HandlerFunc(handleAPIToken(store))))
 
 	// Command log (v5.32.17). Admin-only: shows the last N /api/command
@@ -480,9 +480,9 @@ func main() {
 	mux.HandleFunc("/api/auth/login", handleAuthLogin(store))
 	mux.HandleFunc("/api/auth/logout", handleAuthLogout(store))
 	mux.HandleFunc("/api/auth/me", handleAuthMe(store))
-	mux.HandleFunc("/api/auth/2fa/setup", handleTOTPSetup(store))
-	mux.HandleFunc("/api/auth/2fa/enable", handleTOTPEnable(store))
-	mux.HandleFunc("/api/auth/2fa/disable", handleTOTPDisable(store))
+	mux.Handle("/api/auth/2fa/setup", ownAccount(store, handleTOTPSetup(store)))
+	mux.Handle("/api/auth/2fa/enable", ownAccount(store, handleTOTPEnable(store)))
+	mux.Handle("/api/auth/2fa/disable", ownAccount(store, handleTOTPDisable(store)))
 	// Federated sign-in (public): list providers + OAuth2/OIDC start+callback.
 	mux.HandleFunc("/api/auth/providers", handleListProviders(store))
 	mux.HandleFunc("/api/auth/oidc/start", handleOIDCStart(store))

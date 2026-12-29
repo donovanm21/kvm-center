@@ -892,6 +892,48 @@ func scopeAllows(scopes []string, perm string) bool {
 	return false
 }
 
+// requestAllows is the check of requirePerm for handlers that show more to
+// callers with a permission instead of refusing the others.
+func requestAllows(store *Store, r *http.Request, perm string) bool {
+	if scopes := tokenScopesFromRequest(r); len(scopes) > 0 && !scopeAllows(scopes, perm) {
+		return false
+	}
+	return hasPermission(store, userFromRequest(r), perm)
+}
+
+// scopesWithinToken refuses to let a request made with a scoped token create
+// a token that can do more than the first one. No scopes means "everything
+// the owner can do", so a scoped token has to name them.
+func scopesWithinToken(r *http.Request, scopes []string) error {
+	own := tokenScopesFromRequest(r)
+	if len(own) == 0 || scopeAllows(own, models.PermAdmin) {
+		return nil
+	}
+	if len(scopes) == 0 {
+		return errorString("this token is limited to scopes, so the new token needs scopes too")
+	}
+	for _, scope := range scopes {
+		if !scopeAllows(own, strings.TrimSpace(scope)) {
+			return errorString("this token's scopes do not include: " + scope)
+		}
+	}
+	return nil
+}
+
+// ownAccount guards the routes where users manage their own account: their
+// tokens and their second factor. They need no permission, so no scope can
+// stand for them, and a scoped token must not reach them.
+func ownAccount(store *Store, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if scopes := tokenScopesFromRequest(r); len(scopes) > 0 && !scopeAllows(scopes, models.PermAdmin) {
+			auditAuthDenied(store, r, userFromRequest(r).ID, "own account", "token-scope-mismatch")
+			writeError(w, http.StatusForbidden, "a token with scopes cannot manage its owner's account")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // ── Helpers ────────────────────────────────────────────────────────
 
 // setSessionCookie sets the session cookie. The Secure flag is on
