@@ -121,6 +121,7 @@ func (s *Store) runOneSnapshotPolicy(ctx context.Context, p *models.SnapshotPoli
 		name := snapshotName(p.ID, now)
 		if err := s.agentSnapshotCommand(ctx, host, vm, "SNAPSHOT", map[string]string{"name": name}); err != nil {
 			errs = append(errs, vm.Name+": "+err.Error())
+			s.noteSnapshotPolicyResult(ctx, p, vm, err)
 			continue
 		}
 		created++
@@ -128,11 +129,13 @@ func (s *Store) runOneSnapshotPolicy(ctx context.Context, p *models.SnapshotPoli
 
 		// Retention: fetch current policy-tagged snapshots and delete
 		// the oldest beyond RetentionKeep.
+		var pruneErr error
 		if p.RetentionKeep > 0 {
-			if err := s.pruneSnapshots(ctx, p, host, vm); err != nil {
-				errs = append(errs, vm.Name+" prune: "+err.Error())
+			if pruneErr = s.pruneSnapshots(ctx, p, host, vm); pruneErr != nil {
+				errs = append(errs, vm.Name+" prune: "+pruneErr.Error())
 			}
 		}
+		s.noteSnapshotPolicyResult(ctx, p, vm, pruneErr)
 	}
 
 	// Persist the run metadata under the write lock — short, bounded
@@ -146,6 +149,39 @@ func (s *Store) runOneSnapshotPolicy(ctx context.Context, p *models.SnapshotPoli
 	}
 	s.mu.Unlock()
 	s.AsyncSave()
+}
+
+// noteSnapshotPolicyResult sends a notification when a policy begins to fail
+// for a VM. It is quiet until the policy has worked for that VM again, as a
+// policy may run every minute.
+func (s *Store) noteSnapshotPolicyResult(ctx context.Context, p *models.SnapshotPolicy, vm *models.VM, err error) {
+	if ctx.Err() != nil { // the server stops
+		return
+	}
+	key := p.ID + "|" + strings.ToLower(vm.UUID)
+	s.mu.Lock()
+	known := s.snapshotPolicyFailing[key]
+	if err == nil {
+		delete(s.snapshotPolicyFailing, key)
+	} else {
+		if s.snapshotPolicyFailing == nil {
+			s.snapshotPolicyFailing = map[string]bool{}
+		}
+		s.snapshotPolicyFailing[key] = true
+	}
+	s.mu.Unlock()
+	if err == nil || known {
+		return
+	}
+	s.fireNotification(&models.NotificationEvent{
+		Type:     NotifySnapPolicyFail,
+		Title:    "Snapshot policy " + p.Name + " failed for " + vm.Name,
+		Message:  err.Error(),
+		Resource: "vm/" + vm.UUID,
+		Severity: "critical",
+		At:       time.Now().UTC(),
+		Detail:   map[string]string{"policy_id": p.ID, "policy": p.Name, "vm": vm.Name, "host": vm.HostID},
+	})
 }
 
 // pruneSnapshots enumerates the agent's snapshots for this VM,
