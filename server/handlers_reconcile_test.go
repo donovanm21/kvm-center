@@ -62,6 +62,9 @@ func TestReconcile_AgentUnreachable(t *testing.T) {
 	if rep.AgentStatus != "unreachable" {
 		t.Fatalf("agent_status = %q (err=%q), want unreachable", rep.AgentStatus, rep.AgentError)
 	}
+	if rep.AgentError != "agent returned 500: boom" {
+		t.Errorf("agent_error = %q, want the agent's reason", rep.AgentError)
+	}
 }
 
 // TestReconcile_MissingHost: unknown host id → 404.

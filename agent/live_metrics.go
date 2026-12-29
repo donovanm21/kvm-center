@@ -184,5 +184,5 @@ func deriveGRPCAddr(serverURL string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	return host + ":8190"
+	return net.JoinHostPort(strings.Trim(host, "[]"), "8190")
 }

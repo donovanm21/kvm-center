@@ -695,12 +695,16 @@ func (s *Store) sweepEnrolments() {
 			continue
 		}
 		// Hard-remove terminal entries past 24h so the list doesn't
-		// accumulate forever.
+		// accumulate forever. An approved one that was not collected
+		// by then belongs to an installer that gave up.
 		switch p.Status {
-		case enrollStatusDelivered, enrollStatusRejected, enrollStatusExpired:
+		case enrollStatusApproved, enrollStatusDelivered, enrollStatusRejected, enrollStatusExpired:
 			anchor := p.DeliveredAt
 			if anchor.IsZero() {
 				anchor = p.RejectedAt
+			}
+			if anchor.IsZero() {
+				anchor = p.ApprovedAt
 			}
 			if anchor.IsZero() {
 				anchor = p.SubmittedAt
