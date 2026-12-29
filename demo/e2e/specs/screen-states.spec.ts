@@ -211,3 +211,18 @@ test('a backup schedule by cron is not saved without an expression', async ({ pa
   await page.getByRole('button', { name: 'Save schedule' }).click();
   await expect.poll(() => saved.map(s => s.cron_expr)).toEqual(['0 3 * * *']);
 });
+
+test('removing a host whose agent does not answer says what is left to do', async ({ page }) => {
+  await inventory(page);
+  await page.route('**/api/hosts/fixture-a?**', route => route.request().method() === 'DELETE'
+    ? route.fulfill({ json: { agent_retired: false, agent_retire_error: 'no route to host' } }) : route.fallback());
+  await page.route('**/api/hosts/fixture-a', route => route.request().method() === 'DELETE'
+    ? route.fulfill({ json: { agent_retired: false, agent_retire_error: 'no route to host' } }) : route.fallback());
+  await page.goto('/hosts/fixture-a');
+  await page.getByRole('button', { name: 'Remove host' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').last().fill('fixture-a');
+  await dialog.getByRole('button', { name: 'Remove host' }).click();
+  await expect(page).toHaveURL(/\/hosts$/);
+  await expect(page.getByText(/agent unreachable \(no route to host\) — clean up manually/)).toBeVisible();
+});

@@ -1,6 +1,6 @@
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { useMemo, useState } from 'react';
-import { Link, NavLink, useMatch, useParams } from 'react-router-dom';
+import { Link, NavLink, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { apiDelete, apiPost } from '@/api/client';
@@ -322,6 +322,7 @@ function UpdateAgentButton({ host }: { host: Host }) {
  */
 function DeleteHostButton({ host }: { host: Host }) {
   const { hasPerm } = useAuth();
+  const nav = useNavigate();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [asking, setAsking] = useState(false);
@@ -347,7 +348,7 @@ function DeleteHostButton({ host }: { host: Host }) {
       if (resp?.agent_retired) {
         toast('success', `Retired ${host.id} — agent stopped${removeFiles ? ' + cleaned up' : ''}`);
       } else if (resp?.agent_retire_error) {
-        toast('info', `Removed ${host.id} from inventory; agent unreachable (${resp.agent_retire_error}) — clean up manually`);
+        toast('error', `Removed ${host.id} from inventory; agent unreachable (${resp.agent_retire_error}) — clean up manually`);
       } else {
         toast('success', `Removed ${host.id} from inventory`);
       }
@@ -355,8 +356,9 @@ function DeleteHostButton({ host }: { host: Host }) {
       qc.invalidateQueries({ queryKey: qk.vms() });
       setAsking(false);
       setConfirmName('');
-      // Bounce back to the Hosts list since this page no longer has a subject.
-      window.location.assign('/hosts');
+      // This page no longer has a subject. Not a page load, which would take the
+      // message with it.
+      nav('/hosts');
     },
     onError: (e) => toast('error', `Failed: ${e instanceof Error ? e.message : String(e)}`),
   });
