@@ -215,3 +215,21 @@ test('VM form keeps cross-field errors, recovers on corrected values and clears 
   expect(writes).toHaveLength(1);
   expect(unexpected).toEqual([]);
 });
+
+test('user form refuses a short new password for an existing user', async ({ page }) => {
+  const { writes, unexpected } = await interceptWrites(page, (write) => write.path.startsWith('/api/users/') ? {} : undefined);
+  await page.goto('/settings/users');
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  const password = dialog.getByLabel(/^password/i);
+  await password.fill('1234567');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog.getByText('Password must be at least 8 characters.', { exact: true })).toBeVisible();
+  expect(writes).toEqual([]);
+  await password.fill('12345678');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ method: 'PUT', body: { password: '12345678' } });
+  expect(unexpected).toEqual([]);
+});

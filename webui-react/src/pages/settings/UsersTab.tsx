@@ -144,10 +144,12 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
         setErr('Username and password are required.');
         return;
       }
-      if (password.length < 8) {
-        setErr('Password must be at least 8 characters.');
-        return;
-      }
+    }
+    if (password && password.length < 8) {
+      setErr('Password must be at least 8 characters.');
+      return;
+    }
+    if (isNew) {
       try {
         await create.mutateAsync({
           username: username.trim(),
@@ -201,7 +203,7 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
       <Field label="Email">
         <input type="email" style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      <Field label={isNew ? 'Password (min 8 characters)' : 'Password (leave blank to keep current)'}>
+      <Field label={isNew ? 'Password (min 8 characters)' : 'Password (min 8 characters, leave blank to keep current)'}>
         <input
           type="password"
           style={inputStyle}

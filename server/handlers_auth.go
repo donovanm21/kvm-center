@@ -463,6 +463,12 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "cannot remove admin role from the last admin user")
 			return
 		}
+		if req.Password != nil && *req.Password != "" {
+			if err := validatePassword(*req.Password); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 		err := store.UpdateUser(id, func(u *models.User) error {
 			if req.Email != nil {
 				u.Email = *req.Email
@@ -996,6 +1002,10 @@ func validateCredentials(username, password string) error {
 	if len(username) > loginNameMax {
 		return errorString("username must be at most 256 characters")
 	}
+	return validatePassword(password)
+}
+
+func validatePassword(password string) error {
 	if len(password) < 8 {
 		return errorString("password must be at least 8 characters")
 	}
