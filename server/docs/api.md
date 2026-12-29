@@ -298,11 +298,18 @@ Returns the signed leaf + CA bundle.
 ### `GET /api/ca/bundle`
 CA public certificate (PEM).
 
+### `GET /api/ca/crl.pem`
+Public. Revocation list of the cluster CA (PEM), `204` while nothing
+was revoked. Agents install it as `/etc/pki/CA/cacrl.pem`.
+
 ### `GET /api/ca/hypervisors`
 List issued certs with revocation state.
 
 ### `POST /api/ca/hypervisors/<host>/revoke`
-Mark a cert revoked. Body: `{"reason": "…"}`.
+Mark a cert revoked. Body: `{"reason": "…"}`. The server refuses the
+host's reports, and the other hypervisors its connections within about
+a minute. Enrol the host again to undo it. Retiring a host revokes its
+certificate too.
 
 ### `POST /api/admin/agent-secret/rotate`
 Requires `user.manage`. Replaces the shared secret that signs commands

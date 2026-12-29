@@ -160,6 +160,13 @@ func TestGRPC_HeaderOnlyCaller(t *testing.T) {
 	if _, err := sendMetric(t, c, ctx, "hv01", 77); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("impersonating a certified host: %v", err)
 	}
+
+	if err := h.s.revokeHypervisorCert("hv01", "test", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendMetric(t, c, ctx, "hv01", 78); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("a revoked host without its certificate: %v", err)
+	}
 }
 
 func TestGRPC_ConsoleSessionOnlyForOwnHost(t *testing.T) {

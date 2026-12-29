@@ -102,6 +102,9 @@ func (s *Store) admitTelemetry(p *models.TelemetryPayload, certHost string) (cer
 		return true, nil
 	}
 
+	if s.certificateRevoked(p.HostID) {
+		return false, errRevokedHost
+	}
 	p.MigratorPubkey = ""
 	p.SSHHostKeys = nil
 	if seen := s.telemetryIdentity[p.HostID]; seen != "" && s.hypervisorHasActiveCert(seen) {
@@ -118,6 +121,27 @@ func (s *Store) admitTelemetry(p *models.TelemetryPayload, certHost string) (cer
 	}
 	s.telemetryIdentity[p.HostID] = ""
 	return false, nil
+}
+
+var errRevokedHost = errors.New("the certificate of this host is revoked; re-enrol it with install.sh")
+
+// certificateRevoked reports whether an administrator revoked the certificate
+// on record for a host. What agents without a certificate may do is not meant
+// for such a host. The caller holds s.mu.
+func (s *Store) certificateRevoked(hostID string) bool {
+	for id, cert := range s.hypervisorCerts {
+		if sameAgentHost(id, hostID) && cert.RevokedAt.Year() > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// hostRevoked is certificateRevoked for callers that don't hold s.mu.
+func (s *Store) hostRevoked(hostID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.certificateRevoked(hostID)
 }
 
 // reportsWithCertificate reports whether a host has sent certified telemetry

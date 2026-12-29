@@ -220,6 +220,8 @@ type Store struct {
 	// hypervisor wins — rotation overwrites (the old cert becomes a
 	// revocation record tracked inside HypervisorCert's RevokedAt).
 	hypervisorCerts map[string]*models.HypervisorCert
+	// ca publishes revocations; nil in tests that need none.
+	ca *ClusterCA
 	// caEnrollTokens (v5.10) keyed by one-time token; in-memory only
 	// with short TTL. Consumed by the first successful CSR sign.
 	caEnrollTokens map[string]*caEnrollEntry

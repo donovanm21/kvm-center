@@ -185,6 +185,11 @@ func handleDeleteHost(store *Store) http.HandlerFunc {
 		// usually wants.
 		keepFiles := r.URL.Query().Get("keep_files") == "1"
 		reason := strings.TrimSpace(r.URL.Query().Get("reason"))
+		if err := store.revokeCertsOfHost(id); err != nil {
+			log.Printf("retire: %s: %v", id, err)
+			writeError(w, http.StatusInternalServerError, "cannot publish the revocation of the host's certificate: "+err.Error())
+			return
+		}
 		agentRetireErr := sendAgentRetire(store, h, !keepFiles)
 		if agentRetireErr != nil {
 			log.Printf("retire: agent unreachable for %s — proceeding with deny-list anyway: %v", id, agentRetireErr)

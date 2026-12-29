@@ -244,6 +244,9 @@ func (s *Store) authenticateAgent(ctx context.Context, method string) (agentCall
 	if s.GetHost(hostID) == nil {
 		return refuse(codes.PermissionDenied, "unknown host")
 	}
+	if s.hostRevoked(hostID) {
+		return refuse(codes.PermissionDenied, errRevokedHost.Error())
+	}
 	if s.reportsWithCertificate(hostID) {
 		return refuse(codes.PermissionDenied, "this host has an enrolment certificate; a call without it is refused")
 	}

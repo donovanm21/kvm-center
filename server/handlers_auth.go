@@ -760,6 +760,7 @@ var publicAPIPrefixes = []string{
 	// public cert (trust anchor, safe to expose).
 	"/api/ca/sign",
 	"/api/ca/bundle",
+	"/api/ca/crl.pem",
 	// v5.55.0 enrolment approval flow. Submit + poll are PUBLIC —
 	// new hypervisor has no kvm-center session, only a one-time
 	// poll-token returned in the submit response. List + approve

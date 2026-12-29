@@ -1,0 +1,151 @@
+package main
+
+import (
+	"crypto/x509"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"kvm-center/internal/models"
+)
+
+// revokedSerials reads the published list like an agent does.
+func revokedSerials(t *testing.T, ca *ClusterCA) (*x509.RevocationList, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	handleCACRL(ca)(w, httptest.NewRequest("GET", "/api/ca/crl.pem", nil))
+	if w.Code == http.StatusNoContent {
+		return nil, ""
+	}
+	list, err := parseCRL(w.Body.Bytes(), ca.Cert())
+	if err != nil {
+		t.Fatalf("%d %v", w.Code, err)
+	}
+	var out []string
+	for _, e := range list.RevokedCertificateEntries {
+		out = append(out, e.SerialNumber.Text(16))
+	}
+	return list, strings.Join(out, " ")
+}
+
+func TestRevocationListGrows(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := EnsureClusterCA(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := revokedSerials(t, ca); list != nil {
+		t.Fatal("a list before anything was revoked")
+	}
+	if err := ca.Revoke("a1"); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := revokedSerials(t, ca)
+	if ca, err = EnsureClusterCA(dir); err != nil { // the server restarts
+		t.Fatal(err)
+	}
+	if err := ca.Revoke("a1", "0b2"); err != nil {
+		t.Fatal(err)
+	}
+	second, serials := revokedSerials(t, ca)
+	if serials != "a1 b2" || second.Number.Cmp(first.Number) <= 0 {
+		t.Errorf("serials %q, number %v after %v", serials, second.Number, first.Number)
+	}
+	if second.ThisUpdate.After(time.Now().Add(-30*time.Minute)) || !second.NextUpdate.Equal(ca.Cert().NotAfter) {
+		t.Errorf("valid from %v to %v", second.ThisUpdate, second.NextUpdate)
+	}
+	if err := ca.Revoke("a1"); err != nil {
+		t.Fatal(err)
+	}
+	if third, _ := revokedSerials(t, ca); third.Number.Cmp(second.Number) != 0 {
+		t.Error("a new list without a new entry")
+	}
+	if err := ca.Revoke("not hex"); err == nil {
+		t.Error("an invalid serial number was accepted")
+	}
+	if err := os.WriteFile(ca.crlPath(), []byte("damaged"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ca.Revoke("c3"); err == nil {
+		t.Error("a damaged list was replaced by one without the earlier entries")
+	}
+}
+
+func TestRevokedAndRetiredHostsLoseTheirAccess(t *testing.T) {
+	h := newIdentityHarness(t)
+	h.s.useClusterCA(h.ca)
+	for _, id := range []string{"hv01", "hv02", "hv03.example.test"} {
+		if st, _ := h.post(h.enrol(id), report(id)); st != 200 {
+			t.Fatal(id, st)
+		}
+	}
+	serial := func(id string) string {
+		n, _ := new(big.Int).SetString(h.s.hypervisorCerts[id].SerialHex, 16)
+		return n.Text(16)
+	}
+	s1, s2, s3 := serial("hv01"), serial("hv02"), serial("hv03.example.test")
+	known := func() string {
+		w := httptest.NewRecorder()
+		handleAgentSSHKnownHosts(h.s)(w, httptest.NewRequest("GET", "/api/agents/ssh-known-hosts", nil))
+		return w.Body.String()
+	}
+	if !strings.Contains(h.authorizedKeys(), "KEY-hv01") || !strings.Contains(known(), "HOSTKEY-hv01") {
+		t.Fatal("the keys were never published")
+	}
+
+	if err := h.s.revokeHypervisorCert("hv01", "test", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := revokedSerials(t, h.ca); got != s1 {
+		t.Errorf("after revoking: %q, want %q", got, s1)
+	}
+	if strings.Contains(h.authorizedKeys(), "KEY-hv01") || strings.Contains(known(), "HOSTKEY-hv01") || !strings.Contains(h.authorizedKeys(), "KEY-hv02") {
+		t.Errorf("SSH keys: %q, %q", h.authorizedKeys(), known())
+	}
+
+	// A leftover entry under the short name of a host must not take the host's certificate with it.
+	h.s.hosts["hv03"] = &models.Host{ID: "hv03"}
+	for _, id := range []string{"hv02", "hv03"} {
+		w := httptest.NewRecorder()
+		handleDeleteHost(h.s)(w, httptest.NewRequest("DELETE", "/api/hosts/"+id, nil))
+		if w.Code != 200 {
+			t.Fatal(id, w.Code, w.Body)
+		}
+	}
+	if _, got := revokedSerials(t, h.ca); got != s1+" "+s2 || h.s.hypervisorCerts["hv03.example.test"] == nil {
+		t.Errorf("after retiring: %q, want %q and not %q", got, s1+" "+s2, s3)
+	}
+}
+
+func TestEarlierRevocationsArePublished(t *testing.T) {
+	ca, err := EnsureClusterCA(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newTestStore(t)
+	s.hypervisorCerts["old"] = &models.HypervisorCert{HostID: "old", SerialHex: "aa", RevokedAt: time.Now()}
+	s.hypervisorCerts["fine"] = &models.HypervisorCert{HostID: "fine", SerialHex: "bb"}
+	s.useClusterCA(ca)
+	if _, got := revokedSerials(t, ca); got != "aa" {
+		t.Errorf("published %q", got)
+	}
+}
+
+func TestRevocationThatCannotBePublishedIsReported(t *testing.T) {
+	h := newIdentityHarness(t)
+	h.s.useClusterCA(h.ca)
+	h.enrol("hv01")
+	if err := os.WriteFile(h.ca.crlPath(), []byte("damaged"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.s.revokeHypervisorCert("hv01", "test", "test"); err == nil {
+		t.Error("reported as revoked")
+	}
+	if h.s.hostRevoked("hv01") {
+		t.Error("shows as revoked, but no hypervisor knows")
+	}
+}

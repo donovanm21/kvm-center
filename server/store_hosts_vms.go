@@ -48,20 +48,42 @@ func (s *Store) DeleteHost(id string) bool {
 	delete(s.storage, id)
 	delete(s.hostMetrics, id)
 	delete(s.telemetryIdentity, id)
-	// Remove both short + FQDN cert entries — we've historically
-	// issued under both shapes depending on how an agent registered.
-	short := strings.SplitN(strings.ToLower(id), ".", 2)[0]
-	for cid := range s.hypervisorCerts {
-		low := strings.ToLower(cid)
-		if low == strings.ToLower(id) || low == short || strings.HasPrefix(low, short+".") {
-			delete(s.hypervisorCerts, cid)
-		}
+	for _, cid := range s.certsOfHost(id) {
+		delete(s.hypervisorCerts, cid)
 	}
 	s.mu.Unlock()
 	if removed {
 		s.AsyncSave()
 	}
 	return removed
+}
+
+// certsOfHost lists the cert entries of a host, under its short and its full
+// name: we've historically issued under both shapes depending on how an agent
+// registered. An entry that belongs to another host on record is left out.
+// The caller holds s.mu.
+func (s *Store) certsOfHost(id string) []string {
+	short := strings.SplitN(strings.ToLower(id), ".", 2)[0]
+	var out []string
+	for cid := range s.hypervisorCerts {
+		low := strings.ToLower(cid)
+		_, other := s.hosts[cid]
+		if low == strings.ToLower(id) || !other && (low == short || strings.HasPrefix(low, short+".")) {
+			out = append(out, cid)
+		}
+	}
+	return out
+}
+
+// revokeCertsOfHost publishes the certificates of a host that is retired.
+func (s *Store) revokeCertsOfHost(id string) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var serials []string
+	for _, cid := range s.certsOfHost(id) {
+		serials = append(serials, s.hypervisorCerts[cid].SerialHex)
+	}
+	return s.publishRevoked(serials...)
 }
 
 // hypervisorHasActiveCert — caller holds s.mu (read lock ok).

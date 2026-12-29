@@ -46,7 +46,7 @@ func handleAgentMigratorAuthorizedKeys(store *Store) http.HandlerFunc {
 			if h == nil || h.MigratorPubkey == "" {
 				continue
 			}
-			if store.IsHostRemoved(h.ID) {
+			if store.IsHostRemoved(h.ID) || store.hostRevoked(h.ID) {
 				continue
 			}
 			key := strings.TrimSpace(h.MigratorPubkey)

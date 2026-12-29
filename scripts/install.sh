@@ -550,6 +550,8 @@ PYEOF
     # libvirt qemu+tls bootstrap.
     if command -v virsh >/dev/null 2>&1; then
       install -d -m 755 /etc/pki/CA /etc/pki/libvirt /etc/pki/libvirt/private
+      # The revocation list of another CA; the agent fetches the new one.
+      cmp -s "$ca_path" /etc/pki/CA/cacert.pem || rm -f /etc/pki/CA/cacrl.pem
       install -m 644 "$ca_path"   /etc/pki/CA/cacert.pem
       install -m 644 "$cert_path" /etc/pki/libvirt/servercert.pem
       install -m 644 "$cert_path" /etc/pki/libvirt/clientcert.pem
