@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"kvm-center/internal/models"
 )
 
+// auditOf returns the events of an action, the successful ones first. The log
+// orders events of the same millisecond by their random ID.
 func auditOf(s *Store, action string) []models.AuditEvent {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -20,6 +23,14 @@ func auditOf(s *Store, action string) []models.AuditEvent {
 			out = append(out, *ev)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b models.AuditEvent) int {
+		if a.Success == b.Success {
+			return 0
+		} else if a.Success {
+			return -1
+		}
+		return 1
+	})
 	return out
 }
 
