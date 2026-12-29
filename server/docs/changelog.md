@@ -55,6 +55,7 @@ history for per-commit detail.
 - Create VM works without an OS variant for PXE, imported disks and ISOs that are not recognised, and offers bridges that nothing is connected to yet. Upgrade agents to get this.
 - Create VM and Migrate can be used with the keyboard alone: install source, host and the choice between offline and live.
 - The Migrate dialog says what happens to a VM that is switched off, and shows when a migration has ended and why it failed.
+- Edit resources keeps what was entered when the host refuses the change, a backup schedule by cron needs an expression, and a VM that is off can be moved to a host that is short of memory.
 - A command for a VM that is no longer on its host says so instead of "exit status 1". Upgrade agents to get this.
 - The newest snapshot can be reverted to. The button was disabled for it, so with one snapshot there was no way back. Revert now asks first, and so does Delete on the VM page.
 - Creating a storage pool again with the same name and path starts it if it is stopped, instead of failing.

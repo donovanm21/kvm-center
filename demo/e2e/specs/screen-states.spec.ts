@@ -173,3 +173,41 @@ test('the TLS page warns on the last day, and enrolments are shown without TLS',
   await expect(page.getByText(/^Retired hosts could not be loaded/)).toBeVisible();
   await expect(page.getByText('No retired hosts.')).toHaveCount(0);
 });
+
+test('Edit resources stays open with its values when the host refuses the change', async ({ page }) => {
+  await inventory(page, vm({ state: 'stopped' }));
+  let answer: object = { success: false, message: 'synthetic refusal' };
+  await page.route('**/api/command', route => route.fulfill({ json: answer }));
+  await page.goto(`/vms/${uuid}/hardware`);
+  await page.getByRole('button', { name: 'Edit resources' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit resources — fixture-vm' });
+  const boot = dialog.locator('select').nth(1);
+  await boot.selectOption({ index: 1 });
+  const chosen = await boot.inputValue();
+  expect(chosen).not.toBe('hd');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText(/synthetic refusal/)).toBeVisible();
+  await expect(boot).toHaveValue(chosen);
+  answer = { success: true, message: 'ok' };
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('a backup schedule by cron is not saved without an expression', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/admin/backup/schedule', { enabled: true, every_hours: 24, cron_expr: '', dest_path: '/backups', retain_count: 7 });
+  const saved: any[] = [];
+  await page.route('**/api/admin/backup/schedule', route => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    saved.push(route.request().postDataJSON());
+    return route.fulfill({ json: saved[0] });
+  });
+  await page.goto('/settings/backup');
+  await page.getByRole('radio', { name: 'Cron expression' }).check();
+  await page.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(page.getByText(/Enter a cron expression/)).toBeVisible();
+  expect(saved).toEqual([]);
+  await page.getByLabel(/^Cron \(5 fields/).fill('0 3 * * *');
+  await page.getByRole('button', { name: 'Save schedule' }).click();
+  await expect.poll(() => saved.map(s => s.cron_expr)).toEqual(['0 3 * * *']);
+});

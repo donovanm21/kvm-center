@@ -927,16 +927,18 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
       params,
     }, {
       onSuccess: (data: any) => {
-        setOpen(false);
         // Agent signals that raising the vCPU cap needs a shutdown. Offer
         // a one-click "shutdown + apply + start" retry with
         // allow_shutdown=true so the operator doesn't have to manually
         // stop the VM.
         const msg: string = data?.message || data?.error || '';
         if (!data?.success && msg.includes("vCPU cap while it's running")) {
+          setOpen(false);
           setCapRaisePrompt(params);
           return;
         }
+        if (data?.success === false) return; // the reason is shown; keep what was entered
+        setOpen(false);
         if (data?.requires_reboot) {
           setRebootPrompt(data?.message || 'The change was saved to the VM config but requires a restart to take effect.');
         }
