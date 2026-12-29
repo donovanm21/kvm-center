@@ -16,10 +16,9 @@ repository's **Security** tab). This creates a private thread visible
 only to the maintainers, where we can discuss and coordinate a fix and
 disclosure.
 
-If you genuinely cannot use GitHub Security Advisories, email
-`security@example.com` *(maintainers: replace this with your monitored
-security address)*. Prefer the advisory flow whenever possible — it
-keeps the report, the fix, and the disclosure timeline in one place.
+If you cannot use it, open a normal issue that says only that you have a
+security report and need a private way to send it. Leave out every detail:
+no component, no symptoms, no version. A maintainer will reply with one.
 
 When reporting, please include:
 
