@@ -1174,7 +1174,7 @@ function AddPoolModal({ host, open, onClose }: { host: Host; open: boolean; onCl
           Autostart on libvirtd boot
         </label>
         <div className="tone-pill" style={{ fontSize: 11, alignSelf: 'flex-start' }}>
-          Creates a dir-type pool. Agent runs pool-define-as + pool-build + pool-start (+ pool-autostart if checked). Idempotent if the pool already exists.
+          Creates a directory pool and starts it. If a pool with this name and path exists already, it is started.
         </div>
       </div>
     </Modal>

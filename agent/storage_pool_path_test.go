@@ -66,3 +66,60 @@ func TestPoolDefineRefusesSystemDirectory(t *testing.T) {
 		t.Fatal("virsh was run for a refused pool")
 	}
 }
+
+// The virsh here answers like libvirt 11.10.
+func TestPoolDefineCanBeRepeated(t *testing.T) {
+	bin := t.TempDir()
+	root, err := os.MkdirTemp("/var/tmp", "kvmc-test-") // hidden directories are refused
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := libvirtDataRoot
+	libvirtDataRoot = root
+	t.Cleanup(func() { libvirtDataRoot = old; _ = os.RemoveAll(root) })
+	dir := filepath.Join(root, "pool")
+	if err := os.WriteFile(filepath.Join(bin, "virsh"), []byte(`#!/bin/sh
+echo "$1" >> `+bin+`/calls
+fail() { echo "error: $1" >&2; exit 1; }
+case $1 in
+pool-dumpxml) [ -f `+bin+`/defined ] || fail "Storage pool not found: no storage pool with matching name '$2'"
+  echo "<pool type='dir'><target><path>$(cat `+bin+`/defined)</path></target></pool>" ;;
+pool-define-as) [ ! -f `+bin+`/defined ] || fail "operation failed: pool '$2' already exists with uuid 1"
+  echo "$5" > `+bin+`/defined ;;
+pool-start) [ -f `+bin+`/fail-start ] && fail "cannot open directory"
+  [ ! -f `+bin+`/active ] || fail "Requested operation is not valid: storage pool '$2' is already active"
+  touch `+bin+`/active ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	define := func(path string) string {
+		w := httptest.NewRecorder()
+		handlePoolDefine(w, httptest.NewRequest(http.MethodPost, "/pool-define", strings.NewReader(`{"name":"p","path":"`+path+`","autostart":true}`)))
+		return w.Body.String()
+	}
+	if err := os.WriteFile(filepath.Join(bin, "fail-start"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := define(dir); !strings.Contains(got, `"success":false`) || !strings.Contains(got, "cannot open directory") {
+		t.Errorf("start fails: %s", got)
+	}
+	_ = os.Remove(filepath.Join(bin, "fail-start"))
+	for _, attempt := range []string{"finishing the first attempt", "sending it again"} {
+		if got := define(dir + "/"); !strings.Contains(got, `"success":true`) {
+			t.Errorf("%s: %s", attempt, got)
+		}
+	}
+	other := dir + "-other"
+	if got := define(other); !strings.Contains(got, `"success":false`) || !strings.Contains(got, "exists already, at "+dir) {
+		t.Errorf("another directory: %s", got)
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Error("a directory was made for a refused pool")
+	}
+	calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
+	if n := strings.Count(string(calls), "pool-build"); n != 1 {
+		t.Errorf("pool-build ran %d times", n)
+	}
+}
