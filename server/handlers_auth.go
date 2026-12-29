@@ -617,6 +617,8 @@ func handleGroupsCreate(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		// What was read from another group must not replace that one.
+		g.ID, g.CreatedAt = "", time.Time{}
 		if err := store.CreateGroup(&g); err != nil {
 			audit(store, r, AuditGroupCreate, "group/"+g.Name, nil, false, err.Error())
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -701,6 +703,8 @@ func handleRolesCreate(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		// What was read from another role must not replace that one.
+		role.ID, role.CreatedAt = "", time.Time{}
 		if err := store.CreateRole(&role); err != nil {
 			audit(store, r, AuditRoleCreate, "role/"+role.Name, nil, false, err.Error())
 			writeError(w, http.StatusBadRequest, err.Error())

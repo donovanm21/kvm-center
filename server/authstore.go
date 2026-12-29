@@ -150,13 +150,8 @@ func (s *Store) ListGroups() []*models.Group {
 func (s *Store) CreateGroup(g *models.Group) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if g.Name == "" {
-		return errors.New("name required")
-	}
-	for _, existing := range s.groups {
-		if strings.EqualFold(existing.Name, g.Name) {
-			return errors.New("group name already exists")
-		}
+	if err := s.checkGroupNameLocked(g); err != nil {
+		return err
 	}
 	if g.ID == "" {
 		g.ID = newID("group")
@@ -168,6 +163,18 @@ func (s *Store) CreateGroup(g *models.Group) error {
 	return nil
 }
 
+func (s *Store) checkGroupNameLocked(g *models.Group) error {
+	if g.Name == "" {
+		return errors.New("name required")
+	}
+	for id, existing := range s.groups {
+		if id != g.ID && strings.EqualFold(existing.Name, g.Name) {
+			return errors.New("group name already exists")
+		}
+	}
+	return nil
+}
+
 func (s *Store) UpdateGroup(id string, mutate func(*models.Group) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -175,7 +182,17 @@ func (s *Store) UpdateGroup(id string, mutate func(*models.Group) error) error {
 	if !ok {
 		return errors.New("group not found")
 	}
-	return mutate(g)
+	changed := *g
+	if err := mutate(&changed); err != nil {
+		return err
+	}
+	if changed.Name != g.Name {
+		if err := s.checkGroupNameLocked(&changed); err != nil {
+			return err
+		}
+	}
+	*g = changed
+	return nil
 }
 
 // GroupMembers returns the users currently belonging to groupID, sorted by
@@ -299,13 +316,8 @@ func (s *Store) ListRoles() []*models.Role {
 func (s *Store) CreateRole(r *models.Role) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r.Name == "" {
-		return errors.New("name required")
-	}
-	for _, existing := range s.roles {
-		if strings.EqualFold(existing.Name, r.Name) {
-			return errors.New("role name already exists")
-		}
+	if err := s.checkRoleNameLocked(r); err != nil {
+		return err
 	}
 	if r.ID == "" {
 		r.ID = newID("role")
@@ -315,6 +327,18 @@ func (s *Store) CreateRole(r *models.Role) error {
 	}
 	r.BuiltIn = false
 	s.roles[r.ID] = r
+	return nil
+}
+
+func (s *Store) checkRoleNameLocked(r *models.Role) error {
+	if r.Name == "" {
+		return errors.New("name required")
+	}
+	for id, existing := range s.roles {
+		if id != r.ID && strings.EqualFold(existing.Name, r.Name) {
+			return errors.New("role name already exists")
+		}
+	}
 	return nil
 }
 
@@ -328,7 +352,17 @@ func (s *Store) UpdateRole(id string, mutate func(*models.Role) error) error {
 	if r.BuiltIn {
 		return errors.New("built-in roles cannot be modified")
 	}
-	return mutate(r)
+	changed := *r
+	if err := mutate(&changed); err != nil {
+		return err
+	}
+	if changed.Name != r.Name {
+		if err := s.checkRoleNameLocked(&changed); err != nil {
+			return err
+		}
+	}
+	*r = changed
+	return nil
 }
 
 func (s *Store) DeleteRole(id string) error {
