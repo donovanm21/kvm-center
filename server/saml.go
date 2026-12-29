@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/crewjam/saml"
@@ -120,10 +121,56 @@ func buildServiceProvider(cfg *models.SAMLConfig, baseURL, providerID string) (*
 	return sp, nil
 }
 
+const (
+	samlMetadataKept = 5 * time.Minute
+	samlMetadataMax  = 10 << 20 // some federations publish many providers in one document
+)
+
+// samlMetadata keeps what the metadata URLs last answered, since every step of
+// a sign-in needs it. A failure is kept for a moment only.
+var samlMetadata = struct {
+	mu sync.Mutex
+	m  map[string]samlMetadataAnswer
+}{m: map[string]samlMetadataAnswer{}}
+
+type samlMetadataAnswer struct {
+	body  []byte
+	err   error
+	until time.Time
+}
+
 func fetchIDPMetadata(u string) (*saml.EntityDescriptor, error) {
+	samlMetadata.mu.Lock()
+	answer := samlMetadata.m[u]
+	samlMetadata.mu.Unlock()
+	if !time.Now().Before(answer.until) {
+		answer.body, answer.err = loadIDPMetadata(u)
+		kept := samlMetadataKept
+		if answer.err != nil {
+			kept = 5 * time.Second
+		}
+		answer.until = time.Now().Add(kept)
+		samlMetadata.mu.Lock()
+		samlMetadata.m[u] = answer
+		samlMetadata.mu.Unlock()
+	}
+	if answer.err != nil {
+		return nil, answer.err
+	}
+	md, err := samlsp.ParseMetadata(answer.body)
+	if err != nil {
+		return nil, fmt.Errorf("parse metadata: %w", err)
+	}
+	return md, nil
+}
+
+func loadIDPMetadata(u string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return nil, fmt.Errorf("metadata URL: %w", err)
+	}
 	resp, err := samlHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch metadata: %w", err)
@@ -132,15 +179,14 @@ func fetchIDPMetadata(u string) (*saml.EntityDescriptor, error) {
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("metadata endpoint returned %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, samlMetadataMax+1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fetch metadata: %w", err)
 	}
-	md, err := samlsp.ParseMetadata(body)
-	if err != nil {
-		return nil, fmt.Errorf("parse metadata: %w", err)
+	if len(body) > samlMetadataMax {
+		return nil, errors.New("the metadata is larger than 10 MB")
 	}
-	return md, nil
+	return body, nil
 }
 
 func parseCert(pemText string) (*x509.Certificate, error) {
