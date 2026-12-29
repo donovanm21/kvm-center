@@ -69,6 +69,7 @@ history for per-commit detail.
 - A live migration that takes longer than 30 minutes, or whose connection to the agent breaks, is no longer recorded as failed while the agent goes on with it.
 - `bootstrap.sh --deploy` and `--update-agents` update the agents when the server has its default certificate, and do so more than once. `--restore` puts the certificate where the server reads it. Both reported success or a wrong reason.
 - A storage pool with less than 1 MB left is shown as full. It was shown with hundreds of GB free, and the alarm for full storage ended. Upgrade agents to get this.
+- System Health and `overall` of `/health` are no longer green while a problem is listed. A failed scheduled backup, or a hypervisor certificate that has expired, did not count.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.
 - Editing an identity provider refuses a missing name or client ID. When the address of the provider changes, its secret has to be entered again.
 - A command with the `request_id` of another command is refused. It got the answer of the other one, usually "success", and nothing was done.
