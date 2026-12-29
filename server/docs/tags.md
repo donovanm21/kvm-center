@@ -89,5 +89,5 @@ It refuses unsupported or ambiguous originals and exports the existing versioned
 state for a separate staging snapshot. Original raw BSON, indexes and provenance
 must remain in the separately retained immutable offline bundle. Application
 backups preserve editable assignments, including clears and orphans; they do not
-contain those raw originals. See [offline staging](../../docs/offline-staging.md).
+contain those raw originals. See [offline staging](https://github.com/donovanm21/kvm-center/blob/main/docs/offline-staging.md).
 Legacy tag-based rule selectors and missing-inventory pruning are not restored.

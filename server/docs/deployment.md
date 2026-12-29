@@ -159,7 +159,7 @@ curl -fsSLk https://<your-kvm-center-server>:8190/downloads/install.sh | sudo ba
 
 The script auto-detects whether you're on a hypervisor (installs
 the agent) or a guest VM (installs kvm-tools). Custom flags + the
-full inventory are documented in [Getting started](getting-started).
+full inventory are documented in [Getting started](/docs/getting-started).
 
 ## Bring-your-own infrastructure
 
