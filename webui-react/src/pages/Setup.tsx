@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, apiPut } from '@/api/client';
@@ -41,8 +41,13 @@ export function Setup() {
   }, [state.data?.complete, nav]);
 
   const complete = useMutation({
-    mutationFn: () => apiPost<{ complete: boolean }>('/api/setup/complete', {}),
-    onSuccess: () => {
+    mutationFn: (_to?: string) => apiPost<{ complete: boolean }>('/api/setup/complete', {}),
+    onSuccess: (_r, to) => {
+      if (to) {
+        // Until this tab has read the new state, every page leads back here.
+        window.location.replace(to);
+        return;
+      }
       qc.invalidateQueries({ queryKey: qk.setupState() });
       nav('/', { replace: true });
     },
@@ -50,7 +55,8 @@ export function Setup() {
 
   const currentIdx = STEPS.findIndex((s) => s.key === step);
   const next = () => setStep(STEPS[Math.min(currentIdx + 1, STEPS.length - 1)].key);
-  const skipAll = () => complete.mutate();
+  const skipAll = () => complete.mutate(undefined);
+  const leave = (to: string) => complete.mutate(to);
 
   return (
     <div style={shellStyle}>
@@ -69,9 +75,9 @@ export function Setup() {
         <div style={bodyStyle}>
           {step === 'welcome'       && <WelcomeStep onNext={next} />}
           {step === 'hypervisor'    && <HypervisorStep onNext={next} />}
-          {step === 'notifications' && <NotificationsStep onNext={next} />}
-          {step === 'metrics'       && <MetricsStep onNext={next} />}
-          {step === 'done'          && <DoneStep onFinish={skipAll} pending={complete.isPending} />}
+          {step === 'notifications' && <NotificationsStep onNext={next} onLeave={leave} />}
+          {step === 'metrics'       && <MetricsStep onNext={next} onLeave={leave} />}
+          {step === 'done'          && <DoneStep onFinish={skipAll} onLeave={leave} pending={complete.isPending} />}
         </div>
 
         {complete.error && (
@@ -89,6 +95,13 @@ export function Setup() {
         )}
       </div>
     </div>
+  );
+}
+
+/** A link to another page. It completes the setup, as no other page opens before. */
+function Leave({ to, onLeave, children }: { to: string; onLeave: (to: string) => void; children: ReactNode }) {
+  return (
+    <a href={to} style={linkStyle} onClick={(e) => { e.preventDefault(); onLeave(to); }}>{children}</a>
   );
 }
 
@@ -245,7 +258,7 @@ interface NotificationSettings {
   all_types: string[];
 }
 
-function NotificationsStep({ onNext }: { onNext: () => void }) {
+function NotificationsStep({ onNext, onLeave }: { onNext: () => void; onLeave: (to: string) => void }) {
   const qc = useQueryClient();
   const [kind, setKind] = useState<'discord' | 'slack' | 'webhook' | 'none'>('none');
   const [webhookURL, setWebhookURL] = useState('');
@@ -279,7 +292,7 @@ function NotificationsStep({ onNext }: { onNext: () => void }) {
       <p style={p}>
         Forward host + VM state changes to Discord, Slack, or a generic webhook.
         All events are sent; you can choose them later. Skip now if you're not sure — the full channel editor is in{' '}
-        <Link to="/settings/notifications" style={linkStyle}>Settings → Notifications</Link>.
+        <Leave to="/settings/notifications" onLeave={onLeave}>Settings → Notifications</Leave>.
       </p>
       <label htmlFor="setup-channel" style={fieldLabel}>Channel</label>
       <select id="setup-channel" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} style={input}>
@@ -307,7 +320,7 @@ function NotificationsStep({ onNext }: { onNext: () => void }) {
 }
 
 /* ── Step 4 ─────────────────────────────────────────────── */
-function MetricsStep({ onNext }: { onNext: () => void }) {
+function MetricsStep({ onNext, onLeave }: { onNext: () => void; onLeave: (to: string) => void }) {
   const qc = useQueryClient();
   const [url, setURL] = useState('');
   const [org, setOrg] = useState('');
@@ -332,7 +345,7 @@ function MetricsStep({ onNext }: { onNext: () => void }) {
         Ship host / VM telemetry to an InfluxDB v2 bucket. Leave every field blank
         to skip — the in-UI sparklines still work without this. A ready-to-import
         Grafana dashboard lives in{' '}
-        <Link to="/settings/metrics" style={linkStyle}>Settings → Metrics</Link>.
+        <Leave to="/settings/metrics" onLeave={onLeave}>Settings → Metrics</Leave>.
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <label style={fieldLabel}>InfluxDB URL
@@ -360,7 +373,7 @@ function MetricsStep({ onNext }: { onNext: () => void }) {
 }
 
 /* ── Step 5 ─────────────────────────────────────────────── */
-function DoneStep({ onFinish, pending }: { onFinish: () => void; pending: boolean }) {
+function DoneStep({ onFinish, onLeave, pending }: { onFinish: () => void; onLeave: (to: string) => void; pending: boolean }) {
   return (
     <>
       <h3 style={h3}>All set.</h3>
@@ -374,11 +387,11 @@ function DoneStep({ onFinish, pending }: { onFinish: () => void; pending: boolea
           What you might want next
         </div>
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.7, color: 'var(--text-body)' }}>
-          <li><Link to="/deployment" style={linkStyle}>Enrol another hypervisor</Link> — same install one-liner with a fresh token.</li>
-          <li><Link to="/settings/backup" style={linkStyle}>Schedule backups</Link> — once a day or on a cron, encrypted at rest.</li>
-          <li><Link to="/settings/tls" style={linkStyle}>Replace the self-signed cert</Link> with your own once you have a real DNS name.</li>
-          <li><Link to="/settings/tokens" style={linkStyle}>Mint a kvmctl token</Link> for CLI / CI use.</li>
-          <li><Link to="/docs/getting-started" style={linkStyle}>Read the operator guide</Link> for the full upgrade + DR flow.</li>
+          <li><Leave to="/deployment" onLeave={onLeave}>Enrol another hypervisor</Leave> — same install one-liner with a fresh token.</li>
+          <li><Leave to="/settings/backup" onLeave={onLeave}>Schedule backups</Leave> — once a day or on a cron, encrypted at rest.</li>
+          <li><Leave to="/settings/tls" onLeave={onLeave}>Replace the self-signed cert</Leave> with your own once you have a real DNS name.</li>
+          <li><Leave to="/settings/tokens" onLeave={onLeave}>Mint a kvmctl token</Leave> for CLI / CI use.</li>
+          <li><Leave to="/docs/getting-started" onLeave={onLeave}>Read the operator guide</Leave> for the full upgrade + DR flow.</li>
         </ul>
       </div>
 

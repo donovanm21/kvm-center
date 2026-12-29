@@ -31,6 +31,7 @@ history for per-commit detail.
 - Retiring a hypervisor removes only the agent from `/opt/kvm-center`. It deleted the whole folder, and with it the server and the `.env` file with the database password when both run on one computer. A `/etc/libvirt/hooks/qemu` that KVM Center did not install is kept. Upgrade the agents before you retire such a host.
 - The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
 - A VM that two hosts list, because the first one failed and the VM was started on the second, is managed on the host that still reports. Snapshot policies asked the dead host about every second time.
+- The links in the first-time setup wizard open their page. They led back to its first step.
 - With MongoDB, requests that do not need the database are answered while it is slow or away. Every guest report and sign-in stopped the whole server for several seconds.
 - Two-factor authentication works for LDAP and Active Directory accounts as for local ones: the code is asked at each sign-in with a password, and works once. **If you use such an account and turned it on earlier, have your authenticator ready.** An administrator can turn it off for a user who lost the device (Settings → Users → Edit).
 - An edit of a snapshot policy is checked like a new one, and VMs that no longer exist can be taken out of it.
