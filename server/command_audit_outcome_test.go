@@ -164,3 +164,36 @@ func TestRequestIDOfAnotherCommandIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandAuditSaysWhatWasAskedFor(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		params map[string]string
+		want   map[string]string
+	}{
+		{"SNAPSHOT", map[string]string{"name": "before"}, map[string]string{"name": "before"}},
+		{"REVERT_SNAPSHOT", map[string]string{"name": "before"}, map[string]string{"name": "before"}},
+		{"DELETE_SNAPSHOT", map[string]string{"name": strings.Repeat("n", 1000)}, map[string]string{"name": strings.Repeat("n", 300)}},
+		{"CHANGE_MEDIA", map[string]string{"media_action": "insert", "target": "sda", "path": "/pool/a.iso"}, map[string]string{"media_action": "insert", "target": "sda", "path": "/pool/a.iso"}},
+		{"EDIT_VM", map[string]string{"vcpus": "2", "autostart": "false", "boot_dev": "cdrom", "unknown": "x"}, map[string]string{"vcpus": "2", "autostart": "false", "boot_dev": "cdrom", "unknown": ""}},
+		{"MIGRATE", map[string]string{"destination": "192.0.2.77", "copy_storage": "true"}, map[string]string{"dest": "192.0.2.77", "copy_storage": "true", "mode": "live"}},
+		{"OFFLINE_MIGRATE", map[string]string{"destination": "192.0.2.77", "new_vm_name": "copy", "discard_snapshots": "true"}, map[string]string{"dest": "192.0.2.77", "new_vm_name": "copy", "discard_snapshots": "true", "mode": "offline"}},
+	} {
+		s, u := migrationFixture(t)
+		s.roles["migration-role"].Permissions = []string{models.PermVMSnapshot, models.PermVMEdit, models.PermVMMigrate}
+		s.hosts["source"].AgentPort = 1 // nothing answers there
+		migrationRequest(s, u, models.APICommandRequest{HostID: "source", VMUUID: "fixture-uuid", Action: tc.action, RequestID: "audit-params", Params: tc.params})
+		events, _ := s.GetAuditEvents(AuditFilter{Resource: "vm/fixture-uuid"})
+		var detail map[string]string
+		for _, e := range events {
+			if e.Detail["request_id"] == "audit-params" {
+				detail = e.Detail
+			}
+		}
+		for key, want := range tc.want {
+			if detail[key] != want {
+				t.Errorf("%s: %s=%q, want %q (%v)", tc.action, key, detail[key], want, detail)
+			}
+		}
+	}
+}

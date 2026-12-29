@@ -338,6 +338,28 @@ func sameCommand(e *models.CommandLogEntry, action, actorID string, req models.A
 var plainKey = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // POST /api/command — proxy a lifecycle command to the target agent.
+// auditedParams says for each action which of its parameters the audit event
+// records, and under which name.
+var auditedParams = func() map[string]map[string]string {
+	same := func(names ...string) map[string]string {
+		m := map[string]string{}
+		for _, name := range names {
+			m[name] = name
+		}
+		return m
+	}
+	snapshot := same("name")
+	return map[string]map[string]string{
+		"SNAPSHOT":        snapshot,
+		"REVERT_SNAPSHOT": snapshot,
+		"DELETE_SNAPSHOT": snapshot,
+		"CHANGE_MEDIA":    same("media_action", "target", "path"),
+		"EDIT_VM":         same("vcpus", "mem_mb", "autostart", "boot_dev", "cpu_mode", "video_model", "allow_shutdown"),
+		"MIGRATE":         same("copy_storage"),
+		"OFFLINE_MIGRATE": same("target_pool", "new_vm_name", "regenerate_mac", "keep_raw", "discard_snapshots"),
+	}
+}()
+
 func handleCommand(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -390,6 +412,11 @@ func handleCommand(store *Store) http.HandlerFunc {
 			// verb; lifecycle/snapshot ops all funnel through /api/command
 			// so the action column alone isn't specific enough.
 			detail := map[string]string{"action": action, "host_id": req.HostID, "request_id": req.RequestID, "outcome": auditOutcome}
+			for param, key := range auditedParams[action] {
+				if v := asked[param]; v != "" {
+					detail[key] = strings.ToValidUTF8(v[:min(len(v), 300)], "")
+				}
+			}
 			resource := "vm/" + req.VMUUID
 			switch action {
 			case "START", "STOP", "FORCESTOP", "RESTART", "POWER_CYCLE":
@@ -397,29 +424,16 @@ func handleCommand(store *Store) http.HandlerFunc {
 			case "SNAPSHOT":
 				audit(store, r, AuditVMSnapshot, resource, detail, auditOutcome == "success", auditMessage)
 			case "CHANGE_MEDIA":
-				for k, v := range req.Params {
-					if k == "media_action" || k == "target" || k == "path" {
-						detail[k] = v
-					}
-				}
 				audit(store, r, AuditVMAction, resource, detail, auditOutcome == "success", auditMessage)
 			case "EDIT_VM":
-				for k, v := range req.Params {
-					if k == "vcpus" || k == "mem_mb" {
-						detail[k] = v
-					}
-				}
 				audit(store, r, AuditVMAction, resource, detail, auditOutcome == "success", auditMessage)
 			case "REVERT_SNAPSHOT":
 				audit(store, r, AuditVMRevert, resource, detail, auditOutcome == "success", auditMessage)
 			case "DELETE_SNAPSHOT":
 				audit(store, r, AuditVMSnapDelete, resource, detail, auditOutcome == "success", auditMessage)
 			case "MIGRATE", "OFFLINE_MIGRATE":
-				// Carry the chosen transport into the audit detail so
-				// the trail makes the SSH-vs-mTLS choice explicit.
-				// When SSH is used the agent dials with
-				// `StrictHostKeyChecking=no`, which is fine on a trusted
-				// management VLAN but worth surfacing on the audit trail.
+				// The transport that was used, which may be the server's choice.
+				detail["dest"] = resolveHostByIP(store, req.Params["destination"])
 				if t := strings.TrimSpace(req.Params["migration_transport"]); t != "" {
 					detail["transport"] = t
 				}
