@@ -49,7 +49,7 @@ func isPolicySnapshot(policyID, name string) bool {
 // schedules (hourly / daily / weekly).
 func (s *Store) startSnapshotScheduler(ctx context.Context) {
 	s.goWork("snapshot_policies", func() {
-		t := time.NewTicker(60 * time.Second)
+		t := time.NewTicker(snapshotSchedulerTick)
 		defer t.Stop()
 		// Fire once at startup so a freshly-configured policy doesn't
 		// wait a whole minute to do its first run.
@@ -63,6 +63,15 @@ func (s *Store) startSnapshotScheduler(ctx context.Context) {
 			}
 		}
 	})
+}
+
+const snapshotSchedulerTick = time.Minute
+
+// policyIsDue allows for half a tick: the ticks are not exact to the
+// microsecond, and a run that comes a moment too early for its interval would
+// otherwise wait for the next one, a minute later each time.
+func policyIsDue(p *models.SnapshotPolicy, now time.Time) bool {
+	return !now.Add(snapshotSchedulerTick / 2).Before(p.LastRunAt.Add(time.Duration(p.EveryMinutes) * time.Minute))
 }
 
 // runDueSnapshotPolicies iterates every policy and fires those whose
@@ -83,7 +92,7 @@ func (s *Store) runDueSnapshotPolicies(ctx context.Context) {
 		if !p.Enabled || p.EveryMinutes <= 0 || len(p.VMUUIDs) == 0 {
 			continue
 		}
-		if p.LastRunAt.IsZero() || now.Sub(p.LastRunAt) >= time.Duration(p.EveryMinutes)*time.Minute {
+		if policyIsDue(p, now) {
 			cp := *p
 			due = append(due, &cp)
 		}

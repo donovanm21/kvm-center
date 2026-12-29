@@ -114,6 +114,11 @@ func backupIsDue(sc *models.BackupSchedule, now time.Time) (bool, error) {
 		return false, nil
 	}
 	next, err := nextBackup(sc)
+	if strings.TrimSpace(sc.CronExpr) == "" {
+		// See policyIsDue. Not for a cron expression: a run before its time
+		// would be followed by the one at that time.
+		now = now.Add(backupSchedulerTick / 2)
+	}
 	return err == nil && !next.After(now), err
 }
 

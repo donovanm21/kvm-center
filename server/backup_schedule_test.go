@@ -48,7 +48,10 @@ func TestNextBackup(t *testing.T) {
 		if !next.Equal(at(c.next)) || next.Location() != time.UTC {
 			t.Errorf("%s: next is %s, want %s", name, next, c.next)
 		}
-		for now, want := range map[time.Time]bool{next.Add(-time.Second): false, next: true} {
+		// Hours are counted from tick to tick, which is not exact. A cron
+		// expression names a time, and nothing may run before it.
+		cron := c.sc.CronExpr != ""
+		for now, want := range map[time.Time]bool{next.Add(-backupSchedulerTick): false, next.Add(-time.Millisecond): !cron, next: true} {
 			if due, err := backupIsDue(&c.sc, now); err != nil || due != want {
 				t.Errorf("%s: due at %s is %v, %v", name, now, due, err)
 			}
