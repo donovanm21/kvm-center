@@ -69,6 +69,10 @@ func main() {
 	}
 	log.Printf("kvm-center-agent starting, version=%s", Version)
 
+	// The agent reads what virsh and other tools print. They translate it to
+	// the language of the host, which systemd passes on to services.
+	os.Setenv("LC_ALL", "C")
+
 	cmdAddr := fmt.Sprintf(":%d", *cmdPort)
 
 	// Wire the /self-update handler with where to pull new binaries
