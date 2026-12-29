@@ -54,14 +54,16 @@ func TestRefusedCertificateIsAuditedAsRefused(t *testing.T) {
 	}
 	send(`{"cert":"x","key":"y"}`)
 	auditTLSHandler(s, AuditTLSRegenerate, handleTLSRegenerate(cert, key))(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil))
-	events, _ := s.GetAuditEvents(AuditFilter{})
-	if len(events) != 2 {
-		t.Fatalf("%d events, want 2", len(events))
+	// By action: two events of the same millisecond are in the order of their IDs.
+	refused, _ := s.GetAuditEvents(AuditFilter{Action: AuditTLSUpload})
+	renewed, _ := s.GetAuditEvents(AuditFilter{Action: AuditTLSRegenerate})
+	if len(refused) != 1 || len(renewed) != 1 {
+		t.Fatalf("%d and %d events, want 1 and 1", len(refused), len(renewed))
 	}
-	if ev := events[1]; ev.Success || !strings.Contains(ev.Error, "invalid cert/key pair") {
+	if ev := refused[0]; ev.Success || !strings.Contains(ev.Error, "invalid cert/key pair") {
 		t.Errorf("the refused upload is recorded as %v, %q", ev.Success, ev.Error)
 	}
-	if ev := events[0]; !ev.Success || ev.Error != "" {
+	if ev := renewed[0]; !ev.Success || ev.Error != "" {
 		t.Errorf("the new certificate is recorded as %v, %q", ev.Success, ev.Error)
 	}
 	s.saveWG.Wait()
