@@ -103,6 +103,36 @@ test('a policy lists VMs that are gone, and says when VMs are not loaded', async
   await expect(editor.getByText('No VMs match.')).toHaveCount(0);
 });
 
+test('hosts are sorted by the length of their uptime', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.route('**/api/hosts', async route => {
+    const [base] = await (await route.fetch()).json();
+    await route.fulfill({ json: Object.entries({ a: '3d 2h 5m', b: '10d 0h 1m', c: '0h 50m', d: '' }).map(([id, uptime]) => ({ ...base, id: `fixture-${id}`, uptime })) });
+  });
+  await page.goto('/hosts');
+  const names = page.locator('tbody tr td:first-child');
+  await page.getByRole('button', { name: 'Uptime' }).click();
+  await expect(names).toHaveText([/fixture-c/, /fixture-a/, /fixture-b/, /fixture-d/]);
+});
+
+test('a VM that a failed host still lists is counted and offered once', async ({ page }) => {
+  await loginAsAdmin(page);
+  const uuid = '11111111-1111-4111-8111-111111111111';
+  const vm = { uuid, name: 'fixture-vm', state: 'running', guest_agent: false, cpu_count: 1, cpu_usage: 0, mem_total_mb: 1024, mem_usage_mb: 0,
+    disk_total_gb: 1, disk_usage_gb: 0, snapshot_count: 1, networks: [], tags: [] };
+  await mockGet(page, '**/api/vms', [{ ...vm, host_id: 'fixture-new' }, { ...vm, host_id: 'fixture-failed' }]);
+  await mockGet(page, '**/api/snapshot-policies', []);
+  await page.goto('/');
+  await expect(page.getByText('Total VMs').locator('..')).toContainText(/Total VMs\s*1\s*across/i);
+  await page.goto('/snapshots');
+  await expect(page.getByRole('link', { name: /fixture-vm/ })).toHaveCount(1);
+  await page.goto('/m/vms');
+  await expect(page.getByText('1 virtual machines')).toBeVisible();
+  await page.goto('/snapshots/policies');
+  await page.getByRole('button', { name: /New policy/ }).click();
+  await expect(page.getByRole('dialog').getByText('fixture-vm')).toHaveCount(1);
+});
+
 test('existing snapshots can be deleted where new ones are impossible', async ({ page }) => {
   await inventory(page, vm({ snapshots_blocked_reason: 'raw NVRAM' }));
   await page.route(/\/api\/vms\/snapshots\?/, route => route.fulfill({ json: { snapshots: [

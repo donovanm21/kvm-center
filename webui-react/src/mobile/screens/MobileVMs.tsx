@@ -1,16 +1,13 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
-import { apiGet } from '@/api/client';
-import { qk } from '@/queryKeys';
-import type { VM } from '@/types';
+import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { formatMemory } from '@/utils/memory';
 
 import { VMStatePill } from './MobileHostDetail';
 
 export function MobileVMs() {
-  const vms = useQuery({ queryKey: qk.vms(), queryFn: () => apiGet<VM[]>('/api/vms') });
+  const vms = useDedupedVMs();
   const [filter, setFilter] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | 'running' | 'stopped'>('all');
 

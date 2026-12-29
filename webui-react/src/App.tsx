@@ -113,7 +113,7 @@ function Shell() {
     return <Login />;
   }
   if (isMobileRoute) {
-    return <MobileApp />;
+    return <ErrorBoundary><MobileApp /></ErrorBoundary>;
   }
   if (setup.data && !setup.data.complete && isAdmin) {
     return (

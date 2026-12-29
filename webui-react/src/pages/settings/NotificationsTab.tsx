@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, apiPut } from '@/api/client';
+import { NumberInput } from '@/components/FormBits';
 import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
@@ -66,7 +67,7 @@ export function NotificationsTab() {
   });
   // Read the gateway status here too so the "+ Add Discord Gateway
   // channel" button can disable itself when the pairing isn't usable
-  // — react-query dedupes by queryKey, so the panel below shares
+  // — react-query dedupes by queryKey, so the panel above shares
   // this fetch.
   const gw = useQuery({
     queryKey: qk.discordGateway(),
@@ -267,7 +268,7 @@ export function NotificationsTab() {
               )}
               {ch.kind === 'discord-gateway' && (
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '6px 0' }}>
-                  Routes through the paired Discord Gateway below. Configure pairing
+                  Routes through the paired Discord Gateway above. Configure pairing
                   in the <strong>Discord Gateway</strong> panel — this channel just
                   toggles which event types fan into it.
                 </div>
@@ -302,7 +303,7 @@ export function NotificationsTab() {
             disabled={!gw.data || !gw.data.enabled}
             title={
               !gw.data || !gw.data.enabled
-                ? 'Configure + enable the Discord Gateway panel below first.'
+                ? 'Configure + enable the Discord Gateway panel above first.'
                 : gw.data.status !== 'healthy'
                   ? 'Events are dropped until the gateway is healthy. Status: ' + (gw.data.status || 'unknown')
                   : ''
@@ -321,7 +322,7 @@ export function NotificationsTab() {
             <input type="text" value={form.smtp_host || ''} onChange={(e) => update({ smtp_host: e.target.value })} placeholder="smtp.example.com" style={inputStyle} />
           </Field>
           <Field label="SMTP port">
-            <input type="number" value={form.smtp_port || 587} onChange={(e) => update({ smtp_port: parseInt(e.target.value || '0', 10) })} style={inputStyle} />
+            <NumberInput value={form.smtp_port || 587} onValue={(smtp_port) => update({ smtp_port })} style={inputStyle} />
           </Field>
           <Field label="SMTP user">
             <input type="text" value={form.smtp_user || ''} onChange={(e) => update({ smtp_user: e.target.value })} style={inputStyle} />
