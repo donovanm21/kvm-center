@@ -1127,24 +1127,16 @@ func virshPoolInfo(name, state string) models.StoragePool {
 	return pool
 }
 
-// parsePoolSize parses virsh size strings like "500.00 GiB" or "1.00 TiB".
+// poolUnits has the units of virsh pool-info, as powers of 1024 from GiB.
+var poolUnits = map[string]float64{"B": -3, "KIB": -2, "MIB": -1, "GIB": 0, "TIB": 1, "PIB": 2, "EIB": 3}
+
+// parsePoolSize turns virsh sizes like "908.00 KiB" or "1.00 TiB" into GiB.
 func parsePoolSize(s string) float64 {
-	fields := strings.Fields(s)
-	if len(fields) < 2 {
+	number, unit, _ := strings.Cut(strings.TrimSpace(s), " ")
+	n, err := strconv.ParseFloat(number, 64)
+	power, known := poolUnits[strings.ToUpper(strings.TrimSpace(unit))]
+	if err != nil || !known {
 		return 0
 	}
-	n, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil {
-		return 0
-	}
-	switch strings.ToUpper(fields[1]) {
-	case "TIB", "TB":
-		return math.Round(n*1024*100) / 100
-	case "GIB", "GB":
-		return math.Round(n*100) / 100
-	case "MIB", "MB":
-		return math.Round(n/1024*100) / 100
-	default:
-		return math.Round(n*100) / 100
-	}
+	return math.Round(n*math.Pow(1024, power)*100) / 100
 }
