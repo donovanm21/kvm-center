@@ -14,7 +14,7 @@ import (
 	"kvm-center/internal/models"
 )
 
-// handleChangeMedia performs a live ISO swap on a CDROM target.
+// handleChangeMedia swaps the ISO of a CDROM target, now and for later starts.
 // Params:
 //
 //	media_action = "insert" | "eject"
@@ -31,11 +31,16 @@ func handleChangeMedia(w http.ResponseWriter, req models.CommandRequest, vmTarge
 		respond(w, false, err.Error())
 		return
 	}
+	// libvirt refuses --live for a VM that is off, together with the rest.
+	scope := []string{"--config"}
+	if state, err := exec.Command("virsh", "domstate", vmTarget).Output(); err != nil || strings.TrimSpace(string(state)) != "shut off" {
+		scope = append(scope, "--live")
+	}
 	var out []byte
 	var err error
 	switch action {
 	case "eject":
-		out, err = exec.Command("virsh", "change-media", vmTarget, target, "--eject", "--live", "--config").CombinedOutput()
+		out, err = exec.Command("virsh", append([]string{"change-media", vmTarget, target, "--eject"}, scope...)...).CombinedOutput()
 	case "insert":
 		path := strings.TrimSpace(req.Params["path"])
 		if path == "" {
@@ -46,7 +51,7 @@ func handleChangeMedia(w http.ResponseWriter, req models.CommandRequest, vmTarge
 			respond(w, false, err.Error())
 			return
 		}
-		out, err = exec.Command("virsh", "change-media", vmTarget, target, path, "--insert", "--live", "--config").CombinedOutput()
+		out, err = exec.Command("virsh", append([]string{"change-media", vmTarget, target, path, "--insert"}, scope...)...).CombinedOutput()
 	default:
 		respond(w, false, "CHANGE_MEDIA requires params.media_action=insert|eject")
 		return

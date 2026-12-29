@@ -46,6 +46,27 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 	stateOut, _ := exec.Command("virsh", "domstate", vmTarget).Output()
 	isRunning := strings.TrimSpace(string(stateOut)) == "running"
 
+	// XML-only fields (cpu_mode, video_model, boot_dev) require the
+	// VM to be shut off — they live in the domain XML and libvirt
+	// will block a live reload. Refuse them, and a wrong number, before
+	// anything is changed or the VM is shut down.
+	xmlEdits := map[string]string{}
+	for _, key := range []string{"cpu_mode", "video_model", "boot_dev"} {
+		if v := strings.TrimSpace(req.Params[key]); v != "" {
+			xmlEdits[key] = v
+		}
+	}
+	if len(xmlEdits) > 0 && isRunning {
+		respond(w, false, "cpu_mode / video_model / boot_dev can only be changed while the VM is shut off — stop the VM and retry, or leave those fields unchanged.")
+		return
+	}
+	if m := strings.TrimSpace(req.Params["mem_mb"]); m != "" {
+		if n, err := strconv.Atoi(m); err != nil || n < 1 {
+			respond(w, false, "mem_mb must be a positive integer")
+			return
+		}
+	}
+
 	var msgs []string
 	requiresReboot := false
 	// v5.58.1 — single-reboot for the mem+vcpu cap-raise combo.
@@ -212,20 +233,6 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 		msgs = append(msgs, "autostart="+as)
 	}
 
-	// XML-only fields (cpu_mode, video_model, boot_dev) require the
-	// VM to be shut off — they live in the domain XML and libvirt
-	// will block a live reload. Collect them here; apply after the
-	// standalone vcpus/mem_mb steps so error ordering is sensible.
-	xmlEdits := map[string]string{}
-	for _, key := range []string{"cpu_mode", "video_model", "boot_dev"} {
-		if v := strings.TrimSpace(req.Params[key]); v != "" {
-			xmlEdits[key] = v
-		}
-	}
-	if len(xmlEdits) > 0 && isRunning {
-		respond(w, false, "cpu_mode / video_model / boot_dev can only be changed while the VM is shut off — stop the VM and retry, or leave those fields unchanged.")
-		return
-	}
 	if len(xmlEdits) > 0 {
 		if err := applyXMLEdits(vmTarget, xmlEdits); err != nil {
 			respond(w, false, err.Error())
