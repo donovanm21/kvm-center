@@ -232,8 +232,13 @@ subnet; browsers stay on `:8190`.
 
 User menu → Security & 2FA → Start setup. A QR code + manual-entry
 key appear; scan with any RFC 6238 authenticator. Enter a
-verification code to enable. Login subsequently requires the
-code after the password succeeds.
+verification code to enable. Every sign-in with a password then
+requires the code too, for local accounts and for LDAP/AD accounts.
+A code works for one sign-in. A sign-in through OIDC or SAML does not
+ask for it: use the second factor of that provider.
+
+An administrator can turn it off for somebody who lost the device:
+Settings → Users → Edit.
 
 ## Examples
 

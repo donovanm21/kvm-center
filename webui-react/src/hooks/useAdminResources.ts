@@ -132,6 +132,8 @@ export interface UserUpdatePayload {
   enabled?: boolean;
   role_ids?: string[];
   group_ids?: string[];
+  /** Only false: turns two-factor authentication off for a lost device. */
+  totp_enabled?: false;
 }
 
 export function useCreateUser() {

@@ -178,3 +178,21 @@ func tryLDAPLogin(store *Store, r *http.Request, username, password string) (*mo
 	}
 	return nil, failed
 }
+
+// isOwnPassword checks the password of a signed-in user, for users of a
+// directory by asking it.
+func isOwnPassword(store *Store, u *models.User, password string) bool {
+	if verifyPassword(password, u.PasswordHash) {
+		return true
+	}
+	for _, ext := range u.ExternalIDs {
+		p := store.GetIDP(ext.ProviderID)
+		if p == nil || !p.Enabled || p.Kind != "ldap" {
+			continue
+		}
+		if subject, _, _, _, err := ldapAuthenticate(p, u.Username, password); err == nil && subject == ext.Subject {
+			return true
+		}
+	}
+	return false
+}

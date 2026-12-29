@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +175,102 @@ func TestDirectoryFailureIsInTheAuditLog(t *testing.T) {
 				t.Errorf("audited via %q: %q, want %q: %q", e.Detail["via"], e.Error, tc.via, tc.detail)
 			}
 		})
+	}
+}
+
+// A directory checks only a password, so a user who turned on two-factor
+// authentication has to give a code too. It works for one sign-in.
+func TestDirectorySignInAsksForTheCode(t *testing.T) {
+	useTestSecretKey(t)
+	s := newTestStore(t)
+	p := &models.IdentityProvider{Name: "corp", Kind: "ldap", Enabled: true, LDAP: &models.LDAPConfig{
+		URL: fakeDirectory(t, 0), UserBaseDN: "dc=test", UserFilter: "(uid=%s)", BindDN: "cn=svc", BindPassword: "svc",
+	}}
+	if err := s.CreateIDP(p); err != nil {
+		t.Fatal(err)
+	}
+	login := func(code string) (int, bool) {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"dora","password":"pw","totp_code":"`+code+`"}`))
+		loginThrottleClear("dora", clientIP(r))
+		handleAuthLogin(s)(w, r)
+		return w.Code, len(w.Result().Cookies()) > 0
+	}
+	want := func(step, code string, status int, session bool) {
+		t.Helper()
+		if got, cookie := login(code); got != status || cookie != session {
+			t.Errorf("%s: status %d and session %v, want %d and %v", step, got, cookie, status, session)
+		}
+	}
+	want("without two-factor authentication", "", 200, true)
+	secret, _ := newTOTPSecret()
+	dora := s.GetUserByUsername("dora")
+	if err := s.UpdateUser(dora.ID, func(u *models.User) error { u.TOTPEnabled, u.TOTPSecret = true, secret; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := totpCode(secret, time.Now())
+	other := "000000"
+	if verifyTOTP(secret, other) {
+		other = "000001"
+	}
+	want("no code", "", 202, false)
+	want("wrong code", other, 401, false)
+	want("right code", code, 200, true)
+	want("the same code again", code, 401, false)
+
+	// The user turns it off with the password of the directory.
+	off := func(password string) int {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/2fa/disable", strings.NewReader(`{"password":"`+password+`"}`))
+		handleTOTPDisable(s)(w, r.WithContext(context.WithValue(r.Context(), userCtxKey, s.GetUserByID(dora.ID))))
+		return w.Code
+	}
+	setURL := func(url string) {
+		if err := s.UpdateIDP(p.ID, func(p *models.IdentityProvider) error { p.LDAP.URL, p.LDAP.BindPassword = url, "svc"; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setURL(fakeDirectory(t, 49))
+	loginThrottleClear("dora", clientIP(httptest.NewRequest(http.MethodPost, "/", nil)))
+	for i, status := range []int{401, 401, 401, 401, 401, 429} { // no endless guessing with a stolen session
+		if got := off("guess"); got != status {
+			t.Errorf("guess %d: %d, want %d", i+1, got, status)
+		}
+	}
+	loginThrottleClear("dora", clientIP(httptest.NewRequest(http.MethodPost, "/", nil)))
+	if !s.GetUserByID(dora.ID).TOTPEnabled {
+		t.Fatal("a wrong password turned it off")
+	}
+	setURL(fakeDirectory(t, 0))
+	if got := off("pw"); got != 200 || s.GetUserByID(dora.ID).TOTPEnabled {
+		t.Errorf("with the right password: %d, still on: %v", got, s.GetUserByID(dora.ID).TOTPEnabled)
+	}
+}
+
+func TestAdministratorTurnsTwoFactorAuthenticationOff(t *testing.T) {
+	s := newTestStore(t)
+	u := &models.User{Username: "eve", Enabled: true, TOTPEnabled: true, TOTPSecret: "ABC"}
+	if err := s.CreateUser(u); err != nil {
+		t.Fatal(err)
+	}
+	put := func(body string) int {
+		w := httptest.NewRecorder()
+		handleUserUpdate(s)(w, httptest.NewRequest(http.MethodPut, "/api/users/"+u.ID, strings.NewReader(body)))
+		return w.Code
+	}
+	if got := put(`{"email":"eve@test"}`); got != 200 || !s.GetUserByID(u.ID).TOTPEnabled {
+		t.Errorf("another edit: %d, on: %v", got, s.GetUserByID(u.ID).TOTPEnabled)
+	}
+	if got := put(`{"totp_enabled":true}`); got != 400 {
+		t.Errorf("turning it on for somebody else: %d, want 400", got)
+	}
+	if got := put(`{"totp_enabled":false}`); got != 200 || s.GetUserByID(u.ID).TOTPEnabled || s.GetUserByID(u.ID).TOTPSecret != "" {
+		t.Errorf("turning it off: %d, %+v", got, s.GetUserByID(u.ID))
+	}
+	events, _ := s.GetAuditEvents(AuditFilter{})
+	if !slices.ContainsFunc(events, func(e *models.AuditEvent) bool {
+		return e.Action == AuditUserUpdate && e.Success && e.Detail["totp_enabled"] == "false"
+	}) {
+		t.Error("turning it off is not in the audit log")
 	}
 }
