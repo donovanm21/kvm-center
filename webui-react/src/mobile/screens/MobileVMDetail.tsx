@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
 import { qk } from '@/queryKeys';
+import { formatMemory } from '@/utils/memory';
 import type { Snapshot, VM } from '@/types';
 
 import { VMStatePill } from './MobileHostDetail';
@@ -51,7 +52,7 @@ export function MobileVMDetail() {
             <div className="m-section-h" style={{ marginBottom: 10 }}><h2>Resources</h2></div>
             <dl className="m-kv">
               <dt>vCPU</dt><dd>{vm.cpu_count} ({Math.round(vm.cpu_usage)}% used)</dd>
-              <dt>Memory</dt><dd>{(vm.mem_total_mb / 1024).toFixed(1)} GiB ({Math.round((vm.mem_usage_mb / Math.max(1, vm.mem_total_mb)) * 100)}% used)</dd>
+              <dt>Memory</dt><dd>{formatMemory(vm.mem_total_mb)} ({Math.round((vm.mem_usage_mb / Math.max(1, vm.mem_total_mb)) * 100)}% used)</dd>
               <dt>Disk</dt><dd>{vm.disk_usage_gb.toFixed(1)} / {vm.disk_total_gb.toFixed(1)} GiB</dd>
               <dt>Snapshots</dt><dd>{vm.snapshot_count}</dd>
               {vm.firmware && <><dt>Firmware</dt><dd>{vm.firmware}</dd></>}

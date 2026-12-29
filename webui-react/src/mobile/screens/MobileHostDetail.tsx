@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { apiGet } from '@/api/client';
 import { qk } from '@/queryKeys';
+import { formatMemory } from '@/utils/memory';
 import type { Host, VM } from '@/types';
 
 export function MobileHostDetail() {
@@ -58,7 +59,7 @@ export function MobileHostDetail() {
                   <div className="m-card-row">
                     <div style={{ minWidth: 0 }}>
                       <div className="m-card-title">{v.name}</div>
-                      <div className="m-card-meta">{v.cpu_count} vCPU · {(v.mem_total_mb / 1024).toFixed(1)} GiB</div>
+                      <div className="m-card-meta">{v.cpu_count} vCPU · {formatMemory(v.mem_total_mb)}</div>
                     </div>
                     <VMStatePill state={v.state} />
                   </div>

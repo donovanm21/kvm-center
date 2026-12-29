@@ -25,3 +25,20 @@ for (const fixture of [
     await expect(page.getByText(fixture.label, { exact: true })).toBeVisible();
   });
 }
+
+test('a VM with less than a gibibyte never shows 0.0 GiB', async ({ page }) => {
+  let vm: any;
+  await page.route('**/api/vms*', async route => {
+    vm ??= (await (await route.fetch()).json())[0];
+    await route.fulfill({ json: [{ ...vm, name: 'synthetic-memory-fixture', mem_total_mb: 48, mem_usage_mb: 12, disk_total_gb: 20, disk_usage_gb: 5 }] });
+  });
+  await loginAsAdmin(page);
+  const id = () => encodeURIComponent(vm.uuid), host = () => encodeURIComponent(vm.host_id);
+  await page.goto('/vms');
+  await expect(page.getByText('12 / 48 MiB')).toBeVisible();
+  for (const path of [`/vms/${id()}`, `/hosts/${host()}/vms`, '/m/vms', `/m/vms/${id()}`, `/m/hosts/${host()}`]) {
+    await page.goto(path);
+    await expect(page.getByText(/48 MiB/).first(), path).toBeVisible();
+    await expect(page.getByText(/(^|[^\d.])0\.0 Gi?B/), path).toHaveCount(0);
+  }
+});

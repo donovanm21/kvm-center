@@ -1,3 +1,8 @@
+export function formatMemory(mib: number | null | undefined): string {
+  if (typeof mib !== 'number' || !Number.isFinite(mib) || mib <= 0) return '—';
+  return mib >= 1024 ? `${(mib / 1024).toFixed(1)} GiB` : `${mib} MiB`;
+}
+
 // Inventory memory fields are MiB. Keep both sides of a ratio in the same
 // binary unit; a positive sub-GiB capacity must never become "0 GB".
 export function formatMemoryUsage(usedMiB: number | null | undefined, totalMiB: number | null | undefined): string {
