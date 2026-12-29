@@ -1739,17 +1739,20 @@ func handleForceFailMigration(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "migration not found")
 			return
 		}
-		if !store.migrationRunning(rec) {
-			writeError(w, http.StatusConflict, "migration already terminal (status="+rec.Status+")")
+		store.mu.RLock()
+		status, phase := rec.Status, rec.Phase
+		store.mu.RUnlock()
+		if isTerminalMigration(status) {
+			writeError(w, http.StatusConflict, "migration already terminal (status="+status+")")
 			return
 		}
 		audit(store, r, AuditMigrationCancel, "migration/"+id, map[string]string{
 			"vm":     rec.VMName,
-			"phase":  rec.Phase,
+			"phase":  phase,
 			"reason": reason,
 			"forced": "true",
 		}, true, "")
-		log.Printf("migration force-fail: id=%s vm=%s phase=%s reason=%q", id, rec.VMName, rec.Phase, reason)
+		log.Printf("migration force-fail: id=%s vm=%s phase=%s reason=%q", id, rec.VMName, phase, reason)
 		finalizeMigration(store, rec, "failed", reason)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "status": "failed"})
 	}

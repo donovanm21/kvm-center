@@ -187,3 +187,47 @@ func TestMigrationThatWasNeverSentFailsAtOnce(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A drain migrates every VM, so what stops a migration has to stop it, too.
+func TestDrainNeedsWhatAMigrationNeeds(t *testing.T) {
+	s := drainFixture(t, func(w http.ResponseWriter, vm string) { t.Errorf("%s was migrated", vm); moved(w) }, func() string { return `{}` })
+	role := &models.Role{ID: "hosts", Name: "hosts", Permissions: []string{models.PermHostManage}}
+	if err := s.CreateRole(role); err != nil {
+		t.Fatal(err)
+	}
+	set := func(roles ...string) {
+		if err := s.UpdateUser("u1", func(u *models.User) error { u.RoleIDs = roles; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enter := func(body string) int {
+		session, err := s.CreateSession("u1", "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/api/hosts/source/maintenance/enter", strings.NewReader(body))
+		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.Token})
+		w := httptest.NewRecorder()
+		authMiddleware(s, hostDetailRoute(s)).ServeHTTP(w, r)
+		return w.Code
+	}
+	set(role.ID)
+	if code := enter(`{"drain":true}`); code != http.StatusForbidden || s.IsHostInMaintenance("source") {
+		t.Errorf("without vm.migrate: status %d, in maintenance: %v", code, s.IsHostInMaintenance("source"))
+	}
+	if code := enter(`{}`); code != http.StatusOK {
+		t.Errorf("maintenance alone: status %d", code)
+	}
+	_ = s.SetHostMaintenance("source", false, "", "")
+
+	set("role_admin")
+	f := s.GetFeatures()
+	f.DisableMigrations = true
+	s.SetFeatures(f)
+	if code := enter(`{"drain":true}`); code != http.StatusForbidden || s.IsHostInMaintenance("source") {
+		t.Errorf("with migrations turned off: status %d, in maintenance: %v", code, s.IsHostInMaintenance("source"))
+	}
+	if got := runDrain(t, context.Background(), s, func() bool { return true }); got != "" {
+		t.Errorf("a drain went on after migrations were turned off: %s", got)
+	}
+}

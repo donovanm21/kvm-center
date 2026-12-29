@@ -137,7 +137,7 @@ enforced by the server — the SPA just uses them to grey out buttons.
 | `vm.console` | Open the VNC console and view per-VM screenshots / thumbnails. |
 | `vm.edit` | Edit VM notes and hardware (CPU / RAM / NICs). |
 | `host.view` | Read the hypervisor inventory and per-host detail pages. |
-| `host.manage` | Toggle maintenance mode, re-enrol, or remove a hypervisor. |
+| `host.manage` | Toggle maintenance mode, re-enrol, or remove a hypervisor. Draining its VMs also needs `vm.migrate`. |
 | `storage.view` | Browse storage pools and the per-pool file list. |
 | `storage.upload` | Upload ISOs and disk images into a pool. |
 | `storage.delete` | Delete files from a pool through the UI. |

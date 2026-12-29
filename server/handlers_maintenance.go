@@ -55,6 +55,16 @@ func handleMaintenanceEnter(store *Store) http.HandlerFunc {
 			Mode   string `json:"mode"` // "live" | "offline"
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body) // optional
+		if body.Drain {
+			// A drain migrates every VM of the host.
+			if featureBlocked(w, store, "migrations", "VM migrations") {
+				return
+			}
+			if !requestAllows(store, r, models.PermVMMigrate) {
+				writeError(w, http.StatusForbidden, "draining a host needs the permission "+models.PermVMMigrate)
+				return
+			}
+		}
 		u := userFromRequest(r)
 		actorID := ""
 		if u != nil {
@@ -133,7 +143,7 @@ func drainHost(ctx context.Context, store *Store, sourceID, mode string, wanted 
 			case <-time.After(drainWait):
 			}
 		}
-		if ctx.Err() != nil || !wanted() {
+		if ctx.Err() != nil || !wanted() || store.GetFeatures().DisableMigrations {
 			log.Printf("drain: %s ended early, the remaining VMs stay", sourceID)
 			return
 		}
