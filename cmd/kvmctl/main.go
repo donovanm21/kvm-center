@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,7 +216,7 @@ func cmdVMs(args []string) int {
 	}
 	path := "/api/vms"
 	if *host != "" {
-		path += "?host=" + *host
+		path += "?host=" + url.QueryEscape(*host)
 	}
 	body, err := apiCall(cfg, "GET", path, nil)
 	if err != nil {
@@ -280,6 +281,11 @@ func cmdVM(args []string) int {
 			fmt.Fprintln(os.Stderr, "--to required")
 			return 1
 		}
+		// The two modes differ in what happens to the VM, so do not guess.
+		if fs.NArg() > 0 || (*mode != "live" && *mode != "offline") {
+			fmt.Fprintln(os.Stderr, "usage: kvmctl vm migrate <uuid> --to <host> [--mode live|offline]")
+			return 1
+		}
 		destIP, err := lookupHostIP(cfg, *to)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -295,14 +301,7 @@ func cmdVM(args []string) int {
 		fmt.Fprintln(os.Stderr, "unknown vm action:", action)
 		return 1
 	}
-	resp, err := apiCall(cfg, "POST", "/api/command", body)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	os.Stdout.Write(resp)
-	fmt.Println()
-	return 0
+	return sendCommand(cfg, body)
 }
 
 func cmdSnapshot(args []string) int {
@@ -323,7 +322,7 @@ func cmdSnapshot(args []string) int {
 	}
 	switch action {
 	case "list":
-		body, err := apiCall(cfg, "GET", "/api/vms/snapshots?host="+host+"&vm="+name, nil)
+		body, err := apiCall(cfg, "GET", "/api/vms/snapshots?host="+url.QueryEscape(host)+"&vm="+url.QueryEscape(name), nil)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -342,14 +341,7 @@ func cmdSnapshot(args []string) int {
 			"host_id": host, "vm_uuid": uuid, "vm_name": name,
 			"action": "SNAPSHOT", "params": map[string]string{"name": *snapName},
 		}
-		resp, err := apiCall(cfg, "POST", "/api/command", body)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		os.Stdout.Write(resp)
-		fmt.Println()
-		return 0
+		return sendCommand(cfg, body)
 	}
 	fmt.Fprintln(os.Stderr, "unknown snapshot action:", action)
 	return 1
@@ -404,6 +396,10 @@ func cmdConfig(args []string) int {
 	fs := flag.NewFlagSet("config", flag.ExitOnError)
 	showToken := fs.Bool("show-token", false, "print the full token (dangerous)")
 	_ = fs.Parse(args)
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "usage: kvmctl config [--show-token]\nTo change the server or the token, run: kvmctl login --server <url> --token <token>")
+		return 1
+	}
 	path := configPath()
 	cfg, err := loadConfig()
 	if err != nil {
@@ -450,6 +446,18 @@ func maskToken(t string) string {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
+
+// sendCommand runs a command, prints the server's answer and returns the exit code.
+func sendCommand(cfg Config, body map[string]any) int {
+	resp, err := apiCall(cfg, "POST", "/api/command", body)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	os.Stdout.Write(resp)
+	fmt.Println()
+	return 0
+}
 
 func resolveVM(cfg Config, uuid string) (host, name string, err error) {
 	body, err := apiCall(cfg, "GET", "/api/vms", nil)
@@ -515,7 +523,7 @@ func apiCall(cfg Config, method, path string, body any) ([]byte, error) {
 	// KVM_CENTER_AGENT_VERIFY_TLS=1 opt-in).
 	verifyTLS := os.Getenv("KVMCTL_VERIFY_TLS") == "1"
 	client := &http.Client{
-		Timeout: 60 * time.Second,
+		Timeout: apiTimeout(path),
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: !verifyTLS}, //nolint:gosec // homelab default; opt in via KVMCTL_VERIFY_TLS=1
 		},
@@ -530,6 +538,15 @@ func apiCall(cfg Config, method, path string, body any) ([]byte, error) {
 		return nil, fmt.Errorf("%s %s → %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(out)))
 	}
 	return out, nil
+}
+
+// apiTimeout is how long to wait for an answer. The server answers a live
+// migration when it has ended, and gives it 30 minutes.
+func apiTimeout(path string) time.Duration {
+	if path == "/api/command" {
+		return 31 * time.Minute
+	}
+	return time.Minute
 }
 
 func configPath() string {
@@ -559,5 +576,8 @@ func saveConfig(c Config) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
-	return os.WriteFile(p, b, 0600)
+	if err := os.WriteFile(p, b, 0600); err != nil {
+		return err
+	}
+	return os.Chmod(p, 0600) // the file may have existed with a wider mode
 }
