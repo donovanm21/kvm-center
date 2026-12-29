@@ -58,54 +58,18 @@ export function useVMLocks(): {
   };
 }
 
-// State buckets used by the dedup tiebreaker. Lower index = "more
-// canonical" — prefer an actively-running VM over a stopped one when
-// duplicates exist for the same uuid.
-const STATE_PREFERENCE: Record<string, number> = {
-  running: 0,
-  paused: 1,
-  pmsuspended: 2,
-  blocked: 3,
-  // libvirt's domain-state strings vary in spelling across versions —
-  // include the common variants explicitly so neither flavour leaks
-  // through as "unknown" (lowest priority).
-  'shut off': 5,
-  'shut-off': 5,
-  shutoff: 5,
-  shutdown: 6,
-  crashed: 7,
-};
-
-function statePref(state: string | undefined): number {
-  if (!state) return 9;
-  const s = state.toLowerCase();
-  return STATE_PREFERENCE[s] ?? 4; // unknown live-ish state ranks above shut-off
-}
-
-/** useDedupedVMs returns the same data shape as `useVMs` but collapses
- * duplicate uuid entries down to the most canonical row. During an
- * OFFLINE_MIGRATE the source agent can briefly report the VM in a
- * shut-off state on the source host while the destination agent has
- * already started reporting the running copy on the destination —
- * picking the more "live" entry stops the user seeing two or three
- * rows for the same VM (fix for #57). */
+/** useDedupedVMs returns the same data shape as `useVMs` but keeps one
+ * entry per uuid. Two hosts can list the same VM: for a moment during a
+ * migration (#57), and for as long as a failed host stays in the
+ * inventory after its VM was started elsewhere. The server lists the
+ * entry it acts on first: a host that still reports, then a running VM. */
 export function useDedupedVMs(): ReturnType<typeof useVMs> {
   const result = useVMs();
   const deduped = useMemo(() => {
     if (!result.data) return result.data;
     const byUuid = new Map<string, VM>();
     for (const vm of result.data) {
-      const existing = byUuid.get(vm.uuid);
-      if (!existing) {
-        byUuid.set(vm.uuid, vm);
-        continue;
-      }
-      // Tiebreak: prefer the entry whose state ranks higher (more live).
-      // If both are equally live, prefer the later one in the list — the
-      // backend orders by report time so this defaults to "freshest".
-      if (statePref(vm.state) <= statePref(existing.state)) {
-        byUuid.set(vm.uuid, vm);
-      }
+      if (!byUuid.has(vm.uuid)) byUuid.set(vm.uuid, vm);
     }
     return Array.from(byUuid.values());
   }, [result.data]);

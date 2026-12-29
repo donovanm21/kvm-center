@@ -55,6 +55,7 @@ history for per-commit detail.
 - Actions for a storage pool with `#` or `?` in its name no longer reach another pool.
 - `bootstrap.sh --interactive` asks again for a MongoDB password with characters that the server cannot use. After an installation, `install.sh` names the log file of the service.
 - Offline migration no longer deletes or overwrites files on the destination, and refuses to start if the destination has another VM with that name. It could delete that VM's disk. Migrating to the same host is refused too. Upgrade agents to get this and the next three changes.
+- When a VM was started on another host after its host failed, its page, the VMs list and the KVM tools list always show the host it runs on. They could change to the failed host at any refresh, and send actions there.
 - VMs that were shut off stay off after an offline migration, an offline drain or a rollback.
 - VMs with raw disks boot after an offline migration over mTLS with the default options. Before, the VM's definition kept the old format. To repair such a VM, set the disk's driver type to `qcow2` with `virsh edit`.
 - The Discord Gateway form refuses a host that is entered as a URL or with a port and says what belongs there, and takes IPv6 addresses. Pairing stayed at "saving" without a reason. Sign-in with an OIDC provider whose address is not valid shows the fault; it ended with an empty page.

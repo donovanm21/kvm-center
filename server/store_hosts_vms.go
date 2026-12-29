@@ -7,7 +7,9 @@ package main
 // the same surface.
 
 import (
+	"cmp"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -256,20 +258,34 @@ func toInt64(v any) (int64, bool) {
 	return 0, false
 }
 
-// GetVMs returns all VMs. Pass hostID="" for all hosts.
+// GetVMs returns all VMs. Pass hostID="" for all hosts. The order is the same
+// each time: where two hosts list the same VM, the entry that GetVMByUUID
+// chooses comes first, so a client that takes the first one agrees with it.
 func (s *Store) GetVMs(hostID string) []*models.VM {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	now := time.Now()
-	var out []*models.VM
+	type entry struct {
+		vm   *models.VM
+		host string
+		rank int
+	}
+	var entries []entry
 	for host, vms := range s.vms {
 		if hostID != "" && host != hostID {
 			continue
 		}
 		for _, v := range vms {
-			out = append(out, s.guestVMView(v, now))
+			entries = append(entries, entry{v, host, s.vmRankLocked(host, v)})
 		}
+	}
+	slices.SortStableFunc(entries, func(a, b entry) int {
+		return cmp.Or(cmp.Compare(b.rank, a.rank), cmp.Compare(a.host, b.host))
+	})
+	var out []*models.VM
+	for _, e := range entries {
+		out = append(out, s.guestVMView(e.vm, now))
 	}
 	return out
 }
@@ -292,29 +308,39 @@ func (s *Store) GetVMByUUID(uuid string) *models.VM {
 
 // vmByUUIDLocked finds a VM, or returns nil. Two hosts can list the same VM:
 // during a migration, and when it was started elsewhere after its host failed,
-// because the last report of that host stays. The host that still reports wins,
-// then the one where the VM runs. The caller holds s.mu.
+// because the last report of that host stays. The highest rank wins, then the
+// lowest host ID. The caller holds s.mu.
 func (s *Store) vmByUUIDLocked(uuid string) *models.VM {
 	var found *models.VM
+	var foundHost string
 	best := -1
 	for hostID, vms := range s.vms {
 		for _, v := range vms {
 			if v == nil || !strings.EqualFold(v.UUID, uuid) {
 				continue
 			}
-			rank := 0
-			if h := s.hosts[hostID]; h != nil && time.Since(h.LastSeen) <= 2*time.Minute {
-				rank += 2
-			}
-			if v.State == models.VMRunning {
-				rank++
-			}
-			if rank > best || rank == best && v.HostID < found.HostID {
-				found, best = v, rank
+			rank := s.vmRankLocked(hostID, v)
+			if rank > best || rank == best && hostID < foundHost {
+				found, foundHost, best = v, hostID, rank
 			}
 		}
 	}
 	return found
+}
+
+// vmRankLocked says how much a host's entry for a VM counts: a host that still
+// reports comes first, then a running VM, then a paused one.
+func (s *Store) vmRankLocked(hostID string, v *models.VM) int {
+	rank := 0
+	if h := s.hosts[hostID]; h != nil && time.Since(h.LastSeen) <= 2*time.Minute {
+		rank += 4
+	}
+	if v != nil && v.State == models.VMRunning {
+		rank += 2
+	} else if v != nil && v.State == models.VMPaused {
+		rank++
+	}
+	return rank
 }
 
 // GetStorage returns all storage pools. Pass hostID="" for all hosts.
