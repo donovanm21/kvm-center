@@ -75,8 +75,8 @@ func handleVMCreateInfo(w http.ResponseWriter, r *http.Request) {
 	out, err := exec.Command("virt-install", "--osinfo", "list").Output()
 	if err == nil {
 		for _, line := range strings.Split(string(out), "\n") {
-			v := strings.TrimSpace(line)
-			if v != "" {
+			v, _, _ := strings.Cut(line, ",") // aliases follow the comma
+			if v = strings.TrimSpace(v); v != "" {
 				variants = append(variants, v)
 			}
 		}
@@ -166,6 +166,30 @@ func handleVMCreateInfo(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(info)
 }
 
+// checkValues runs after the defaults are filled in.
+func (req VMCreateRequest) checkValues(roots []string) error {
+	if err := checkPlainName("bridge", req.Bridge); err != nil {
+		return err
+	}
+	if req.OSVariant != "" {
+		if err := checkPlainName("OS variant", req.OSVariant); err != nil {
+			return err
+		}
+	}
+	if req.ImportDisk != "" {
+		return checkPoolImage(req.ImportDisk, roots)
+	}
+	if req.DiskFormat != "qcow2" && req.DiskFormat != "raw" {
+		return fmt.Errorf("invalid disk format %q", req.DiskFormat)
+	}
+	if req.ISOPath != "" {
+		if err := checkPoolFile(req.ISOPath, roots); err != nil {
+			return err
+		}
+	}
+	return checkPoolDir(req.PoolPath, roots)
+}
+
 // handleVMCreate creates a new VM via virt-install.
 // POST /vm-create
 func handleVMCreate(w http.ResponseWriter, r *http.Request) {
@@ -206,6 +230,13 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Firmware == "" {
 		req.Firmware = "bios"
+	}
+
+	// virt-install --osinfo list prints aliases as "debian11, debianbullseye".
+	req.OSVariant, _, _ = strings.Cut(req.OSVariant, ",")
+	if err := req.checkValues(storageBrowseAllowedRoots()); err != nil {
+		storageError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	args := []string{

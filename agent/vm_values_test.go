@@ -1,0 +1,167 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"kvm-center/internal/models"
+)
+
+// poolHost puts stand-ins for the native tools on PATH. The host has one
+// storage pool. It returns the pool, a directory outside it, and a function
+// that reads the calls that would have changed something.
+func poolHost(t *testing.T) (pool, outside string, calls func() string) {
+	t.Helper()
+	dir := t.TempDir()
+	pool, outside = filepath.Join(dir, "pool"), filepath.Join(dir, "outside")
+	bin, log := filepath.Join(dir, "bin"), filepath.Join(dir, "calls")
+	for _, d := range []string{pool, outside, bin} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, script := range map[string]string{
+		"virsh": `case $1 in
+pool-list) printf ' Name   State    Autostart\n-----\n data   active   yes\n' ;;
+pool-info) echo 'Type: dir' ;;
+pool-dumpxml) echo "<pool><target><path>` + pool + `</path></target></pool>" ;;
+vol-pool) exit 1 ;;
+domstate) echo 'shut off' ;;
+dumpxml) cat "` + dir + `/vm.xml" ;;
+define) cp "$2" "` + dir + `/vm.xml"; echo "virsh $*" >>"` + log + `" ;;
+*) echo "virsh $*" >>"` + log + `" ;;
+esac`,
+		"virt-install": `echo "virt-install $*" >>"` + log + `"`,
+		// Every image states its own qemu-img output.
+		"qemu-img": `for a; do image=$a; done; cat "$image"`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, data := range map[string]string{
+		"vm.xml":            "<domain><os><boot dev='hd'/></os><cpu mode='custom'/><devices><video><model type='vga'/></video></devices></domain>",
+		"pool/a.iso":        "iso",
+		"pool/plain.qcow2":  `{"filename":"` + pool + `/plain.qcow2","format":"qcow2"}`,
+		"pool/chain.qcow2":  `{"filename":"` + pool + `/chain.qcow2","backing-filename":"plain.qcow2","full-backing-filename":"` + pool + `/plain.qcow2"}`,
+		"outside/secret":    "{}",
+		"pool/leak.qcow2":   `{"filename":"` + pool + `/leak.qcow2","backing-filename":"../outside/secret","full-backing-filename":"` + outside + `/secret"}`,
+		"pool/deep.qcow2":   `{"filename":"` + pool + `/deep.qcow2","backing-filename":"leak.qcow2"}`,
+		"pool/data.qcow2":   `{"format-specific":{"data":{"data-file":"` + outside + `/secret"}}}`,
+		"pool/extent.vmdk":  `{"format-specific":{"data":{"extents":[{"filename":"` + outside + `/secret"}]}}}`,
+		"pool/remote.qcow2": `{"backing-filename":"nbd://192.0.2.1/x"}`,
+		"pool/json.qcow2":   `{"backing-filename":"json:{\"driver\":\"host_device\",\"filename\":\"/dev/sda\"}"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(pool, "link.iso")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return pool, outside, func() string {
+		raw, _ := os.ReadFile(log)
+		return string(raw)
+	}
+}
+
+func TestVMCreateAcceptsOnlyPoolFiles(t *testing.T) {
+	pool, outside, calls := poolHost(t)
+	post := func(fields string) int {
+		w := httptest.NewRecorder()
+		handleVMCreate(w, httptest.NewRequest(http.MethodPost, "/vm-create",
+			strings.NewReader(`{"name":"web","memory_mb":256,"vcpus":1,"disk_size_gb":1,`+fields+`}`)))
+		return w.Code
+	}
+	for label, fields := range map[string]string{
+		"device as disk":          `"import_disk":"/dev/null"`,
+		"file outside as disk":    `"import_disk":"` + outside + `/secret"`,
+		"climbing out":            `"import_disk":"` + pool + `/../outside/secret"`,
+		"extra disk option":       `"import_disk":"` + pool + `/plain.qcow2,source.file=/x"`,
+		"backing file":            `"import_disk":"` + pool + `/leak.qcow2"`,
+		"backing file, two deep":  `"import_disk":"` + pool + `/deep.qcow2"`,
+		"external data file":      `"import_disk":"` + pool + `/data.qcow2"`,
+		"extent":                  `"import_disk":"` + pool + `/extent.vmdk"`,
+		"remote backing file":     `"import_disk":"` + pool + `/remote.qcow2"`,
+		"json backing file":       `"import_disk":"` + pool + `/json.qcow2"`,
+		"ISO outside":             `"pool_path":"` + pool + `","iso_path":"` + outside + `/secret"`,
+		"ISO link to the outside": `"pool_path":"` + pool + `","iso_path":"` + pool + `/link.iso"`,
+		"remote ISO":              `"pool_path":"` + pool + `","iso_path":"http://192.0.2.1/a.iso"`,
+		"pool path outside":       `"pool_path":"` + outside + `"`,
+		"format option":           `"pool_path":"` + pool + `","disk_format":"raw,source.dev=/dev/sda"`,
+		"bridge option":           `"pool_path":"` + pool + `","bridge":"br0,script=/x"`,
+		"OS variant as an option": `"pool_path":"` + pool + `","os_variant":"--disk"`,
+	} {
+		if code := post(fields); code != http.StatusBadRequest {
+			t.Errorf("%s: status %d", label, code)
+		}
+	}
+	if got := calls(); got != "" {
+		t.Fatalf("a refused VM was created:\n%s", got)
+	}
+	for _, fields := range []string{
+		`"import_disk":"` + pool + `/plain.qcow2"`,
+		`"import_disk":"` + pool + `/chain.qcow2"`,
+		`"pool_path":"` + pool + `","iso_path":"` + pool + `/a.iso","os_variant":"debian11, debianbullseye"`,
+		`"pool_path":"` + pool + `","disk_format":"raw","os_variant":"alpinelinux3.20"`,
+	} {
+		if code := post(fields); code != http.StatusOK {
+			t.Errorf("%s: status %d", fields, code)
+		}
+	}
+	if got := calls(); strings.Count(got, "virt-install ") != 4 || !strings.Contains(got, "--os-variant debian11 --disk") {
+		t.Errorf("calls:\n%s", got)
+	}
+}
+
+func TestChangeMediaAcceptsOnlyPoolFiles(t *testing.T) {
+	pool, outside, calls := poolHost(t)
+	insert := func(target, path string) bool {
+		w := httptest.NewRecorder()
+		handleChangeMedia(w, models.CommandRequest{Params: map[string]string{"media_action": "insert", "target": target, "path": path}}, "web")
+		return strings.Contains(w.Body.String(), `"success":true`)
+	}
+	for _, c := range [][2]string{{"sda", outside + "/secret"}, {"sda", pool + "/link.iso"}, {"sda", "/dev/null"}, {"sda", pool}, {"--config", pool + "/a.iso"}} {
+		if insert(c[0], c[1]) {
+			t.Errorf("accepted %v", c)
+		}
+	}
+	if got := calls(); got != "" {
+		t.Fatalf("calls:\n%s", got)
+	}
+	if !insert("sda", pool+"/a.iso") || !strings.Contains(calls(), "change-media web sda "+pool+"/a.iso --insert") {
+		t.Errorf("an ISO in the pool was not inserted: %s", calls())
+	}
+}
+
+func TestEditVMAcceptsOnlyPlainValues(t *testing.T) {
+	_, _, calls := poolHost(t)
+	edit := func(key, value string) bool {
+		w := httptest.NewRecorder()
+		handleEditVM(w, models.CommandRequest{Params: map[string]string{key: value}}, "web")
+		return strings.Contains(w.Body.String(), `"success":true`)
+	}
+	for key, value := range map[string]string{
+		"boot_dev":    "hd'/></os><devices><disk type='block'><source dev='/dev/sda'/></disk></devices><os><boot dev='hd",
+		"cpu_mode":    `host-model'/><x y='`,
+		"video_model": "qxl'/><model type='vga",
+		"vcpus":       "--guest",
+	} {
+		if edit(key, value) {
+			t.Errorf("%s accepted %q", key, value)
+		}
+	}
+	if got := calls(); got != "" {
+		t.Fatalf("a refused edit changed the VM:\n%s", got)
+	}
+	for key, value := range map[string]string{"boot_dev": "cdrom", "cpu_mode": "host-passthrough", "video_model": "virtio", "vcpus": "2"} {
+		if !edit(key, value) {
+			t.Errorf("%s refused %q", key, value)
+		}
+	}
+}

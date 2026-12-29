@@ -37,6 +37,12 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 	// If --live fails OR VM is stopped, fall back to --config.
 	// Response carries requires_reboot=true when the change didn't
 	// apply live — SPA surfaces a "shut down to apply?" prompt.
+	if v := strings.TrimSpace(req.Params["vcpus"]); v != "" {
+		if n, err := strconv.Atoi(v); err != nil || n < 1 {
+			respond(w, false, "vcpus must be a positive integer")
+			return
+		}
+	}
 	stateOut, _ := exec.Command("virsh", "domstate", vmTarget).Output()
 	isRunning := strings.TrimSpace(string(stateOut)) == "running"
 
