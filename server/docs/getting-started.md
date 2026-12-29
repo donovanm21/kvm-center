@@ -58,7 +58,6 @@ Ports:
 | Port | Protocol | Purpose |
 |------|----------|---------|
 | 8190 | HTTPS    | Everything — UI, API, agent telemetry, `/downloads/*` install bundles (install scripts use `curl -k` for the default self-signed cert) |
-| 8090 | HTTP     | Legacy plaintext listener kept for pre-v5.24 agents only; firewall off or drop from compose once all agents are on HTTPS |
 
 ## 2. Create the admin account and run the setup wizard
 
@@ -186,10 +185,10 @@ What happens:
 1. `git fetch && git reset --hard origin/main` (you've committed
    any local edits, right?)
 2. `docker compose build` — fresh server + agent binaries.
-3. `docker compose up -d` — rolling restart; Mongo + the JSON
+3. `docker compose up -d` — restarts the server; Mongo + the JSON
    volume survive intact.
-4. Agents on known hypervisors are pushed the new binary on next
-   telemetry tick.
+4. The new agent is pushed to every hypervisor that is online. Hosts
+   that were off get it with `scripts/bootstrap.sh --update-agents`.
 
 Time budget on a warm cache: ~90 s for the rebuild, ~30 s for the
 restart. First-ever build with no Docker cache: 5–8 min.

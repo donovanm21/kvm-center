@@ -64,8 +64,7 @@ a private network, review:
 - Network exposure — `:8190` is TLS and is the only port the product
   listens on since v5.32.5. The previous plaintext `:8090` fallback
   was retired after a fleet-wide rotation onto HTTPS; the server
-  refuses to bind it unless `KVM_CENTER_DISABLE_HTTP=0` is set as
-  an explicit rollback.
+  binds it only when `KVM_CENTER_LEGACY_HTTP=1` is set.
 - Self-signed certificates — the default cert is trusted by agents
   via `InsecureSkipVerify` with a warning logged on every report.
   This is fine for a homelab but is a real man-in-the-middle exposure

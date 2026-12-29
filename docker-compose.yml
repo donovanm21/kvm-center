@@ -48,8 +48,8 @@ services:
     ports:
       # v5.32.5: plain-HTTP :8090 fully retired after the guest fleet
       # rotated onto v5.32.4 (all kvm-tools instances now dial
-      # https://<host>:8190). Server refuses to start the listener
-      # because of KVM_CENTER_DISABLE_HTTP=1 below.
+      # https://<host>:8190). The server opens it only with
+      # KVM_CENTER_LEGACY_HTTP=1.
       - "${KVM_CENTER_HTTPS_PORT:-8190}:8190"  # HTTPS — primary UI + agent telemetry.
     environment:
       - KVM_CENTER_ADDR=:8090

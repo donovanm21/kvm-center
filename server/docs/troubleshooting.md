@@ -46,10 +46,10 @@ order: 80
 
 | Symptom | Fix |
 |---------|-----|
-| Action returns `failed` with `error: watchdog: <action> did not complete within Ns` (v5.48+) | The action's per-action watchdog killed the underlying virsh / qemu-img process. Look at the matrix below before assuming a bug — large VMs sometimes need a manual override. |
+| Action returns `failed` with `watchdog killed child: <action> did not complete within …` | `virsh` did not answer in time and was ended. Usually libvirtd hangs. For a snapshot of a VM with much memory, allow more time: see [Operations → Watchdog](/docs/operations#watchdog). |
 | Long action shows as `pending` in command-log for several minutes (v5.47.2+) | Expected. The server's POST /command timed out (or got a 5xx) so we don't yet know whether the agent finished. The reconciler polls each agent every 30 s and resolves the entry once the agent reports back. The deadline before pending → `unknown` is 30 minutes. |
 | Same long action lands as `failed` in admin UI but the VM is in the expected state (pre-5.47.2) | Known bug pre-v5.47.2: HTTP timeouts to the agent locked in a `failed` verdict even when libvirt completed the action. Upgrade. |
-| Pending command never resolves (v5.47.2+) | Check the agent is reachable on `:8081` from the server (`curl -k https://<host>:8081/health`). The reconciler logs `command-reconciler: poll …: <err>` every 30 s on connection failure. If the agent is reachable, the request_id may have aged out of its 35-min outcome cache — entry will flip to `unknown` after 30 min. |
+| Pending command never resolves (v5.47.2+) | Check the agent is reachable on `:8081` from the server (`curl http://<host>:8081/health`). The reconciler logs `command-reconciler: poll …: <err>` every 30 s on connection failure. If the agent is reachable, the request_id may have aged out of its 35-min outcome cache — entry will flip to `unknown` after 30 min. |
 | Admin UI shows `command.reconciled` audit events flooding | Symptom of an agent in a permanent error loop returning 5xx for every command. Check the agent log on the host. |
 | `409 Conflict — another action is already in flight for this target` (v5.48.1+) | Expected; one of the operator's tabs already has a pending action on this VM. The response carries the `conflicting_request_id` — find it in the Recent Tasks pane. Cancel it first if you want to override. |
 
@@ -72,27 +72,6 @@ If the recorded `child_pid` is still alive in `/proc` at startup
 (rare; usually the parent's `Pdeathsig` SIGKILL takes the child
 with it), the row is marked `unknown` with the PID in the error
 field. The action may complete on its own; the operator decides.
-
-### Per-action watchdog matrix (v5.48+)
-
-The agent kills any virsh / qemu-img child that runs longer than
-the cap below, marks the operation `failed` with
-`error="watchdog: …"`, and clears the child PID. Override per-call
-via `params.watchdog_seconds=<int>`.
-
-| Action | Cap | Notes |
-|---|---|---|
-| `START`, `STOP`, `RESTART`, `FORCESTOP` | 60 s | Catches a wedged libvirtd. |
-| `POWER_CYCLE` | 90 s | Shutdown + start; ACPI shutdown can take ~30 s. |
-| `SNAPSHOT` | 5 min | qcow2 snapshot is metadata-only. |
-| `DELETE_SNAPSHOT` | 30 min | qemu-img commit can be slow on big VMs. |
-| `REVERT_SNAPSHOT` | 5 min | Rare slow case. |
-| `MIGRATE` (live) | 60 min | Includes convergence loop. |
-| `OFFLINE_MIGRATE` | 90 min | Checks and start only. The copy that follows has no limit. |
-| `EDIT_VM` (no shutdown) | 30 s | Pure XML edit. |
-| `EDIT_VM` (`allow_shutdown=true`) | 5 min | Includes ACPI shutdown + restart. |
-| `CHANGE_MEDIA`, `DELETE_VM` | 30–60 s | |
-| anything else | 60 s | Default fallback. |
 
 ## Notifications
 
@@ -130,15 +109,17 @@ maintenance after the reboot and the host catches back up.
 
 ### Hypervisor agent offline
 
-The dashboard marks a host **OFFLINE** after 90 s without a
-telemetry tick (the host-mark loop runs every 30 s). Effects:
+The dashboard marks a host **OFFLINE** after 2 minutes without a
+report. Effects:
 
 - Inventory data goes stale but is preserved — VM rows linger so
   the operator still sees what *was* there.
 - Commands targeting the host (start, stop, snapshot, console)
-  return *agent unreachable* immediately rather than blocking.
-- Migrations whose source is the offline host **fail** and are
-  marked terminal so they don't sit in `running` forever.
+  fail with *agent unreachable*.
+- A running migration from this host stays *running*, because the copy
+  may go on without the agent. The server keeps asking, and ends the
+  record when the VM is reported by the destination or the agent answers;
+  after 90 minutes without an answer it is *failed*.
 
 Recovery checklist:
 
@@ -163,10 +144,17 @@ log has an entry `host.pruned` for each of them. The host comes back with its ne
 
 Three escape hatches in priority order:
 
-1. **System token** — any user with `admin` on a system token can
-   reset another user's password via Settings → Users → Edit →
-   Reset password. Tokens never carry TOTP, so this works even if
-   the human admin lost their authenticator.
+1. **API token** — with a token whose owner has `admin`, and that has
+   no scopes or the scope `admin`:
+
+   ```sh
+   S=https://<server>:8190; H="Authorization: Bearer $TOKEN"
+   curl -k -H "$H" $S/api/users      # shows the id of each user
+   curl -k -X PUT -H "$H" -H 'content-type: application/json' \
+     -d '{"password":"<new password>"}' $S/api/users/<id>
+   ```
+
+   If the authenticator is lost too, add `"totp_enabled":false`.
 2. **`-recovery-admin`** — start the server once with this flag, or
    with `KVM_CENTER_RECOVERY_ADMIN=1` in its environment (with Docker
    Compose: in `.env`, then `docker compose up -d`). The account
@@ -186,5 +174,5 @@ Three escape hatches in priority order:
 | Symptom | Fix |
 |---------|-----|
 | `mongo connection refused` at boot | The `kvm-center-mongo` container exited or didn't reach Ready. `docker compose logs kvm-center-mongo` — disk-full and OOM are the usual suspects. |
-| `mongo exit 14` after a fresh install | Disk pressure on the docker host. Free space before the next start; the `feedback_async_save.md` memory has the long story. |
+| `mongo exit 14` after a fresh install | Disk pressure on the docker host. Free space before the next start. |
 | Slow startup, telemetry stalls | Mongo working-set is too big for available RAM. Default deploys are sized for ~50 hosts; bump container memory or migrate to a dedicated DB host. |

@@ -78,9 +78,15 @@ Bring it up:
 
 ```sh
 docker login -u thedon21
-MONGO_PASSWORD=$(openssl rand -base64 24) docker compose up -d
+# Keep this file: MongoDB is set up with this password.
+[ -f .env ] || (umask 077; echo "MONGO_PASSWORD=$(openssl rand -hex 24)" > .env)
+docker compose up -d
 docker compose logs -f server
 ```
+
+Compose reads the password from `.env` in the same folder. If your stack
+runs without this file, `docker inspect <mongo container>` shows the
+password it was set up with: write that one into `.env`.
 
 ### Updating
 
@@ -182,13 +188,11 @@ Notes:
   the standard `MONGODB_TLS_CA_FILE` env if your Mongo is
   self-signed against a private CA.
 - The user kvm-center connects as needs `readWrite` on its database.
-  Initial bootstrap also creates indexes (`createIndex`), so the
-  `dbAdmin` role is required on first boot only — drop it back to
-  `readWrite` afterward if you prefer.
+  This also covers the indexes it creates.
 - First-boot migration from the JSON file backend to Mongo runs
   automatically when `KVM_CENTER_MONGO_URL` is set on a host that
   already has a `data.json`. The JSON file is then renamed
-  `data.json.migrated-<timestamp>` so a re-run is idempotent.
+  `data.json.migrated`.
 
 ### Bring your own TLS certificate
 
@@ -201,27 +205,38 @@ sidecar, internal PKI, public CA) set:
 | `KVM_CENTER_TLS_KEY` | PEM-encoded private key matching the cert |
 
 Both must be set together — either flag alone is a config error.
-Inside the Docker image, the most reliable approach is to bind-mount
-the cert + key into the container and point the env vars at the
-mounted paths:
+In a container, the server runs as the user `kvmc`, which must be able to
+read the key. Give it copies in a folder of their own, and mount the
+folder, not the two files: a mounted file stays the old one when it is
+replaced on the host.
 
 ```yaml
 services:
   server:
     image: thedon21/kvm-center:latest
     volumes:
-      - /etc/letsencrypt/live/kvm.example.com/fullchain.pem:/etc/kvm-center/server.crt:ro
-      - /etc/letsencrypt/live/kvm.example.com/privkey.pem:/etc/kvm-center/server.key:ro
+      - /etc/kvm-center/tls:/etc/kvm-center/tls:ro
     environment:
-      KVM_CENTER_TLS_CERT: /etc/kvm-center/server.crt
-      KVM_CENTER_TLS_KEY:  /etc/kvm-center/server.key
+      KVM_CENTER_TLS_CERT: /etc/kvm-center/tls/server.crt
+      KVM_CENTER_TLS_KEY:  /etc/kvm-center/tls/server.key
 ```
 
-Rotation: drop the new cert/key into the same paths and either
-restart the container or reload via the SPA: **Settings → TLS →
-Reload server certificate**. The reload watcher detects the file
-mtime change within ~30 s and swaps the cert without dropping
-in-flight connections.
+For Let's Encrypt, save this as
+`/etc/letsencrypt/renewal-hooks/deploy/kvm-center`, make it executable and
+run it once. `docker run --rm --entrypoint id thedon21/kvm-center:latest kvmc`
+shows the user's number:
+
+```sh
+#!/bin/sh
+set -e
+cd /etc/letsencrypt/live/kvm.example.com
+mkdir -p /etc/kvm-center/tls
+install -m 644 fullchain.pem /etc/kvm-center/tls/server.crt
+install -m 600 -o <number> privkey.pem /etc/kvm-center/tls/server.key
+```
+
+The server reads the files again when they have changed, at the next
+connection. Open connections stay.
 
 The cluster CA used for signing hypervisor leaf certs is separate
 and lives in the `kvm-center-data` volume (`/var/lib/kvm-center/ca/`).
@@ -286,7 +301,7 @@ Every release ships with a chain-of-custody artifact:
 
 | Artefact | Signed by | Verified with |
 |---|---|---|
-| Docker image (`thedon21/kvm-center:vX.Y.Z`) | cosign keyless + key-pair | [`cosign verify`](#docker) |
+| Docker image (`thedon21/kvm-center:vX.Y.Z`) | cosign, with the key below | [`cosign verify`](#docker) |
 | Bare-metal `kvm-center-server` binary | embedded build SHA | `kvm-center-server --version` matches the release tag |
 
 The cosign public key lives in the repo so it's versioned alongside

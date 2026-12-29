@@ -92,7 +92,9 @@ volumes:
 ```
 
 ```sh
-MONGO_PASSWORD=$(openssl rand -base64 24) docker compose up -d
+# Keep this file: MongoDB is set up with this password.
+[ -f .env ] || (umask 077; echo "MONGO_PASSWORD=$(openssl rand -hex 24)" > .env)
+docker compose up -d
 docker compose logs -f server
 ```
 

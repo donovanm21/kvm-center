@@ -164,8 +164,8 @@ If you want different events going to different channels, either:
 
 ## Send queue + drops
 
-Bounded in-memory queue, cap **1024 events**. Sustained outage
-beyond that drops *oldest* and increments `dropped_events` —
+Bounded in-memory queue, cap **1024 events**. Events that find it full,
+or the gateway not *healthy*, are dropped and counted in `dropped_events`:
 the panel surfaces the running count so you can spot when
 notifications are being lost.
 
