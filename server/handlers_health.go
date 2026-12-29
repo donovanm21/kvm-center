@@ -380,6 +380,14 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 			})
 		}
 	}
+	for id, reason := range store.hostsWithoutLibvirt() {
+		probs = append(probs, HealthProblem{
+			Severity: "red",
+			Source:   "hypervisors",
+			Resource: "host/" + id,
+			Summary:  "libvirt does not answer; VMs and storage pools are shown as last known (" + reason + ")",
+		})
+	}
 	// Outdated hypervisor agents (amber).
 	for _, h := range store.GetHosts() {
 		if h == nil || h.AgentVersion == "" || h.AgentVersion == Version {
@@ -636,6 +644,7 @@ func checkHypervisors(store *Store) SubsystemHealth {
 	now := time.Now().UTC()
 	hosts := store.GetHosts()
 	total, online, offline, outdated := 0, 0, 0, 0
+	withoutLibvirt := len(store.hostsWithoutLibvirt())
 	outdatedList := []string{}
 	for _, h := range hosts {
 		if h == nil {
@@ -668,6 +677,8 @@ func checkHypervisors(store *Store) SubsystemHealth {
 	switch {
 	case offline > 0:
 		return SubsystemHealth{Status: healthStatusRed, Headline: fmt.Sprintf("%d of %d hypervisors offline", offline, total), Detail: detail, MeasuredAt: now}
+	case withoutLibvirt > 0:
+		return SubsystemHealth{Status: healthStatusRed, Headline: fmt.Sprintf("libvirt does not answer on %d of %d hypervisors", withoutLibvirt, total), Detail: detail, MeasuredAt: now}
 	case outdated > 0:
 		return SubsystemHealth{Status: healthStatusAmber, Headline: fmt.Sprintf("%d hypervisor agent(s) on outdated version", outdated), Detail: detail, MeasuredAt: now}
 	default:

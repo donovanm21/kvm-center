@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -54,8 +56,6 @@ func CollectTelemetry(agentPort int) models.TelemetryPayload {
 		MemFreeMB:    memFreeMB(),
 		Uptime:       uptime(),
 		AgentVersion: Version,
-		VMs:          listVMs(),
-		Storage:      listStoragePools(),
 		Timestamp:    time.Now(),
 		// v5.55.4 — ship the kvm-migrator pubkey on every tick so the
 		// server can build the fleet-wide authorized_keys blob. The
@@ -67,8 +67,48 @@ func CollectTelemetry(agentPort int) models.TelemetryPayload {
 		// the server can build the fleet-wide known_hosts blob.
 		SSHHostKeys: cachedSSHHostKeys,
 	}
+	var err error
+	if p.VMs, err = listVMs(); err == nil {
+		p.Storage, err = listStoragePools()
+	}
+	if err != nil {
+		// An empty list would say that this host has no VMs.
+		log.Printf("telemetry: reporting without VMs and storage pools: %v", err)
+		p.LibvirtError, p.VMs, p.Storage = err.Error(), nil, nil
+		return p
+	}
 	collectHostHardware(&p)
 	return p
+}
+
+// Limits for the questions to libvirt. When libvirtd or the monitor of a VM
+// hangs, virsh waits for half a minute or for ever, and a host that does not
+// report for two minutes counts as offline.
+var (
+	virshTimeout = 20 * time.Second
+	vmTimeout    = 10 * time.Second // for all questions about one VM or pool
+)
+
+func virshRead(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "virsh", args...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("libvirt did not answer \"virsh %s\" in time", args[0])
+	case errors.As(err, &exit) && len(exit.Stderr) > 0:
+		return nil, fmt.Errorf("virsh %s: %s", args[0], bytes.TrimSpace(exit.Stderr))
+	}
+	return out, err
+}
+
+// virshList runs one of the virsh commands that list names.
+func virshList(command string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), virshTimeout)
+	defer cancel()
+	out, err := virshRead(ctx, command, "--all", "--name")
+	return virshNames(string(out)), err
 }
 
 // ─── Host metrics ────────────────────────────────────────────────────────────
@@ -317,24 +357,34 @@ type virshHostdev struct {
 	} `xml:"source"`
 }
 
-func listVMs() []models.VM {
-	out, err := exec.Command("virsh", "list", "--all", "--name").Output()
+func listVMs() ([]models.VM, error) {
+	names, err := virshList("list")
 	if err != nil {
-		log.Printf("listVMs: virsh list failed: %v", err)
-		return []models.VM{}
+		return nil, err
 	}
 
 	vms := []models.VM{}
 	seen := make(map[string]struct{})
-	for _, name := range virshNames(string(out)) {
+	for _, name := range names {
+		vm, err := buildVM(name)
+		if err != nil {
+			// The VM was deleted a moment ago, or libvirt went away.
+			now, err := virshList("list")
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Contains(now, name) {
+				continue
+			}
+		}
 		seen[name] = struct{}{}
-		vms = append(vms, buildVM(name))
+		vms = append(vms, vm)
 	}
 	// Drop cpu.time baselines for VMs no longer present (deleted or
 	// renamed). Stop transitions are handled per-VM in buildVM; this
 	// catches the undefine path.
 	sweepVMCPU(seen)
-	return vms
+	return vms, nil
 }
 
 // virshNames reads the output of a virsh list command with --name. Names may
@@ -345,7 +395,10 @@ func virshNames(out string) []string {
 	})
 }
 
-func buildVM(name string) models.VM {
+// buildVM fails only when nothing at all can be read about the VM.
+func buildVM(name string) (models.VM, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
 	vm := models.VM{
 		Name:     name,
 		State:    models.VMUnknown,
@@ -353,7 +406,8 @@ func buildVM(name string) models.VM {
 	}
 
 	// Get state, UUID, CPU count, memory, and autostart from dominfo.
-	if info := virshDomInfo(name); info != nil {
+	info := virshDomInfo(ctx, name)
+	if info != nil {
 		vm.State = mapVMState(info["state"])
 		vm.UUID = info["uuid"]
 		vm.CPUCount, _ = strconv.Atoi(info["cpu(s)"])
@@ -367,9 +421,9 @@ func buildVM(name string) models.VM {
 	// works on running VMs anyway, so gate the balloon usage read
 	// on state=running. Stopped VMs report MemUsageMB = 0.
 	if vm.State == models.VMRunning {
-		if usedMB, ok := virshDomMemUsed(name); ok {
+		if usedMB, ok := virshDomMemUsed(ctx, name); ok {
 			vm.MemUsageMB = usedMB
-		} else if info := virshDomInfo(name); info != nil {
+		} else {
 			// Fallback for running VMs without virtio-balloon guest
 			// driver: dommemstat isn't available, fall back to
 			// the allocated value dominfo reports.
@@ -381,7 +435,10 @@ func buildVM(name string) models.VM {
 	}
 
 	// Parse domain XML for hardware config, disks, network interfaces, PCI passthrough, etc.
-	xmlData, err := exec.Command("virsh", "dumpxml", name).Output()
+	xmlData, err := virshRead(ctx, "dumpxml", name)
+	if err != nil && info == nil {
+		return vm, err
+	}
 	if err == nil {
 		var domXML virshDomainXML
 		if err := xml.Unmarshal(xmlData, &domXML); err == nil {
@@ -443,7 +500,7 @@ func buildVM(name string) models.VM {
 					Path:     path,
 				}
 				if d.Device == "disk" && path != "" {
-					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(name, d.Target.Dev)
+					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, name, d.Target.Dev)
 				}
 				vm.AllDisks = append(vm.AllDisks, vd)
 				// Primary disk for summary fields.
@@ -490,7 +547,7 @@ func buildVM(name string) models.VM {
 					// then diff against the fresh baseline on the
 					// next start and surface as phantom traffic.
 					if vm.State == models.VMRunning {
-						stats := virshIfStat(name, iface.Target.Dev)
+						stats := virshIfStat(ctx, name, iface.Target.Dev)
 						net.RxBytes = stats[0]
 						net.TxBytes = stats[1]
 					}
@@ -506,26 +563,26 @@ func buildVM(name string) models.VM {
 	// phantom load. forgetVMCPU drops any stale baseline so the
 	// next start compares cleanly.
 	if vm.State == models.VMRunning {
-		vm.CPUUsage = vmCPUUsage(name, vm.CPUCount)
+		vm.CPUUsage = vmCPUUsage(ctx, name, vm.CPUCount)
 	} else {
 		forgetVMCPU(name)
 	}
 
 	// Snapshot count (fast metadata read; 0 on error or unsupported disk format).
-	vm.SnapshotCount = countSnapshots(name)
+	vm.SnapshotCount = countSnapshots(ctx, name)
 
 	// Guest-agent info. Only attempt on running VMs — qemu-ga is unreachable otherwise.
 	if vm.State == models.VMRunning {
-		collectGuestInfo(&vm, name)
+		collectGuestInfo(ctx, &vm, name)
 	}
 
-	return vm
+	return vm, nil
 }
 
 // collectGuestInfo populates the guest-side fields of vm using qemu-guest-agent
 // via virsh. Fields remain empty when qemu-ga is not installed or not responding.
-func collectGuestInfo(vm *models.VM, name string) {
-	info := virshGuestInfo(name)
+func collectGuestInfo(ctx context.Context, vm *models.VM, name string) {
+	info := virshGuestInfo(ctx, name)
 	if len(info) == 0 {
 		return
 	}
@@ -578,13 +635,13 @@ func collectGuestInfo(vm *models.VM, name string) {
 	}
 
 	// Guest IPs via qemu-ga (not DHCP lease cache).
-	vm.GuestIPs = virshDomIfAddrAgent(name)
+	vm.GuestIPs = virshDomIfAddrAgent(ctx, name)
 }
 
 // virshGuestInfo runs `virsh guestinfo <vm>` and returns parsed key/value pairs.
 // Returns empty map if the guest agent is not responding.
-func virshGuestInfo(name string) map[string]string {
-	out, err := exec.Command("virsh", "guestinfo", name).Output()
+func virshGuestInfo(ctx context.Context, name string) map[string]string {
+	out, err := virshRead(ctx, "guestinfo", name)
 	if err != nil {
 		return map[string]string{}
 	}
@@ -606,8 +663,8 @@ func virshGuestInfo(name string) map[string]string {
 // virshDomIfAddrAgent returns non-loopback IPs reported by the qemu-guest-agent.
 // Parses tolerantly: skips header/separator rows and continuation lines, and
 // takes the last token of each line only when it looks like an IP/CIDR literal.
-func virshDomIfAddrAgent(name string) []string {
-	out, err := exec.Command("virsh", "domifaddr", name, "--source", "agent").Output()
+func virshDomIfAddrAgent(ctx context.Context, name string) []string {
+	out, err := virshRead(ctx, "domifaddr", name, "--source", "agent")
 	if err != nil {
 		return nil
 	}
@@ -648,8 +705,8 @@ func firstNonEmpty(vs ...string) string {
 
 // countSnapshots returns the number of snapshots for the given VM.
 // Returns 0 if the VM has no snapshots or the disk format doesn't support them.
-func countSnapshots(name string) int {
-	out, err := exec.Command("virsh", "snapshot-list", "--name", "--", name).Output()
+func countSnapshots(ctx context.Context, name string) int {
+	out, err := virshRead(ctx, "snapshot-list", "--name", "--", name)
 	if err != nil {
 		return 0
 	}
@@ -662,8 +719,8 @@ func countSnapshots(name string) int {
 	return n
 }
 
-func virshDomInfo(name string) map[string]string {
-	out, err := exec.Command("virsh", "dominfo", name).Output()
+func virshDomInfo(ctx context.Context, name string) map[string]string {
+	out, err := virshRead(ctx, "dominfo", name)
 	if err != nil {
 		return nil
 	}
@@ -688,14 +745,14 @@ func virshDomInfo(name string) map[string]string {
 // 10 GB-used VM because the last_update was 6 days in the past).
 // Setting period is idempotent and cheap; calling it every telemetry
 // tick is fine.
-func virshDomMemUsed(name string) (uint64, bool) {
+func virshDomMemUsed(ctx context.Context, name string) (uint64, bool) {
 	// Enable periodic balloon stat refresh. --live applies to the
 	// running domain only; ignored if not supported (old libvirt,
 	// non-virtio-balloon models). Errors here are non-fatal — we
 	// still try to read whatever the current stats are.
-	_, _ = exec.Command("virsh", "dommemstat", name, "--period", "5", "--live").CombinedOutput()
+	_, _ = virshRead(ctx, "dommemstat", name, "--period", "5", "--live")
 
-	out, err := exec.Command("virsh", "dommemstat", name).Output()
+	out, err := virshRead(ctx, "dommemstat", name)
 	if err != nil {
 		return 0, false
 	}
@@ -750,8 +807,8 @@ func virshDomMemUsed(name string) (uint64, bool) {
 // vmCPUUsage calculates CPU % by comparing domstats cpu.time readings.
 // Callers must only invoke on running VMs — stopped domains leak a
 // stale prevVMCPU entry that would underflow on the next start.
-func vmCPUUsage(name string, cpuCount int) float64 {
-	out, err := exec.Command("virsh", "domstats", "--cpu-total", name).Output()
+func vmCPUUsage(ctx context.Context, name string, cpuCount int) float64 {
+	out, err := virshRead(ctx, "domstats", "--cpu-total", name)
 	if err != nil {
 		return 0
 	}
@@ -815,8 +872,8 @@ func sweepVMCPU(running map[string]struct{}) {
 	prevVMCPUMu.Unlock()
 }
 
-func virshIfStat(vmName, iface string) [2]uint64 {
-	out, err := exec.Command("virsh", "domifstat", vmName, iface).Output()
+func virshIfStat(ctx context.Context, vmName, iface string) [2]uint64 {
+	out, err := virshRead(ctx, "domifstat", vmName, iface)
 	if err != nil {
 		return [2]uint64{}
 	}
@@ -880,8 +937,8 @@ func parseKiBToMB(s string) uint64 {
 // domBlkInfoGB runs `virsh domblkinfo <vm> <dev>` and returns the virtual
 // disk capacity and actual host allocation in GB. This gives the real VM-level
 // values instead of the hypervisor's storage pool stats.
-func domBlkInfoGB(vmName, targetDev string) (capacityGB, allocationGB float64) {
-	out, err := exec.Command("virsh", "domblkinfo", vmName, targetDev).Output()
+func domBlkInfoGB(ctx context.Context, vmName, targetDev string) (capacityGB, allocationGB float64) {
+	out, err := virshRead(ctx, "domblkinfo", vmName, targetDev)
 	if err != nil {
 		return 0, 0
 	}
@@ -937,7 +994,9 @@ func collectHostHardware(p *models.TelemetryPayload) {
 }
 
 func virshNodeInfo() map[string]string {
-	out, err := exec.Command("virsh", "nodeinfo").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), virshTimeout)
+	defer cancel()
+	out, err := virshRead(ctx, "nodeinfo")
 	if err != nil {
 		return nil
 	}
@@ -1056,24 +1115,25 @@ func loadIOMMUGroups() map[string]int {
 
 // ─── Storage pools ───────────────────────────────────────────────────────────
 
-func listStoragePools() []models.StoragePool {
-	out, err := exec.Command("virsh", "pool-list", "--all", "--name").Output()
+func listStoragePools() ([]models.StoragePool, error) {
+	names, err := virshList("pool-list")
 	if err != nil {
-		log.Printf("listStoragePools: virsh pool-list failed: %v", err)
-		return []models.StoragePool{}
+		return nil, err
 	}
 
 	pools := []models.StoragePool{}
-	for _, name := range virshNames(string(out)) {
+	for _, name := range names {
 		pools = append(pools, virshPoolInfo(name))
 	}
-	return pools
+	return pools, nil
 }
 
 func virshPoolInfo(name string) models.StoragePool {
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
 	pool := models.StoragePool{Name: name}
 
-	out, err := exec.Command("virsh", "pool-info", name).Output()
+	out, err := virshRead(ctx, "pool-info", name)
 	if err != nil {
 		return pool
 	}
@@ -1091,7 +1151,7 @@ func virshPoolInfo(name string) models.StoragePool {
 	pool.State = info["state"]
 
 	// Get the pool type and path from pool-dumpxml.
-	xmlOut, err := exec.Command("virsh", "pool-dumpxml", name).Output()
+	xmlOut, err := virshRead(ctx, "pool-dumpxml", name)
 	if err == nil {
 		var poolXML struct {
 			Type   string `xml:"type,attr"`

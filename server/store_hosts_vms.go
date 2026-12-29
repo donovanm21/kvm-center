@@ -31,6 +31,21 @@ func (s *Store) GetHosts() []*models.Host {
 	return out
 }
 
+// hostsWithoutLibvirt lists the online hosts whose last report came without
+// VMs, and why.
+func (s *Store) hostsWithoutLibvirt() map[string]string {
+	out := map[string]string{}
+	for _, h := range s.GetHosts() {
+		s.mu.RLock()
+		reason := s.libvirtErrors[h.ID]
+		s.mu.RUnlock()
+		if reason != "" && h.Status == models.HostOnline {
+			out[h.ID] = reason
+		}
+	}
+	return out
+}
+
 // DeleteHost removes the host record along with every associated VM,
 // storage pool, host-metrics ring, and enrolment cert. Physical VMs
 // on the hypervisor are not touched — this just drops the server's

@@ -105,7 +105,10 @@ func runOneLiveMetricsStream(ctx context.Context, grpcAddr, hostID string) error
 }
 
 func sendLiveMetricsFrame(stream agentpb.AgentService_StreamVMMetricsClient, hostID string) error {
-	vms := listVMs()
+	vms, err := listVMs()
+	if err != nil {
+		return nil // the report by HTTP says that libvirt does not answer
+	}
 	now := time.Now().Unix()
 	for _, vm := range vms {
 		if vm.State != models.VMRunning || vm.UUID == "" {

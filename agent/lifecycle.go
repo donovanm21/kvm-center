@@ -25,7 +25,7 @@ const lifecyclePollInterval = 2 * time.Second
 // startLifecycleWatcher fires sendTelemetry immediately when any VM's
 // state changes between polls. Runs until ctx is cancelled.
 func startLifecycleWatcher(ctx context.Context, serverURL string, agentPort int) {
-	prev := snapshotVMStates()
+	prev, _ := snapshotVMStates()
 	ticker := time.NewTicker(lifecyclePollInterval)
 	defer ticker.Stop()
 	for {
@@ -33,8 +33,8 @@ func startLifecycleWatcher(ctx context.Context, serverURL string, agentPort int)
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			cur := snapshotVMStates()
-			if !sameVMStates(prev, cur) {
+			cur, err := snapshotVMStates()
+			if err == nil && !sameVMStates(prev, cur) {
 				log.Printf("lifecycle: VM state change detected — firing immediate telemetry")
 				sendTelemetry(serverURL, agentPort)
 				prev = cur
@@ -43,16 +43,20 @@ func startLifecycleWatcher(ctx context.Context, serverURL string, agentPort int)
 	}
 }
 
-func snapshotVMStates() map[string]models.VMState {
+func snapshotVMStates() (map[string]models.VMState, error) {
 	m := make(map[string]models.VMState)
-	for _, vm := range listVMs() {
+	vms, err := listVMs()
+	if err != nil {
+		return nil, err
+	}
+	for _, vm := range vms {
 		key := vm.UUID
 		if key == "" {
 			key = vm.Name
 		}
 		m[key] = vm.State
 	}
-	return m
+	return m, nil
 }
 
 func sameVMStates(a, b map[string]models.VMState) bool {
