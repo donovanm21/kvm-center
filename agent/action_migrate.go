@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +23,15 @@ import (
 
 	"kvm-center/internal/models"
 )
+
+var hostNameRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+
+// validDestination says whether dest is just an address or a host name. It
+// becomes part of a libvirt URI and of ssh's arguments, where other characters
+// have a meaning of their own.
+func validDestination(dest string) bool {
+	return hostNameRe.MatchString(dest) || net.ParseIP(dest) != nil
+}
 
 // handleMigrate runs a synchronous live migration via
 // `virsh migrate --live --verbose`. Streams progress frames over
@@ -39,8 +49,8 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	migrate func([]string, string, string, string) ([]byte, error),
 ) {
 	dest := req.Params["destination"]
-	if dest == "" {
-		respond(w, false, "MIGRATE requires params.destination")
+	if !validDestination(dest) {
+		respond(w, false, "MIGRATE requires the address of a host in params.destination")
 		return
 	}
 	check := func() bool {
@@ -138,8 +148,8 @@ func handleOfflineMigrate(w http.ResponseWriter, req models.CommandRequest, vmTa
 func handleOfflineMigrateWithStarter(w http.ResponseWriter, req models.CommandRequest, vmTarget string,
 	start func(string, string, string, bool, string, MTLSOptions)) {
 	dest := req.Params["destination"]
-	if dest == "" {
-		respond(w, false, "OFFLINE_MIGRATE requires params.destination")
+	if !validDestination(dest) {
+		respond(w, false, "OFFLINE_MIGRATE requires the address of a host in params.destination")
 		return
 	}
 	setSSHStrict(req.Params["strict_host_key"] == "yes")

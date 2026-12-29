@@ -23,6 +23,7 @@ func migrationFixture(t *testing.T) (*Store, *models.User) {
 	s.roles["migration-role"] = &models.Role{ID: "migration-role", Permissions: []string{"vm.migrate"}}
 	s.users[u.ID] = u
 	s.hosts["source"] = &models.Host{ID: "source", IP: "127.0.0.1", Status: models.HostOnline, LastSeen: time.Now()}
+	s.hosts["target"] = &models.Host{ID: "target", IP: "192.0.2.20", Status: models.HostOnline, LastSeen: time.Now()}
 	s.vms["source"] = []*models.VM{{UUID: "fixture-uuid", Name: "fixture-vm", HostID: "source", State: models.VMRunning}}
 	return s, u
 }
