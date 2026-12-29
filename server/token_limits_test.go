@@ -113,13 +113,13 @@ func TestEventsNameOnlyWhatTheSubscriberMayView(t *testing.T) {
 	s.hub = NewSSEHub()
 	s.roles["hosts"] = &models.Role{ID: "hosts", Permissions: []string{"host.view"}}
 	s.users["u1"].RoleIDs = []string{"hosts"}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handleSSEEvents(s, s.hub)(w, r.WithContext(context.WithValue(r.Context(), userCtxKey, s.GetUserByID("u1"))))
-	}))
+	session, _ := s.CreateSession("u1", "test")
+	srv := httptest.NewServer(authMiddleware(s, handleSSEEvents(s, s.hub)))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.Token})
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

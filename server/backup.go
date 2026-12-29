@@ -178,7 +178,7 @@ func handleBackup(store *Store) http.HandlerFunc {
 		// A page cannot see that a download was accepted, so tell it with a
 		// short-lived cookie named after the ID it sent.
 		if id := r.URL.Query().Get("download"); backupDownloadID.MatchString(id) {
-			http.SetCookie(w, &http.Cookie{Name: "kvmc_backup_" + id, Value: "started", Path: "/", MaxAge: 120, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: "kvmc_backup_" + id, Value: "started", Path: "/", MaxAge: 120, Secure: browserUsesTLS(r), SameSite: http.SameSiteStrictMode})
 		}
 
 		gz := gzip.NewWriter(w)

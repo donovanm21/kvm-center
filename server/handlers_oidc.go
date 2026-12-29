@@ -65,6 +65,7 @@ func handleOIDCStart(store *Store) http.HandlerFunc {
 			Path:     "/api/auth/oidc/",
 			MaxAge:   int(oidcStateTTL.Seconds()),
 			HttpOnly: true,
+			Secure:   browserUsesTLS(r),
 			SameSite: http.SameSiteLaxMode, // must survive cross-site redirect back
 		})
 		redirectURI := absoluteURL(r, "/api/auth/oidc/callback")
@@ -471,7 +472,7 @@ func defaultScopesForKind(kind string) string {
 
 func absoluteURL(r *http.Request, path string) string {
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if browserUsesTLS(r) {
 		scheme = "https"
 	}
 	host := r.Host

@@ -216,7 +216,7 @@ func handleAuthLogout(store *Store) http.HandlerFunc {
 		}
 		http.SetCookie(w, &http.Cookie{
 			Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode,
+			HttpOnly: true, Secure: browserUsesTLS(r), SameSite: http.SameSiteStrictMode,
 		})
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
@@ -782,6 +782,47 @@ var publicAPIPrefixes = []string{
 	"/api/setup/state",
 }
 
+// authenticate attaches the user behind a request to its context, or says why
+// there is none. findSession looks up the session cookie.
+func authenticate(store *Store, r *http.Request, findSession func(string) *models.Session) (*http.Request, *models.Session, string) {
+	// Bearer token (v5.5): scriptable clients (kvmctl, CI) send
+	// "Authorization: Bearer kvmc_<id>.<secret>". Resolved against
+	// the API-token store; on success the token's owner user is
+	// attached to the request context just like a session login.
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		u, t := store.LookupAPITokenWithRecord(strings.TrimSpace(strings.TrimPrefix(h, "Bearer ")))
+		if u == nil {
+			return nil, nil, "invalid or expired token"
+		}
+		ctx := context.WithValue(r.Context(), userCtxKey, u)
+		if t != nil {
+			ctx = context.WithValue(ctx, tokenIDCtxKey, t.ID)
+			// Attach the token's scopes (if any) so requirePerm can
+			// gate on them. Empty/nil = legacy "inherit owner perms"
+			// path; the perm check sees that and falls back to the
+			// usual hasPermission(store, u, perm) logic.
+			if len(t.Scopes) > 0 {
+				ctx = context.WithValue(ctx, tokenScopesCtxKey, t.Scopes)
+			}
+		}
+		return r.WithContext(ctx), nil, ""
+	}
+	// Everything else requires a valid session.
+	c, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		return nil, nil, "not authenticated"
+	}
+	sess := findSession(c.Value)
+	if sess == nil {
+		return nil, nil, "session expired"
+	}
+	u := store.GetUserByID(sess.UserID)
+	if u == nil || !u.Enabled {
+		return nil, nil, "user disabled"
+	}
+	return r.WithContext(context.WithValue(r.Context(), userCtxKey, u)), sess, ""
+}
+
 func authMiddleware(store *Store, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Non-API requests pass through (static assets served by the embedded FS
@@ -811,52 +852,17 @@ func authMiddleware(store *Store, next http.Handler) http.Handler {
 				}
 			}
 		}
-		// Bearer token (v5.5): scriptable clients (kvmctl, CI) send
-		// "Authorization: Bearer kvmc_<id>.<secret>". Resolved against
-		// the API-token store; on success the token's owner user is
-		// attached to the request context just like a session login.
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-			tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
-			if u, t := store.LookupAPITokenWithRecord(tok); u != nil {
-				ctx := context.WithValue(r.Context(), userCtxKey, u)
-				if t != nil {
-					ctx = context.WithValue(ctx, tokenIDCtxKey, t.ID)
-					// Attach the token's scopes (if any) so requirePerm can
-					// gate on them. Empty/nil = legacy "inherit owner perms"
-					// path; the perm check sees that and falls back to the
-					// usual hasPermission(store, u, perm) logic.
-					if len(t.Scopes) > 0 {
-						ctx = context.WithValue(ctx, tokenScopesCtxKey, t.Scopes)
-					}
-				}
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
-			writeError(w, http.StatusUnauthorized, "invalid or expired token")
+		authed, sess, refusal := authenticate(store, r, store.TouchSession)
+		if refusal != "" {
+			writeError(w, http.StatusUnauthorized, refusal)
 			return
 		}
-		// Everything else requires a valid session.
-		c, err := r.Cookie(sessionCookieName)
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, "not authenticated")
-			return
+		if sess != nil {
+			// If TouchSession slid the expiration forward, refresh the cookie
+			// so the browser keeps a matching Expires/Max-Age value.
+			setSessionCookie(w, r, sess)
 		}
-		sess := store.TouchSession(c.Value)
-		if sess == nil {
-			writeError(w, http.StatusUnauthorized, "session expired")
-			return
-		}
-		u := store.GetUserByID(sess.UserID)
-		if u == nil || !u.Enabled {
-			writeError(w, http.StatusUnauthorized, "user disabled")
-			return
-		}
-		// If TouchSession slid the expiration forward, refresh the cookie
-		// so the browser keeps a matching Expires/Max-Age value.
-		setSessionCookie(w, r, sess)
-		// Attach user to request context.
-		ctx := context.WithValue(r.Context(), userCtxKey, u)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, authed)
 	})
 }
 
@@ -949,8 +955,15 @@ func ownAccount(store *Store, next http.Handler) http.Handler {
 
 // ── Helpers ────────────────────────────────────────────────────────
 
+// browserUsesTLS reports whether the browser reached this server over HTTPS:
+// directly, or through a proxy that says so. Only the caller's own cookies and
+// addresses depend on it, so the header needs no trusted proxy.
+func browserUsesTLS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
 // setSessionCookie sets the session cookie. The Secure flag is on
-// only when the request was served over TLS (production path); plain
+// only when the browser uses HTTPS (production path); plain
 // HTTP (legacy listener, dev/test harness) drops Secure so the cookie
 // still works there. Browsers reject Secure cookies on http://.
 func setSessionCookie(w http.ResponseWriter, r *http.Request, sess *models.Session) {
@@ -961,7 +974,7 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, sess *models.Sessi
 		Expires:  sess.ExpiresAt,
 		MaxAge:   int(time.Until(sess.ExpiresAt).Seconds()),
 		HttpOnly: true,
-		Secure:   r != nil && r.TLS != nil,
+		Secure:   r != nil && browserUsesTLS(r),
 		SameSite: http.SameSiteStrictMode,
 	})
 }
