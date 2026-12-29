@@ -27,6 +27,7 @@ history for per-commit detail.
 - MongoDB saves replace retained records without clearing the collection first. Obsolete users relinquish usernames needed by recreated identities; retained IDs are never deleted by that cleanup. Saves remain nontransactional across records and collections.
 - Backups and JSON persistence retain all control-plane state, including pairing and enrolment credentials, without exposing private fields through API model JSON. Configured security material must be readable before a backup succeeds.
 - Failed persistence writes retain their pending changes for retry; taking a backup no longer consumes pending database updates.
+- VM and host pages say that the inventory is unavailable when it cannot be loaded, instead of claiming that the VM or host does not exist.
 - Online restore is temporarily disabled to protect live state until a backend-aware transactional restore workflow is available. Offline recovery requires a stopped service and a verified backend-specific plan.
 - Agents load durable command history before accepting commands and stop safely when operation history is unavailable or corrupt. Competing cancellation/completion updates preserve the first terminal result.
 - Commands with the same request ID execute once while in flight and replay recorded outcomes after agent restarts. Unavailable operation storage now blocks dispatch safely.

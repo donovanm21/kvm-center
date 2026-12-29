@@ -9,6 +9,7 @@ import { SortableTH, useSort } from '@/components/SortableTH';
 import { StatePill } from '@/components/StatePill';
 import { useZodForm } from '@/forms/useZodForm';
 import { snapshotFormSchema } from '@/forms/schemas';
+import { InventoryStatus } from '@/components/InventoryStatus';
 import { MigrateModal } from '@/components/MigrateModal';
 import { Modal } from '@/components/Modal';
 import { PaginationBar, usePagination } from '@/components/Pagination';
@@ -38,7 +39,8 @@ export function VMDetail() {
   const host = useMemo(() => (hosts.data ?? []).find((h) => h.id === vm?.host_id), [hosts.data, vm]);
   const [modal, setModal] = useState<ModalKind>(null);
 
-  if (vms.isLoading) return <div style={{ color: 'var(--text-muted)' }}>Loading…</div>;
+  // Only a successful answer without this UUID says that the VM is gone.
+  if (vms.data === undefined || (!vm && vms.isError)) return <InventoryStatus label="VM inventory" query={vms} />;
   if (!vm) {
     return (
       <div className="panel">
@@ -52,6 +54,7 @@ export function VMDetail() {
 
   return (
     <>
+      <InventoryStatus label="VM inventory" query={vms} />
       <DetailHeader vm={vm} openModal={setModal} />
       <Tabs uuid={vm.uuid} />
       <TabBody vm={vm} host={host} />

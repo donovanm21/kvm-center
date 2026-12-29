@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
+import { InventoryStatus } from '@/components/InventoryStatus';
 import { apiGet } from '@/api/client';
 import { qk } from '@/queryKeys';
 import type { Host, VM } from '@/types';
@@ -21,8 +22,8 @@ export function MobileHostDetail() {
     <div className="m-screen" data-testid="mobile-host-detail">
       <button type="button" className="m-back" onClick={() => nav('/m/hosts')}>← Hosts</button>
 
-      {hosts.isLoading && <div className="m-placeholder">Loading…</div>}
-      {!hosts.isLoading && !host && <div className="m-error">Host “{id}” not found.</div>}
+      <InventoryStatus label="Hypervisors" query={hosts} />
+      {hosts.data !== undefined && !hosts.isError && !host && <div className="m-error">Host “{id}” not found.</div>}
 
       {host && (
         <>
@@ -49,7 +50,8 @@ export function MobileHostDetail() {
 
           <div className="m-section">
             <div className="m-section-h"><h2>VMs on this host</h2></div>
-            {hostVMs.length === 0 && <div className="m-placeholder">No VMs.</div>}
+            <InventoryStatus label="VM inventory" query={vms} />
+            {vms.data !== undefined && hostVMs.length === 0 && <div className="m-placeholder">No VMs.</div>}
             {hostVMs.map((v) => (
               <Link key={v.uuid} to={`/m/vms/${encodeURIComponent(v.uuid)}`} className="m-card-link">
                 <div className="m-card">
