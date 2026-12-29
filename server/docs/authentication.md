@@ -36,6 +36,11 @@ provider. Set the **Public URL** in Settings → General (or
 record, or enter an **SP entity ID** in the provider's settings.
 Without either, SAML sign-in is refused.
 
+Users can start at the login page or at the identity provider. An
+answer from the identity provider signs in once. A sign-in that began at
+the login page has to be finished within an hour, and has to be started
+again if the server was restarted in the meantime.
+
 Session cookies are `HttpOnly`, `SameSite=Strict`, scoped to `/`.
 A session ends after 7 days without activity. The store prunes
 expired sessions every 10 minutes.

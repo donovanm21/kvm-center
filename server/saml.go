@@ -70,6 +70,8 @@ func buildServiceProvider(cfg *models.SAMLConfig, baseURL, providerID string) (*
 		MetadataURL:       *metadataURL,
 		AuthnNameIDFormat: saml.UnspecifiedNameIDFormat,
 		AllowIDPInitiated: true,
+		ValidateRequestID: samlAnswersRequest(providerID),
+		ReplayCache:       samlUsed.scope(providerID),
 	}
 
 	// Attach the IdP metadata. Prefer MetadataURL (auto-refresh on demand);
