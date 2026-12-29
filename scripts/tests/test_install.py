@@ -25,6 +25,7 @@ case "$name" in
     out="" url=""
     while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac; shift; done
     case "$url" in
+      */downloads/libvirt-hooks-qemu.sh) cp "$HOOK" "$out" ;;
       */downloads/*) echo "$out" > "$ROOT/download-path"; ls -ld "$(dirname "$out")" > "$ROOT/download-dir"; echo binary > "$out" ;;
       */api/agents/ssh-known-hosts) ;;
       */api/ca/enrollment-requests) cp "$ROOT/answer" "$out"; printf 200 ;;
@@ -67,7 +68,7 @@ class InstallTest(unittest.TestCase):
             ["bash", "-s", "--", "--server", "https://center.example:8190", *args],
             input=self.script.read_text(), text=True, capture_output=True, timeout=60, cwd=self.root / "cwd",
             env={"PATH": f"{self.root}/bin:/usr/bin:/bin", "ROOT": str(self.root), "TMPDIR": str(self.root / "tmp"),
-                 "HOME": str(self.root), "GROUPS_HERE": groups, **env})
+                 "HOME": str(self.root), "GROUPS_HERE": groups, "HOOK": str(SCRIPT.parent / "libvirt-hooks-qemu.sh"), **env})
 
     def agent(self, *args, **kw):
         return self.install("--mode", "agent", "--host-id", "hv01", *args, **kw)
@@ -93,6 +94,18 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("useradd -r -m -d", (self.root / "calls").read_text())
         self.assertIn("-G libvirt,kvm kvm-migrator", (self.root / "calls").read_text())
+
+    def test_hook_asks_the_port_of_the_agent(self):
+        for name in ("virsh", "ss", "firewall-cmd"):
+            (self.root / "bin" / name).symlink_to("id")
+        run = self.agent("--enroll-token", "t", "--port", "9444")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        hook = self.root / "etc/libvirt/hooks/qemu"
+        self.assertIn("http://127.0.0.1:9444/grant-active", hook.read_text())
+        self.assertNotIn("8081", hook.read_text())
+        self.assertEqual(hook.stat().st_mode & 0o777, 0o755)
+        unit = (self.root / "etc/systemd/system/kvm-center-agent.service").read_text()
+        self.assertIn("-port 9444", unit)
 
     def test_refused_enrolment_keeps_the_working_identity(self):
         self.tls.mkdir(parents=True)
