@@ -49,6 +49,10 @@ with socket.socket() as sock:
     sock.bind(('127.0.0.1', port))
 PYPORT
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/kvmc-browser-XXXXXXXX")"
+EVIDENCE="$ROOT/.validation/$(date -u +%Y%m%dT%H%M%S)-$$"
+STAGE=build
+STOPPED="not started"
+REMOVED="not used"
 export KVM_CENTER_DEMO_MONGO_URL="$KVMC_TEST_MONGO_URI"
 export KVM_CENTER_DEMO_MONGO_DB="kvmc_validation_browser_$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 export KVMC_FIXTURE_DATABASE="$KVM_CENTER_DEMO_MONGO_DB"
@@ -61,6 +65,7 @@ cleanup() {
   local rc=$?
   trap - EXIT
   if [[ -n "$SERVER_PID" ]]; then
+    STOPPED=stopped
     kill "$SERVER_PID" 2>/dev/null || true
     # A server that does not stop must not hold up the rest of the cleanup.
     for _ in $(seq "$((${KVMC_FIXTURE_STOP_SECONDS:-15} * 10))"); do
@@ -69,19 +74,40 @@ cleanup() {
     done
     if kill -KILL "$SERVER_PID" 2>/dev/null; then
       echo 'Fixture server ignored SIGTERM and was killed' >&2
+      STOPPED=killed
       rc=1
     fi
     wait "$SERVER_PID" 2>/dev/null || true
   fi
+  local status=$rc
   if [[ "$SEEDED" == 1 ]]; then
+    REMOVED=removed
     if ! KVMC_VALIDATION_CLEANUP=1 "$RUN/seed" >> "$RUN/seed.log" 2>&1; then
       echo "Fixture cleanup failed: $KVM_CENTER_DEMO_MONGO_DB; inspect $RUN/seed.log" >&2
+      REMOVED=failed
       rc=1
     fi
   fi
   # Keep only logs for diagnosis; remove generated CA/private keys and binaries.
   rm -rf "$RUN/ca" "$RUN/tls" "$RUN/server" "$RUN/seed" "$RUN/data.json"
-  echo "Fixture logs: $RUN"
+  if ! python3 - "$RUN" "$EVIDENCE/fixture" "$candidate_sha" "$KVMC_TEST_BACKEND" "$STAGE" "$status" "$STOPPED" "$REMOVED" <<'PYEVIDENCE'
+import json, sys
+from pathlib import Path
+from scripts.validate import sanitize_evidence
+run, output = Path(sys.argv[1]), Path(sys.argv[2])
+output.mkdir(parents=True)
+for log in run.glob('*.log'):
+    (output / log.name).write_bytes(log.read_bytes())
+redacted, removed = sanitize_evidence(output)
+report = dict(zip(('source', 'backend', 'stage', 'exit_status', 'server', 'database'), sys.argv[3:]))
+report.update(exit_status=int(report['exit_status']), redacted=[p.name for p in redacted], removed=[p.name for p in removed])
+(output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
+PYEVIDENCE
+  then
+    echo 'Fixture logs could not be added to the evidence' >&2
+    rm -rf "$EVIDENCE/fixture"
+  fi
+  echo "Fixture logs: $RUN; evidence: $EVIDENCE"
   exit "$rc"
 }
 trap cleanup EXIT
@@ -91,6 +117,7 @@ trap 'exit 143' TERM
 go build -mod=readonly -buildvcs=false -o "$RUN/seed" ./demo/seed
 go build -mod=readonly -buildvcs=false -ldflags="-X main.GitSHA=$candidate_sha" -o "$RUN/server" ./server
 verify_candidate
+STAGE=seed
 if [[ "$KVMC_TEST_BACKEND" == mongo ]]; then
   # Mark before seed begins so a partial seed is also cleaned.
   SEEDED=1
@@ -98,6 +125,7 @@ if [[ "$KVMC_TEST_BACKEND" == mongo ]]; then
 else
   KVMC_VALIDATION_JSON="$RUN/data.json" "$RUN/seed" > "$RUN/seed.log" 2>&1
 fi
+STAGE=start
 printf 'Browser fixture backend: %s; inventory: synthetic; real hypervisors: none\n' "$KVMC_TEST_BACKEND"
 (
   # Do not inherit production listeners, certificate paths or demo bypasses.
@@ -118,5 +146,8 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [[ "$ready" == 1 ]] || { echo 'Fixture failed to become healthy' >&2; exit 1; }
-python3 scripts/validate.py --profile browser
+STAGE=browser
+python3 scripts/validate.py --profile browser --output "$EVIDENCE/browser"
+STAGE=recheck
 verify_candidate
+STAGE=done

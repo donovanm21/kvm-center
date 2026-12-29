@@ -9,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from unittest.mock import patch
+import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "validate.py"
 spec = importlib.util.spec_from_file_location("validation", SCRIPT)
@@ -288,6 +290,65 @@ class HypervisorHarnessTests(unittest.TestCase):
             self.assertIn("requires a value", result.stderr)
 
 
+class BrowserEvidenceTests(unittest.TestCase):
+    COOKIE, TOKEN = "c" * 40, "kvmc_ab12.secretsecret"
+
+    def evidence(self, root):
+        """What a failed test leaves: a report, a log and a trace archive."""
+        output = root / "browser"
+        (output / "attachments/t").mkdir(parents=True)
+        trace = output / "attachments/t/trace.zip"
+        with zipfile.ZipFile(trace, "w") as archive:
+            archive.writestr("a.network", json.dumps({"headers": [{"name": "Cookie", "value": f"kvm_session={self.COOKIE}"}], "status": 200}))
+            archive.writestr("b.trace", f'{{"cookies":[{{"name":"kvm_session","value":"{self.COOKIE}"}}],"typed":"demo-password"}}')
+            archive.writestr("resources/c", self.COOKIE + " again, without its name")
+        (output / "browser.log").write_text(f"token {self.TOKEN}\n")
+        (output / "browser-results.json").write_text(json.dumps({"suites": [{"specs": [{"tests": [{"results": [
+            {"attachments": [{"name": "trace", "path": str(trace)}, {"name": "note", "body": "x"}]}]}]}]}]}))
+        return output, trace
+
+    def test_credentials_are_redacted_everywhere_and_references_resolve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, trace = self.evidence(Path(tmp))
+            summary = validation.collect_attachments(output)
+            self.assertEqual((summary["files"], summary["redacted"], summary["removed"]), (1, 2, []))
+            data = json.loads((output / "browser-results.json").read_text())
+            attachment = data["suites"][0]["specs"][0]["tests"][0]["results"][0]["attachments"][0]
+            self.assertEqual(attachment["path"], "attachments/t/trace.zip")
+            text = (output / "browser.log").read_text()
+            with zipfile.ZipFile(trace) as archive:
+                self.assertEqual(json.loads(archive.read("a.network"))["status"], 200)
+                text += "".join(archive.read(name).decode() for name in archive.namelist())
+            for secret in (self.COOKIE, self.TOKEN, "demo-password"):
+                self.assertNotIn(secret, text)
+
+    def test_keys_and_unreadable_archives_are_not_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, trace = self.evidence(Path(tmp))
+            trace.write_bytes(b"not an archive")
+            (output / "attachments/ca.pem").write_text("-----BEGIN EC " + "PRIVATE KEY-----")
+            with self.assertRaisesRegex(ValueError, "not part of the evidence"):
+                validation.collect_attachments(output)
+            self.assertEqual([p.name for p in (output / "attachments").rglob("*") if p.is_file()], [])
+
+    def test_attachments_outside_the_evidence_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, _ = self.evidence(Path(tmp))
+            outside = Path(tmp) / "outside.png"
+            outside.write_text("x")
+            (output / "browser-results.json").write_text(json.dumps({"suites": [{"specs": [{"tests": [{"results": [
+                {"attachments": [{"name": "shot", "path": str(outside)}]}]}]}]}]}))
+            with self.assertRaises(ValueError):
+                validation.collect_attachments(output)
+
+    def test_what_could_not_be_cleaned_is_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, _ = self.evidence(Path(tmp))
+            with mock.patch.object(validation, "sanitize_evidence", side_effect=OSError("disk full")), self.assertRaises(OSError):
+                validation.collect_attachments(output)
+            self.assertFalse((output / "browser.log").exists() or (output / "browser-results.json").exists())
+
+
 class BrowserFixtureTests(unittest.TestCase):
     def test_mongo_normalizer_preserves_driver_query_separator(self):
         fixture = (SCRIPT.parent / "run-browser-fixture.sh").read_text()
@@ -403,6 +464,11 @@ exit 9
                 result = subprocess.run(["bash", str(fixture)], env=env, capture_output=True, text=True)
                 # The first seed fails, so only Mongo has something to clean up.
                 self.assertNotEqual(result.returncode, 0)
+                # A run that fails before the first test leaves evidence too.
+                [report] = [json.loads(p.read_text()) for p in root.glob(".validation/*/fixture/report.json")]
+                self.assertEqual({k: report[k] for k in ("source", "backend", "stage", "exit_status", "server", "database")},
+                                 {"source": "fixture", "backend": backend, "stage": "seed", "exit_status": 9, "server": "not started",
+                                  "database": "failed" if backend == "mongo" else "not used"})
                 calls = [line.split("|") for line in log.read_text().splitlines()]
                 if backend == "mongo":
                     self.assertEqual(calls, [["unset", "unset"], ["unset", "1"]], result.stderr)

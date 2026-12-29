@@ -40,13 +40,15 @@ class IntegrationWorkflowTests(unittest.TestCase):
         self.assertIn('KVMC_TEST_BACKEND: mongo', browser)
         self.assertIn('run: scripts/run-browser-fixture.sh', browser)
         self.assertIn('run: python3 scripts/validate-first-run.py\n', browser)
+        self.assertIn('run: python3 scripts/check-browser-evidence.py\n', browser)
         self.assertNotIn('continue-on-error', mongo + browser)
 
     def test_cleanup_and_artifacts_are_always_checked_and_allowlisted(self):
         for name, expected in [
                 ('mongo-integration', ['.validation/**/report.json', '.validation/**/mongo.log']),
                 ('browser-integration', ['.validation/**/report.json', '.validation/**/browser.log',
-                                         '.validation/**/browser-results.json']),
+                                         '.validation/**/browser-results.json',
+                                         '.validation/**/attachments/**', '.validation/**/fixture/*.log']),
                 ('history-acceptance', ['.validation/history/report.json']),
                 ('distributable-acceptance', ['.validation/distributable/report.json'])]:
             with self.subTest(job=name):

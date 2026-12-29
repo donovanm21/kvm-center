@@ -228,6 +228,9 @@ jobs:
       - name: Validate the first start without users on JSON and Mongo
         run: python3 scripts/validate-first-run.py
 
+      - name: Check that a failed browser test leaves usable evidence
+        run: python3 scripts/check-browser-evidence.py
+
       - name: Verify fixture database cleanup
         if: always()
         env:
@@ -248,6 +251,8 @@ jobs:
             .validation/**/report.json
             .validation/**/browser.log
             .validation/**/browser-results.json
+            .validation/**/attachments/**
+            .validation/**/fixture/*.log
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

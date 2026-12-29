@@ -10,11 +10,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from urllib.parse import urlparse
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ("harness", "format", "modules", "vet", "unit", "webui", "binaries")
@@ -44,6 +47,7 @@ def go_test_evidence(text, prefix=None, forbid_skips=False):
 # Playwright projects that full browser acceptance needs: desktop Chromium and
 # the iPhone profile on WebKit.
 BROWSER_PROJECTS = ("chromium", "iphone")
+PLAYWRIGHT = ["node", "node_modules/@playwright/test/cli.js", "test", "--retries=0", "--reporter=json"]
 
 
 def browser_tests(suites):
@@ -80,6 +84,88 @@ def browser_evidence(text, projects=BROWSER_PROJECTS):
     if missing:
         raise ValueError("browser evidence has no passed test for project " + ", ".join(missing))
     return dict(stats, projects=counts)
+
+
+# What the browser suite can leave in its evidence: session cookies and API
+# tokens of the fixture, wherever they appear, and the password of its accounts.
+CREDENTIALS = re.compile(rb"""kvm_session=(?P<cookie>[\w.~+/=-]{16,})
+    | "name":\s*"kvm_session",\s*"value":\s*"(?P<value>[^"]{16,})"
+    | (?P<token>kvmc_[\w-]+\.[\w-]+)""", re.VERBOSE)
+FIXTURE_PASSWORD = b"demo-password"
+REDACTED = b"[redacted]"
+
+
+def evidence_parts(path):
+    """The name and content of a file, or of each member of a trace archive."""
+    if path.suffix != ".zip":
+        return [(None, path.read_bytes())]
+    with zipfile.ZipFile(path) as archive:
+        return [(info, archive.read(info)) for info in archive.infolist()]
+
+
+def sanitize_evidence(directory):
+    """Redact the fixture's credentials in every file below directory.
+
+    A secret found in one file is replaced in all of them. A file that holds a
+    private key, or that cannot be read or cleaned, is removed instead of kept.
+    Returns the redacted and the removed files.
+    """
+    contents, removed = {}, []
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        try:
+            parts = evidence_parts(path)
+        except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError, RuntimeError):
+            parts = None
+        if parts is None or any(b"PRIVATE KEY-----" in data for _, data in parts):
+            path.unlink()
+            removed.append(path)
+        else:
+            contents[path] = parts
+    secrets = {FIXTURE_PASSWORD}
+    for parts in contents.values():
+        for _, data in parts:
+            secrets.update(next(filter(None, match.groups())) for match in CREDENTIALS.finditer(data))
+    # The longest first, so that one secret inside another leaves no rest.
+    pattern = re.compile(b"|".join(re.escape(s) for s in sorted(secrets, key=len, reverse=True)))
+    redacted = []
+    for path, parts in contents.items():
+        clean = [(info, pattern.sub(REDACTED, data)) for info, data in parts]
+        if clean == parts:
+            continue
+        if path.suffix == ".zip":
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+                for info, data in clean:
+                    archive.writestr(info.filename, data)
+        else:
+            path.write_bytes(clean[0][1])
+        redacted.append(path)
+    return redacted, removed
+
+
+def collect_attachments(output):
+    """Make the browser evidence in output safe to publish and self-contained.
+
+    Attachment paths in the report become relative to it, and each must exist.
+    """
+    try:
+        redacted, removed = sanitize_evidence(output)
+    except Exception:
+        for name in ("browser-results.json", "browser.log"):  # not known to be clean
+            (output / name).unlink(missing_ok=True)
+        raise
+    summary = {"redacted": len(redacted), "removed": sorted(str(p.relative_to(output)) for p in removed), "files": 0}
+    results = output / "browser-results.json"
+    if results.is_file():
+        data = json.loads(results.read_text())
+        for _, test in browser_tests(data.get("suites", [])):
+            for attachment in (a for result in test["results"] for a in result.get("attachments", []) if a.get("path")):
+                path = Path(attachment["path"]).resolve()
+                if not path.is_file() or not path.is_relative_to(output.resolve()):
+                    raise ValueError(f"attachment {attachment.get('name')!r} is not part of the evidence")
+                attachment["path"] = str(path.relative_to(output.resolve()))
+                summary["files"] += 1
+        results.write_text(json.dumps(data, indent=2))
+    return summary
 
 
 def missing_release_inputs(root=ROOT):
@@ -260,7 +346,18 @@ class Runner:
                 env = dict(os.environ, CI="1", KVMC_EXPECTED_BACKEND=backend, KVMC_EXPECTED_SHA=self.report["source"]["revision"], PLAYWRIGHT_JSON_OUTPUT_FILE=str(self.output / "browser-results.json"))
                 def check_browser(_):
                     return browser_evidence((self.output / "browser-results.json").read_text())
-                self.command(name, ["node", "node_modules/@playwright/test/cli.js", "test", "--retries=0", "--reporter=json"], cwd=ROOT / "demo/e2e", env=env, validator=check_browser)
+                try:
+                    self.command(name, [*PLAYWRIGHT, f"--output={self.output / 'attachments'}"], cwd=ROOT / "demo/e2e", env=env, validator=check_browser)
+                finally:
+                    # Separate from the result of the tests: they failed or
+                    # passed whatever happens to their attachments.
+                    try:
+                        attachments = dict(collect_attachments(self.output), status="passed")
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                        shutil.rmtree(self.output / "attachments", ignore_errors=True)
+                        attachments = {"status": "failed", "reason": f"attachments not kept: {exc}"}
+                    self.report["gates"][name]["attachments"] = attachments
+                    self.save()
                 # Preserve partial counts on a failed run without converting it
                 # to a pass (e.g. Chromium passes, WebKit cannot launch).
                 result_file = self.output / "browser-results.json"
