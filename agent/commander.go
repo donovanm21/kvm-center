@@ -338,10 +338,10 @@ func commandMux() *http.ServeMux {
 	mux.HandleFunc("/cancel-migrate", requireCommandAuth(handleCancelMigrate))
 	mux.HandleFunc("/self-update", requireCommandAuth(handleSelfUpdate))
 	mux.HandleFunc("/storage-browse", requireCommandAuth(handleStorageBrowse))
-	mux.HandleFunc("/storage-upload", requireCommandAuth(handleStorageUpload))
+	mux.HandleFunc("/storage-upload", requireCommandAuth(asWork("an upload", handleStorageUpload)))
 	mux.HandleFunc("/storage-file", requireCommandAuth(handleStorageDelete))
 	mux.HandleFunc("/vm-create-info", requireCommandAuth(handleVMCreateInfo))
-	mux.HandleFunc("/vm-create", requireCommandAuth(handleVMCreate))
+	mux.HandleFunc("/vm-create", requireCommandAuth(asWork("the creation of a VM", handleVMCreate)))
 	// v5.58.0 — storage-pool lifecycle. Matching server routes are
 	// under /api/hosts/<id>/storage/pools/...
 	mux.HandleFunc("/pool-define", requireCommandAuth(handlePoolDefine))
