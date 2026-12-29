@@ -18,7 +18,7 @@ async function expectNamedFields(page: Page, where: string) {
 /** Waits for the page's own content, or for its fields, before looking. */
 async function visit(page: Page, path: string) {
   await page.goto(path);
-  await expect(page.getByRole('link', { name: /dashboard/i })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
   await expect(page.getByText(/^Loading/)).toHaveCount(0);
   await expectNamedFields(page, path);
 }
