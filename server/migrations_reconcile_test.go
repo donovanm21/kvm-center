@@ -88,15 +88,17 @@ func TestStrandedMigrationIsFollowedToItsEnd(t *testing.T) {
 
 func TestStrandedMigrationWithoutItsAgent(t *testing.T) {
 	for name, c := range map[string]struct {
-		started time.Duration
-		copy    models.VMState
-		settled bool
-		status  string
+		started, asked time.Duration // ago
+		copy           models.VMState
+		settled        bool
+		status         string
 	}{
-		"recent":                 {time.Minute, "", false, "running"},
-		"recent, copy is paused": {time.Minute, models.VMPaused, false, "running"},
-		"VM has arrived":         {time.Minute, models.VMRunning, true, "complete"},
-		"long ago":               {2 * time.Hour, "", true, "failed"},
+		"recent":                 {time.Minute, time.Minute, "", false, "running"},
+		"recent, copy is paused": {time.Minute, time.Minute, models.VMPaused, false, "running"},
+		"VM has arrived":         {time.Minute, 0, models.VMRunning, true, "complete"},
+		"long ago":               {2 * time.Hour, time.Minute, "", true, "failed"},
+		// The server itself was down for long: the hosts report soon.
+		"long ago, server just started": {2 * time.Hour, 5 * time.Second, "", false, "running"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _, _ := affinityStore(t)
@@ -109,7 +111,7 @@ func TestStrandedMigrationWithoutItsAgent(t *testing.T) {
 			}
 			rec := &models.MigrationRecord{ID: "this", VMName: "one", SourceHost: "source", DestHost: "target", Status: "running", StartedAt: time.Now().Add(-c.started).Unix()}
 			s.AddMigration(rec)
-			if got := settleStrandedMigration(s, rec, map[string]time.Time{}); got != c.settled || theMigration(t, s).Status != c.status {
+			if got := settleStrandedMigration(s, rec, time.Now().Add(-c.asked), map[string]time.Time{}); got != c.settled || theMigration(t, s).Status != c.status {
 				t.Errorf("settled %v, record is %s", got, theMigration(t, s).Status)
 			}
 		})

@@ -33,7 +33,7 @@ func reconcileStrandedMigrations(store *Store) {
 			stranded = append(stranded, rec)
 		}
 	}
-	idleSince := map[string]time.Time{}
+	begun, idleSince := time.Now(), map[string]time.Time{}
 	for len(stranded) > 0 {
 		select {
 		case <-serverContext().Done():
@@ -41,13 +41,14 @@ func reconcileStrandedMigrations(store *Store) {
 		case <-time.After(strandedPollInterval):
 		}
 		stranded = slices.DeleteFunc(stranded, func(rec *models.MigrationRecord) bool {
-			return !store.migrationRunning(rec) || settleStrandedMigration(store, rec, idleSince)
+			return !store.migrationRunning(rec) || settleStrandedMigration(store, rec, begun, idleSince)
 		})
 	}
 }
 
-// settleStrandedMigration ends the record when its outcome is known.
-func settleStrandedMigration(store *Store, rec *models.MigrationRecord, idleSince map[string]time.Time) bool {
+// settleStrandedMigration ends the record when its outcome is known. begun is
+// when the server began to ask, idleSince when an agent first said it is done.
+func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun time.Time, idleSince map[string]time.Time) bool {
 	end := func(status, detail string) bool {
 		log.Printf("migrations: reconciled %s as %s (vm=%s): %s", rec.ID, status, rec.VMName, detail)
 		finalizeMigration(store, rec, status, detail)
@@ -58,7 +59,9 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, idleSinc
 		if vmHasArrived(store, rec.VMName, rec.DestHost) {
 			return end("complete", "Reconciled after a server restart — VM confirmed on destination host")
 		}
-		if time.Since(time.Unix(rec.StartedAt, 0)) > strandedTimeout {
+		// Right after a start the hosts have not reported their VMs yet, also
+		// when the migration is long past its limit.
+		if time.Since(time.Unix(rec.StartedAt, 0)) > strandedTimeout && time.Since(begun) >= strandedArrivalGrace {
 			return end("failed", "Stranded by server restart — the source agent cannot be reached; check on which host the VM is")
 		}
 		return false
