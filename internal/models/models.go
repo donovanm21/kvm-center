@@ -938,15 +938,9 @@ type Features struct {
 	PublicURL string `json:"public_url,omitempty"`
 
 	// SSHStrictHostKeyChecking (v5.44.0) — when true, the agent's
-	// SSH-transport migration paths (offline SCP, fallback live
-	// migrate via qemu+ssh) dial with `StrictHostKeyChecking=yes`
-	// and `UserKnownHostsFile=/etc/kvm-center/ssh_known_hosts`.
-	// Operators must populate that file before flipping the flag —
-	// otherwise SSH migrations refuse with "host key verification
-	// failed". Default false to preserve existing behaviour while
-	// audit-trail (v5.37.1 Tier 2 #8) keeps SSH-transport choices
-	// visible. Recommended on shared / multi-tenant networks; on a
-	// dedicated management VLAN the existing posture is acceptable.
+	// SSH-transport migration paths accept only hosts whose key is in
+	// the list that the server collects (see agent/ssh_hardening.go).
+	// Recommended on shared / multi-tenant networks.
 	SSHStrictHostKeyChecking bool `json:"ssh_strict_host_key_checking"`
 
 	// SSHKnownHosts (v5.46.0) — operator-managed known_hosts content

@@ -131,17 +131,21 @@ on both sides.
 
 ## SSH-transport host-key checking (v5.44.0)
 
-When the SSH transport is in use the agent dials with
-`StrictHostKeyChecking=no` by default — fine on a dedicated
-management VLAN, but flagged as a hardening item in the v5.32 review.
-
-**Settings → General → Strict SSH host-key checking.** Flip the
-toggle on to make agents dial with `StrictHostKeyChecking=yes`.
 The agents report the SSH host keys of their hosts, and every agent
 fetches the whole list from the server once a minute into
-`/var/lib/kvm-migrator/.ssh/known_hosts`. Don't edit that file: it is
-overwritten. To add keys of your own, send them to the server with
+`/var/lib/kvm-migrator/.ssh/known_hosts`. Live and offline migrations over
+SSH check the destination against it, and refuse one with another key
+("Host key verification failed"). Don't edit that file: it is overwritten.
+To add keys of your own, send them to the server with
 `PUT /api/admin/ssh-known-hosts` and `{"content": "<lines of known_hosts>"}`.
+
+A destination that is not in the list, for example because its agent is
+too old to report its keys, is accepted the first time and remembered in
+`/root/.ssh/known_hosts`. **Settings → General → Strict SSH host-key
+checking** turns that off, so that only the list counts.
+
+After new SSH host keys were made on a host, restart its agent: it reads
+them when it starts.
 
 The keys with which the hosts sign in to each other spread the same way.
 SSH migrations with a new host work about two minutes after it is

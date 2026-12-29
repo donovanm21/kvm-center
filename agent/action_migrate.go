@@ -62,7 +62,7 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	}
 	// v5.44.0: operator can flip strict-host-key via Features. Server
 	// passes the value through; agent toggles its package-level switch
-	// before the SSH-transport paths hit `ssh -o`.
+	// before the SSH-transport paths start ssh.
 	setSSHStrict(req.Params["strict_host_key"] == "yes")
 	// v5.11: forward the server-minted migration grant to the
 	// destination agent so the dest validates + records it before
@@ -74,7 +74,12 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 			return
 		}
 	}
-	uri := migrationURI(dest, req.Params["migration_transport"])
+	uri, done, err := migrationURI(dest, req.Params["migration_transport"])
+	if err != nil {
+		respond(w, false, err.Error())
+		return
+	}
+	defer done()
 	// --undefinesource removes the source domain definition once the
 	// live migration completes. Without it the UI still lists the
 	// "ghost" VM on the source host until the next libvirtd restart,
@@ -112,21 +117,21 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	// noisy as a toast in the SPA — collapse to a clean summary.
 	// gRPC frames already carried granular progress.
 	log.Printf("command ok: MIGRATE vm=%s (virsh progress lines suppressed in response)", vmTarget)
-	done := "live migration completed"
+	result := "live migration completed"
 	if !encrypted {
-		done += "; its memory was sent unencrypted, because a host has no certificate for this yet"
+		result += "; its memory was sent unencrypted, because a host has no certificate for this yet"
 	}
 	if autostart {
 		_, autostartErr = tlsVirsh(context.Background(), uri)("autostart", vmTarget)
 	}
 	if autostartErr != nil {
 		log.Printf("migrate: autostart of %s: %v", vmTarget, autostartErr)
-		done += "; check the VM's autostart setting, it could not be carried over"
+		result += "; check the VM's autostart setting, it could not be carried over"
 	}
 	if req.Params["copy_storage"] == "true" {
-		done += "; the old disk files are still on the source host"
+		result += "; the old disk files are still on the source host"
 	}
-	respond(w, true, done)
+	respond(w, true, result)
 }
 
 // handleOfflineMigrate kicks the async offline-migrate worker and

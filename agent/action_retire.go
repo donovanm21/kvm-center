@@ -139,7 +139,7 @@ func runRetireCleanup(removeFiles bool) {
 // .env file, and a computer can be both.
 func removeAgentFiles(dir string) error {
 	var errs []error
-	for _, pattern := range []string{"kvm-center-agent*", ".kvm-center-agent-new-*", ".agent-update.*"} {
+	for _, pattern := range []string{"kvm-center-agent*", ".kvm-center-agent-new-*", ".agent-update.*", ".migrate-ssh-*"} {
 		files, _ := filepath.Glob(filepath.Join(dir, pattern))
 		for _, file := range files {
 			errs = append(errs, os.Remove(file))

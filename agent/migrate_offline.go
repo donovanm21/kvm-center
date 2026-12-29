@@ -43,8 +43,7 @@ func sshVirsh(dest string) virshFunc {
 
 // sshOutput is sshMigrator without ssh's own messages in the result.
 func sshOutput(dest, cmd string) (string, error) {
-	return outputOf(exec.Command("ssh", "-i", migratorKey, "-o", sshStrictHostKeyOpt(), "-o", "BatchMode=yes",
-		migratorUser+"@"+dest, cmd))
+	return outputOf(sshCommand(dest, cmd))
 }
 
 func outputOf(cmd *exec.Cmd) (string, error) {
