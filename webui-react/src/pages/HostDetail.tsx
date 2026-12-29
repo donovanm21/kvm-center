@@ -35,6 +35,9 @@ function MaintenanceToggle({ host }: { host: Host }) {
   const [mode, setMode] = useState<'live' | 'offline'>('live');
   const [asking, setAsking] = useState(false);
   const canManage = hasPerm('host.manage');
+  const features = useFeatures();
+  const noDrain = !hasPerm('vm.migrate') ? 'requires vm.migrate'
+    : features.data?.disable_migrations ? 'VM migrations are turned off in Settings → General' : '';
   const on = !!host.maintenance_mode;
 
   const toggle = useMutation({
@@ -103,8 +106,8 @@ function MaintenanceToggle({ host }: { host: Host }) {
             />
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text-body)' }}>
-            <input type="checkbox" checked={drain} onChange={(e) => setDrain(e.target.checked)} />
-            Drain VMs to other hosts
+            <input type="checkbox" checked={drain} disabled={!!noDrain} onChange={(e) => setDrain(e.target.checked)} />
+            Drain VMs to other hosts{noDrain && ` (${noDrain})`}
           </label>
           {drain && (
             <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--text-body)', paddingLeft: 24 }}>

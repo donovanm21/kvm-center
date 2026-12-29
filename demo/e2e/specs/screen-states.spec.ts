@@ -131,6 +131,19 @@ test('no feature switch can be used before the switches are known', async ({ pag
   await expect.poll(() => sent).toEqual([{ disable_console: true, disable_vm_create: true }]);
 });
 
+test('a host cannot be drained while VM migrations are turned off', async ({ page }) => {
+  await inventory(page);
+  const features = await mockGet(page, '**/api/settings', { disable_migrations: true });
+  await page.goto('/hosts/fixture-a');
+  await page.getByRole('button', { name: 'Enter maintenance' }).click();
+  await expect(page.getByRole('checkbox', { name: /Drain VMs.*turned off in Settings/ })).toBeDisabled();
+
+  features.json = { disable_migrations: false };
+  await page.reload();
+  await page.getByRole('button', { name: 'Enter maintenance' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Drain VMs to other hosts' })).toBeEnabled();
+});
+
 test('another provider kind does not keep the addresses of the previous one', async ({ page }) => {
   await loginAsAdmin(page);
   const sent: Record<string, string>[] = [];
