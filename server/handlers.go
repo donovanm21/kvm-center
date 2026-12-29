@@ -1061,12 +1061,12 @@ const (
 )
 
 // migration record. Stops when the agent reports the migration is no
-// longer Active, or after a 90-minute safety net.
+// longer Active, or has not answered for 90 minutes. A copy may take longer.
 func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr string) {
-	pollMigrationStatusEvery(store, rec, agentAddr, migrationPollInterval, migrationStartGrace)
+	pollMigrationStatusEvery(store, rec, agentAddr, migrationPollInterval, migrationStartGrace, strandedTimeout)
 }
 
-func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAddr string, interval, startGrace time.Duration) {
+func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAddr string, interval, startGrace, silence time.Duration) {
 	if !claimMigrationPoller(rec.ID) {
 		log.Printf("migration-poller: already polling id=%s vm=%s — second claim refused", rec.ID, rec.VMName)
 		return
@@ -1084,11 +1084,11 @@ func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAd
 		ctx = context.Background()
 	}
 	started := time.Now()
-	deadline := started.Add(90 * time.Minute)
+	lastAnswer := started
 	seen := false
 	client := store.newAgentClient(rec.SourceHost, 4*time.Second)
 	url := fmt.Sprintf("http://%s/migrate-status", agentAddr)
-	for time.Now().Before(deadline) {
+	for time.Since(lastAnswer) < silence {
 		select {
 		case <-ctx.Done():
 			log.Printf("migration-poller: context cancelled mid-poll id=%s vm=%s", rec.ID, rec.VMName)
@@ -1111,8 +1111,12 @@ func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAd
 			Detail   string `json:"detail"`
 			Error    string `json:"error"`
 		}
-		_ = json.NewDecoder(resp.Body).Decode(&s)
+		err = json.NewDecoder(resp.Body).Decode(&s)
 		resp.Body.Close()
+		if err != nil {
+			continue
+		}
+		lastAnswer = time.Now()
 		// The agent reports only its most recent migration. Before this one
 		// begins, and after another one has begun, that is not ours. Agents
 		// that do not know the ID are matched by the VM's name.
@@ -1145,7 +1149,7 @@ func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAd
 		}
 		store.UpdateMigrationProgress(rec, s.Phase, s.Progress, s.Detail)
 	}
-	finalizeMigration(store, rec, "failed", "migration timed out after 90 minutes")
+	finalizeMigration(store, rec, "failed", "The source agent cannot be reached; check on which host the VM is")
 }
 
 // POST /api/vms/notes — update the editable notes field for a VM, keyed by UUID.
