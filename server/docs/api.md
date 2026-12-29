@@ -207,9 +207,17 @@ POST /api/command/cancel?request_id=req_abc
 {"request_id": "req_abc", "state": "cancelled", "reason": "convergence stalled"}
 ```
 
-The server proxies to the owning agent's `/command/cancel`. The
-agent SIGTERMs the child, waits 5 s, SIGKILLs. For
-`MIGRATE`/`OFFLINE_MIGRATE` it also invokes `virsh domjobabort`.
+The server proxies to the owning agent's `/command/cancel`. For
+`MIGRATE` the agent invokes `virsh domjobabort`. A command that is one
+running `virsh` gets SIGTERM and after 5 s SIGKILL. Nothing stops the
+others (`POWER_CYCLE`, `DELETE_VM`, `DELETE_SNAPSHOT`), and the request
+is refused. To cancel an `OFFLINE_MIGRATE`, use
+`POST /api/migrations/cancel`.
+
+An answer with status 202 and `cancellation_requested` means that the
+command has been told to stop. Its outcome follows, and can still be
+`success`.
+
 Idempotent: a cancel against an already-terminal row returns
 200 with the existing state.
 

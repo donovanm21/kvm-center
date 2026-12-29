@@ -178,16 +178,25 @@ func TestLedgerRestartUnresolvedAndClosed(t *testing.T) {
 	}
 }
 
+// A command that was asked to cancel is cancelled if it ends without success.
+// If the request came too late, the command has succeeded and must say so.
 func TestLedgerCancellationDoesNotCertifyWorkerReturn(t *testing.T) {
+	for success, want := range map[bool]string{false: OpStateCancelled, true: OpStateSuccess} {
+		t.Run(want, func(t *testing.T) { testLedgerCancellation(t, success, want) })
+	}
+}
+
+func testLedgerCancellation(t *testing.T, success bool, want string) {
 	s := withOpsStore(t)
 	resetOutcomes(t)
 	req := ledgerRequest("cancel-active")
+	req.Action = "MIGRATE"
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
 		dispatchForTest(req, func(w http.ResponseWriter, _ models.CommandRequest) {
 			close(started)
 			<-release
-			respond(w, true, "returned")
+			respond(w, success, "returned")
 		})
 		close(done)
 	}()
@@ -206,7 +215,7 @@ func TestLedgerCancellationDoesNotCertifyWorkerReturn(t *testing.T) {
 	<-done
 	e, _ = s.dispatchEvidence(context.Background(), req.RequestID)
 	op, _ = s.Get(context.Background(), req.RequestID)
-	if !e.WorkerReturned || op.State != OpStateCancelled {
+	if !e.WorkerReturned || op.State != want {
 		t.Fatalf("owner completion missing %+v %+v", op, e)
 	}
 }

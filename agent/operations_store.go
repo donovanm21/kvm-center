@@ -566,8 +566,9 @@ func recordOpsLifecycleEnd(requestID string, status int, body []byte) *Operation
 	ctx, cancel := context.WithTimeout(context.Background(), opsLookupDeadline)
 	defer cancel()
 
+	// A cancel request can come too late: what has succeeded was not cancelled.
 	var requested int
-	if err := ops.db.QueryRowContext(ctx, `SELECT cancellation_requested FROM command_admissions WHERE request_id=?`, requestID).Scan(&requested); err == nil && requested == 1 {
+	if state != OpStateSuccess && ops.db.QueryRowContext(ctx, `SELECT cancellation_requested FROM command_admissions WHERE request_id=?`, requestID).Scan(&requested) == nil && requested == 1 {
 		state = OpStateCancelled
 	}
 	now := time.Now()

@@ -56,6 +56,7 @@ const (
 	AuditVMSnapDelete    = "vm.snapshot.delete"
 	AuditMigrationStart  = "migration.start"
 	AuditMigrationCancel = "migration.cancel"
+	AuditCommandCancel   = "command.cancel"
 	// Grant lifecycle (v5.11). Three outcomes worth recording:
 	//   .issue     — server minted a grant for a migration
 	//   .accept    — destination agent validated the grant
