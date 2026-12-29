@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -40,7 +41,12 @@ var (
 		"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/boot", "/dev",
 		"/proc", "/sys", "/run", "/root", "/tmp", "/var", "/snap", "/opt/kvm-center",
 	}
-	poolSystemTreeExceptions = []string{"/var/lib/libvirt/images", "/var/lib/libvirt/boot"}
+	// Pools commonly live in their own folder here, next to images. libvirt keeps
+	// its own state (NVRAM, TPM secrets, leases) in the folders listed below.
+	libvirtDataRoot  = "/var/lib/libvirt"
+	libvirtStateDirs = []string{
+		"ch", "dnsmasq", "libxl", "lockd", "lxc", "network", "qemu", "sanlock", "secrets", "swtpm", "vbox", "xen",
+	}
 )
 
 // poolPathRefusal explains why a directory may not become a pool, or returns
@@ -64,10 +70,12 @@ func poolPathRefusal(path string) string {
 
 func systemDirectoryRefusal(path string) string {
 	under := func(tree string) bool { return path == tree || strings.HasPrefix(path, tree+"/") }
-	for _, tree := range poolSystemTreeExceptions {
-		if under(tree) {
-			return ""
+	if rel, ok := strings.CutPrefix(path, libvirtDataRoot+"/"); ok {
+		top, _, _ := strings.Cut(rel, "/")
+		if slices.Contains(libvirtStateDirs, top) || strings.Contains(path, "/.") {
+			return path + " is a system directory"
 		}
+		return ""
 	}
 	for _, tree := range poolSystemTrees {
 		if under(tree) {

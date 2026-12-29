@@ -15,6 +15,7 @@ func TestPoolPathRefusal(t *testing.T) {
 	for _, path := range []string{
 		"/", "/etc", "/etc/cron.d", "/usr/local/bin", "/root", "/root/.ssh", "/boot", "/dev/shm", "/proc/1",
 		"/run/systemd", "/tmp/x", "/var", "/var/lib", "/var/lib/libvirt", "/var/lib/libvirt/qemu",
+		"/var/lib/libvirt/qemu/nvram", "/var/lib/libvirt/swtpm", "/var/lib/libvirt/network", "/var/lib/libvirt/.x",
 		"/var/lib/kvm-migrator/.ssh", "/var/lib/dpkg/info", "/var/spool/cron", "/home", "/home/alice",
 		"/home/alice/.ssh", "/opt", "/opt/kvm-center", "/opt/kvm-center/bin", "/srv/vms/../../etc", "/srv/.hidden",
 	} {
@@ -23,7 +24,7 @@ func TestPoolPathRefusal(t *testing.T) {
 		}
 	}
 	for _, path := range []string{
-		"/var/lib/libvirt/images", "/var/lib/libvirt/images/fast", "/var/lib/libvirt/boot", "/data", "/srv/vms",
+		"/var/lib/libvirt/images", "/var/lib/libvirt/images/fast", "/var/lib/libvirt/boot", "/var/lib/libvirt/mirror-pool", "/data", "/srv/vms",
 		"/mnt/tank/vms", "/home/alice/vms", "/opt/vms", "/etcetera",
 	} {
 		if reason := poolPathRefusal(path); reason != "" {
