@@ -150,7 +150,17 @@ function ShippingPanel() {
     onError: (e) => toast('error', `Test failed: ${e instanceof Error ? e.message : String(e)}`),
   });
 
-  if (!form) return null;
+  if (!form) {
+    if (!canManage) return null; // the server refuses these settings to other users
+    return (
+      <div className="panel" style={{ marginBottom: 14 }}>
+        <h2 style={{ margin: '0 0 10px 0' }}>External log shipping</h2>
+        {cfg.error
+          ? <div className="tone-pill danger">Failed to load: {(cfg.error as Error).message}. Refresh the page to retry.</div>
+          : <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading…</div>}
+      </div>
+    );
+  }
 
   const update = (patch: Partial<AuditShippingCfg>) => setForm({ ...form, ...patch });
 
