@@ -151,6 +151,9 @@ var eventPermission = map[string]string{
 	EventCommandProgress: models.PermVMView,
 }
 
+// sseHeartbeat is how often an idle stream is kept alive and checked again.
+var sseHeartbeat = 20 * time.Second
+
 // handleSSEEvents is the long-lived /api/events handler.
 func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -177,14 +180,30 @@ func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 		fmt.Fprintf(w, ": connected %d\n\n", time.Now().Unix())
 		flusher.Flush()
 
-		heartbeat := time.NewTicker(20 * time.Second)
+		heartbeat := time.NewTicker(sseHeartbeat)
 		defer heartbeat.Stop()
+
+		// The stream can outlive the session or token it was opened with, and
+		// the permissions of its user. An open stream is no activity, so this
+		// must not extend the session.
+		opened := r
+		stillAllowed := func() bool {
+			current, _, refusal := authenticate(store, opened, store.GetSession)
+			if refusal != "" {
+				return false
+			}
+			r = current
+			return true
+		}
 
 		for {
 			select {
 			case <-r.Context().Done():
 				return
 			case <-heartbeat.C:
+				if !stillAllowed() {
+					return
+				}
 				// Comment lines are ignored by EventSource but keep
 				// intermediaries from timing the socket out.
 				if _, err := fmt.Fprintf(w, ": ping\n\n"); err != nil {
@@ -192,7 +211,7 @@ func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 				}
 				flusher.Flush()
 			case ev, ok := <-sub.ch:
-				if !ok {
+				if !ok || !stillAllowed() {
 					return
 				}
 				var data []byte
