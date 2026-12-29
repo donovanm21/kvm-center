@@ -77,6 +77,8 @@ const (
 	// v5.58.0 — storage-pool lifecycle (define / start / stop /
 	// autostart / no-autostart / delete) on a hypervisor.
 	AuditStoragePool   = "storage.pool"
+	AuditStorageUpload = "storage.upload"
+	AuditStorageDelete = "storage.delete"
 	AuditBackupExport  = "backup.export"
 	AuditBackupRestore = "backup.restore"
 	AuditKVMToolsQueue = "kvm-tools.queue-update"
