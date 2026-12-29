@@ -16,29 +16,43 @@ func resolveVMTarget(req models.CommandRequest, lookup func(string, string) (str
 	if strings.ToUpper(req.Action) == "RETIRE" {
 		return req, nil
 	}
-	target := req.VMUUID
-	if target == "" {
-		target = req.VMName
-	}
-	if target == "" {
+	if req.VMUUID == "" && req.VMName == "" {
 		return req, errors.New("VM command requires a target")
 	}
-	uuid, err := lookup("domuuid", target)
-	if err != nil {
-		return req, err
+	// virsh cannot look up both directions with either identifier: domuuid
+	// accepts a name but never a UUID, and domname accepts a UUID but never a
+	// name. Start from what was submitted, then confirm it the other way round.
+	uuid, name := req.VMUUID, ""
+	if uuid != "" {
+		if !commandUUIDPattern.MatchString(uuid) {
+			return req, errors.New("invalid VM UUID")
+		}
+		raw, err := lookup("domname", uuid)
+		if err != nil {
+			return req, err
+		}
+		if name = strings.TrimSpace(raw); name == "" {
+			return req, errors.New("native name unavailable")
+		}
+		if raw, err = lookup("domuuid", name); err != nil {
+			return req, err
+		}
+		if !strings.EqualFold(strings.TrimSpace(raw), uuid) {
+			return req, errors.New("native UUID mismatch")
+		}
+	} else {
+		raw, err := lookup("domuuid", req.VMName)
+		if err != nil {
+			return req, err
+		}
+		if uuid = strings.TrimSpace(raw); !commandUUIDPattern.MatchString(uuid) {
+			return req, errors.New("native UUID unavailable")
+		}
+		if raw, err = lookup("domname", uuid); err != nil {
+			return req, err
+		}
+		name = strings.TrimSpace(raw)
 	}
-	uuid = strings.TrimSpace(uuid)
-	if !commandUUIDPattern.MatchString(uuid) {
-		return req, errors.New("native UUID unavailable")
-	}
-	if req.VMUUID != "" && !strings.EqualFold(uuid, req.VMUUID) {
-		return req, errors.New("native UUID mismatch")
-	}
-	name, err := lookup("domname", uuid)
-	if err != nil {
-		return req, err
-	}
-	name = strings.TrimSpace(name)
 	if name == "" || (req.VMName != "" && name != req.VMName) {
 		return req, errors.New("native UUID/name mismatch")
 	}

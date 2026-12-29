@@ -25,6 +25,7 @@ history for per-commit detail.
 ### Fixed
 - Offline migration writes its temporary disk copies below `/var/tmp` instead of `/tmp`, which is held in memory on some hosts. The source host needs free space there for the compressed disk. Upgrade agents to get this.
 - Changing the host in Create VM clears the ISO, import disk, bridge, storage pool and OS variant chosen for the previous host, so they can no longer be submitted to a host that does not have them.
+- VM commands that identify the VM by UUID (start, stop, edit, snapshot, delete and others) work again on real hypervisors. The agent looked the UUID up with a virsh command that only accepts names and refused every such request with a 409.
 - Server Compose services use an init process and a bounded in-process TLS health probe, avoiding external TLS helper processes. Health status alone does not automatically restart an unhealthy container.
 - Create VM and Change media take disk images and ISOs from storage pools only. To use files from elsewhere, define their directory as a pool first. An image that refers to files outside the pools, or a link that leads out of them, is refused. Upgrade agents to get this.
 - Create VM works with operating systems that have several names, such as Debian. The list offered a combined name that `virt-install` did not accept.
