@@ -149,3 +149,41 @@ func TestRevocationThatCannotBePublishedIsReported(t *testing.T) {
 		t.Error("shows as revoked, but no hypervisor knows")
 	}
 }
+
+// A host that enrolled again has an earlier certificate, valid for up to a
+// year. Renewing must not end it, revoking the host must.
+func TestEarlierCertificatesOfAHostAreRevokedToo(t *testing.T) {
+	h := newIdentityHarness(t)
+	// Issued by a server that kept no record.
+	h.s.hypervisorCerts["hv01"] = &models.HypervisorCert{HostID: "hv01", SerialHex: "a1", NotAfter: time.Now().Add(time.Hour)}
+	h.s.useClusterCA(h.ca)
+	serial := func(id string) string { return h.s.hypervisorCerts[id].SerialHex }
+	want := []string{"a1"}
+	for range 2 {
+		h.enrol("hv01")
+		want = append(want, serial("hv01"))
+	}
+	h.enrol("hv02")
+	other := serial("hv02")
+	h.enrol("hv02")
+	if _, got := revokedSerials(t, h.ca); got != "" {
+		t.Fatalf("renewing revoked %q", got)
+	}
+	if err := h.s.revokeHypervisorCert("hv01", "test", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := revokedSerials(t, h.ca); got != strings.Join(want, " ") {
+		t.Errorf("revoked %q, want %q", got, want)
+	}
+
+	h.enrol("hv01") // Back again, with a certificate that is not on the list.
+	if _, got := revokedSerials(t, h.ca); strings.Contains(got, serial("hv01")) {
+		t.Error("the new certificate is revoked")
+	}
+	if err := h.s.revokeCertsOfHost("hv02"); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := revokedSerials(t, h.ca); !strings.Contains(got, other) || !strings.Contains(got, serial("hv02")) {
+		t.Errorf("after retiring: %q", got)
+	}
+}

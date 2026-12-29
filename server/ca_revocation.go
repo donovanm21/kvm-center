@@ -9,11 +9,14 @@ package main
 // the only record of revoked certificates of hosts that are gone.
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"math/big"
@@ -90,6 +93,77 @@ func (c *ClusterCA) Revoke(serials ...string) error {
 	return os.Rename(tmp, c.crlPath())
 }
 
+// issuedCert is one line of issued.jsonl, the CA's record of hypervisor
+// certificates. The store keeps only the newest one of a host. An earlier one
+// is valid until it expires, so it has to be revoked together with it.
+type issuedCert struct {
+	Host     string    `json:"host"`
+	Serial   string    `json:"serial"`
+	NotAfter time.Time `json:"not_after"`
+}
+
+func (c *ClusterCA) issuedPath() string {
+	return filepath.Join(filepath.Dir(c.certPath), "issued.jsonl")
+}
+
+// issued reads the record. The caller holds c.mu.
+func (c *ClusterCA) issued() ([]issuedCert, error) {
+	data, err := os.ReadFile(c.issuedPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var out []issuedCert
+	for dec := json.NewDecoder(bytes.NewReader(data)); err == nil; {
+		var rec issuedCert
+		if err = dec.Decode(&rec); err == nil {
+			out = append(out, rec)
+		}
+	}
+	if !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s: %w", c.issuedPath(), err)
+	}
+	return out, nil
+}
+
+// recordIssued adds certificates that are not on record, and drops expired
+// ones. The caller holds c.mu for writing.
+func (c *ClusterCA) recordIssued(certs ...issuedCert) error {
+	known, err := c.issued()
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	enc, seen, now := json.NewEncoder(&buf), map[string]bool{}, time.Now()
+	for _, rec := range append(known, certs...) {
+		if seen[rec.Serial] || now.After(rec.NotAfter) {
+			continue
+		}
+		seen[rec.Serial] = true
+		if err := enc.Encode(rec); err != nil {
+			return err
+		}
+	}
+	tmp := c.issuedPath() + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, c.issuedPath())
+}
+
+// serialsOf lists the certificates on record for these host names.
+func (c *ClusterCA) serialsOf(hosts ...string) ([]string, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	all, err := c.issued()
+	var out []string
+	for _, rec := range all {
+		if slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, rec.Host) }) {
+			out = append(out, rec.Serial)
+		}
+	}
+	return out, err
+}
+
 func parseCRL(data []byte, ca *x509.Certificate) (*x509.RevocationList, error) {
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "X509 CRL" {
@@ -102,23 +176,49 @@ func parseCRL(data []byte, ca *x509.Certificate) (*x509.RevocationList, error) {
 	return list, list.CheckSignatureFrom(ca)
 }
 
-// useClusterCA lets the store publish revocations, and publishes those that
-// were made before there was a list.
+// useClusterCA lets the store publish revocations. It publishes those that
+// were made before there was a list, and records the certificates that were
+// issued before there was a record.
 func (s *Store) useClusterCA(ca *ClusterCA) {
 	s.ca = ca
 	var serials []string
+	var issued []issuedCert
 	for _, cert := range s.listHypervisorCerts() {
+		issued = append(issued, issuedCert{cert.HostID, cert.SerialHex, cert.NotAfter})
 		if cert.RevokedAt.Year() > 1 {
 			serials = append(serials, cert.SerialHex)
 		}
 	}
-	if err := s.publishRevoked(serials...); err != nil {
+	ca.mu.Lock()
+	err := ca.recordIssued(issued...)
+	ca.mu.Unlock()
+	if err != nil {
+		log.Printf("ca: issued certificates are not recorded: %v", err)
+	}
+	if len(serials) == 0 {
+		return
+	}
+	if err := ca.Revoke(serials...); err != nil {
 		log.Printf("ca: revoked certificates are not published, hypervisors still accept them: %v", err)
 	}
 }
 
-func (s *Store) publishRevoked(serials ...string) error {
-	if s.ca == nil || len(serials) == 0 {
+// publishRevoked puts every certificate of these hosts on the list. The
+// caller holds s.mu.
+func (s *Store) publishRevoked(hosts ...string) error {
+	if s.ca == nil {
+		return nil
+	}
+	serials, err := s.ca.serialsOf(hosts...)
+	if err != nil {
+		return err
+	}
+	for _, id := range hosts {
+		if c := s.hypervisorCerts[id]; c != nil {
+			serials = append(serials, c.SerialHex)
+		}
+	}
+	if len(serials) == 0 {
 		return nil
 	}
 	return s.ca.Revoke(serials...)

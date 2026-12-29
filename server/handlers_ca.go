@@ -119,7 +119,7 @@ func (s *Store) revokeHypervisorCert(hostID, actor, reason string) error {
 		return errors.New("already revoked")
 	}
 	// Published first: a certificate that shows as revoked must be on the list.
-	if err := s.publishRevoked(c.SerialHex); err != nil {
+	if err := s.publishRevoked(hostID); err != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("cannot publish the revocation: %w", err)
 	}

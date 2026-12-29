@@ -79,11 +79,7 @@ func (s *Store) certsOfHost(id string) []string {
 func (s *Store) revokeCertsOfHost(id string) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var serials []string
-	for _, cid := range s.certsOfHost(id) {
-		serials = append(serials, s.hypervisorCerts[cid].SerialHex)
-	}
-	return s.publishRevoked(serials...)
+	return s.publishRevoked(append(s.certsOfHost(id), id)...)
 }
 
 // hypervisorHasActiveCert — caller holds s.mu (read lock ok).
