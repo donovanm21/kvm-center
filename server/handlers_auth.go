@@ -58,8 +58,9 @@ func handleAuthRegister(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "POST only")
 			return
 		}
+		const closed = "registration closed — at least one user exists"
 		if store.UserCount() > 0 {
-			writeError(w, http.StatusForbidden, "registration closed — at least one user exists")
+			writeError(w, http.StatusForbidden, closed)
 			return
 		}
 		var req struct {
@@ -87,8 +88,11 @@ func handleAuthRegister(store *Store) http.HandlerFunc {
 			Enabled:      true,
 			RoleIDs:      []string{"role_admin"},
 		}
-		if err := store.CreateUser(u); err != nil {
+		if first, err := store.CreateFirstUser(u); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		} else if !first {
+			writeError(w, http.StatusForbidden, closed)
 			return
 		}
 		// Start a session immediately so the admin doesn't have to log in again.

@@ -89,6 +89,26 @@ External URLs, embedded credentials, multi-host URIs and Mongo proxy/driver opti
 real API, auth, Mongo and SPA rendering, but its inventory is synthetic. It does
 not establish real VM lifecycle, migration, console or storage correctness.
 
+### First start without users
+
+```sh
+KVMC_TEST_MONGO_URI=mongodb://127.0.0.1:27017 python3 scripts/validate-first-run.py
+```
+
+This starts an empty server, once with a new JSON file and once with a new Mongo
+database (`--backend json` or `--backend mongo` selects one), and creates the
+first administrator through the real form in Chromium: field validation, the
+setup wizard, the dashboard, refresh, sign-out and sign-in, a server restart,
+exactly one administrator, and refusal of a second registration.
+
+The user name and password are generated for each run. They reach the test in a
+file only its owner can read, never in arguments, variables or output, and the
+file is deleted with the server's data, keys and logs. Videos, screenshots and
+traces are off. The Playwright report is kept in `.validation/first-run/` only
+if it does not contain the password; the run also fails if the password turns up
+in a log or in the data file. `report.json` there is separate from the seeded
+browser suite, and says nothing about hypervisors or VMs.
+
 ### Release artifacts
 
 `make release-binaries` builds and embeds the SPA before producing server and

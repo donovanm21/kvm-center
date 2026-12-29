@@ -39,6 +39,7 @@ class IntegrationWorkflowTests(unittest.TestCase):
         self.assertIn('npx --no-install playwright install --with-deps chromium webkit', browser)
         self.assertIn('KVMC_TEST_BACKEND: mongo', browser)
         self.assertIn('run: scripts/run-browser-fixture.sh', browser)
+        self.assertIn('run: python3 scripts/validate-first-run.py\n', browser)
         self.assertNotIn('continue-on-error', mongo + browser)
 
     def test_cleanup_and_artifacts_are_always_checked_and_allowlisted(self):
