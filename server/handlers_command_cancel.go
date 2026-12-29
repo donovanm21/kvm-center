@@ -63,9 +63,19 @@ func handleCommandCancel(store *Store) http.HandlerFunc {
 			return
 		}
 
+		// The audit log says who asked, also when it did not work.
+		request := func(refusal string) {
+			audit(store, r, AuditCommandCancel, "vm/"+target.VMUUID, map[string]string{
+				"request_id": id, "action": target.Action, "host_id": target.HostID, "vm_name": target.VMName, "reason": reason,
+			}, refusal == "", refusal)
+		}
+		refuse := func(status int, msg string) {
+			request(msg)
+			writeError(w, status, msg)
+		}
 		addr := store.GetHostAgentAddr(target.HostID)
 		if addr == "" {
-			writeError(w, http.StatusServiceUnavailable, "host has no agent address")
+			refuse(http.StatusServiceUnavailable, "host has no agent address")
 			return
 		}
 		buf, _ := json.Marshal(map[string]string{"reason": reason})
@@ -73,17 +83,17 @@ func handleCommandCancel(store *Store) http.HandlerFunc {
 		client := store.newAgentClient(target.HostID, 10*time.Second)
 		resp, err := client.Post(endpoint, "application/json", bytes.NewReader(buf))
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "agent cancel failed: "+err.Error())
+			refuse(http.StatusBadGateway, "agent cancel failed: "+err.Error())
 			return
 		}
 		defer resp.Body.Close()
 		respBody, readErr := io.ReadAll(resp.Body)
 		if readErr != nil {
-			writeError(w, http.StatusBadGateway, "incomplete agent cancellation response; outcome remains pending")
+			refuse(http.StatusBadGateway, "incomplete agent cancellation response; outcome remains pending")
 			return
 		}
 		if resp.StatusCode >= 400 {
-			writeError(w, relayedStatus(resp.StatusCode), "agent rejected cancel: "+string(respBody))
+			refuse(relayedStatus(resp.StatusCode), agentRefusal(resp.StatusCode, respBody))
 			return
 		}
 
@@ -92,18 +102,20 @@ func handleCommandCancel(store *Store) http.HandlerFunc {
 			State     string `json:"state"`
 		}
 		if json.Unmarshal(respBody, &result) != nil || result.RequestID != id {
-			writeError(w, http.StatusBadGateway, "unconfirmed agent cancellation response; outcome remains pending")
+			refuse(http.StatusBadGateway, "unconfirmed agent cancellation response; outcome remains pending")
 			return
 		}
 		switch result.State {
 		case "cancellation_requested", "pending", "running":
+			request("")
 			// Retain the original pending deadline and reconciliation. A signal
 			// request is not terminal execution, and must not emit completion.
 			writeJSON(w, http.StatusAccepted, map[string]string{"request_id": id, "state": "cancellation_requested"})
 			return
 		case "success", "failed", "cancelled", "unknown":
+			request("")
 		default:
-			writeError(w, http.StatusBadGateway, "unknown cancellation state; outcome remains pending")
+			refuse(http.StatusBadGateway, "unknown cancellation state; outcome remains pending")
 			return
 		}
 

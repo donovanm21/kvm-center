@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 
 import { apiGet, apiPost } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 import { Modal } from './Modal';
 
@@ -76,20 +77,14 @@ function outcomeClass(outcome: string): string {
   }
 }
 
-// CANCELLABLE_ACTIONS mirrors the agent's async-eligible set
-// (PR-2e) — only async / long actions can be meaningfully
-// cancelled. START / RESTART / SNAPSHOT etc. are sub-second.
-const CANCELLABLE_ACTIONS = new Set([
-  'DELETE_SNAPSHOT',
-  'OFFLINE_MIGRATE',
-  'MIGRATE',
-  'DELETE_VM',
-  'POWER_CYCLE',
-]);
+// What the agent can stop. An offline migration is cancelled on the
+// Migrations page; nothing stops the other actions once they run.
+const CANCELLABLE_ACTIONS = new Set(['MIGRATE']);
 
 export function RecentTasks() {
   const qc = useQueryClient();
   const { hasPerm } = useAuth();
+  const { toast } = useToast();
   // v5.48.6: default collapsed — pane only opens on explicit
   // header click. Click-outside collapses it again so it's never
   // unexpectedly covering content.
@@ -102,6 +97,8 @@ export function RecentTasks() {
     mutationFn: (req: { id: string; reason: string }) =>
       apiPost(`/api/command/cancel?request_id=${encodeURIComponent(req.id)}`, { reason: req.reason }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.tasks() }),
+    onError: (err) =>
+      toast('error', 'Not cancelled: ' + (err instanceof Error ? err.message : String(err))),
   });
 
   const { data, isError } = useQuery<RecentTasksResponse>({
@@ -246,10 +243,8 @@ export function RecentTasks() {
             <strong>{confirmCancel.vm_name ?? confirmCancel.host_id}</strong>?
           </p>
           <p style={{ opacity: 0.75, fontSize: 12 }}>
-            The agent will SIGTERM the running process (with 5 s grace, then SIGKILL).
-            For migrations, <code>virsh domjobabort</code> is also invoked so libvirtd
-            can clean up its state machine. The task's outcome will be marked{' '}
-            <code>cancelled</code>.
+            The VM goes on running on its host. The task ends as failed or cancelled; if the
+            request comes too late, the migration is completed.
           </p>
         </Modal>
       )}

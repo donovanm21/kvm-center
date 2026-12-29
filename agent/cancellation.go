@@ -3,16 +3,18 @@ package main
 // Operator-driven command cancellation (v5.48 PR-2f).
 //
 // `POST /command/cancel?request_id=<id>` looks up the running
-// operation in ops.db, sends a cancel signal to the underlying
-// virsh / qemu-img child, and marks the row `cancelled` with the
-// operator's reason. Idempotent: cancelling an already-terminal
-// row returns 200 with a "already <state>" message.
+// operation in ops.db and sends a cancel signal to the underlying
+// virsh / qemu-img child. The row becomes `cancelled` when the
+// operation ends without success. An operation without such a child
+// cannot be stopped, and the request is refused. Idempotent:
+// cancelling an already-terminal row returns 200 with its state.
 //
 // For migrations we also invoke `virsh domjobabort <vm>` because
 // `virsh migrate --verbose` doesn't always respond to SIGTERM
 // cleanly when libvirtd has its own state machine in flight.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,7 +55,11 @@ func defaultCancelDeps() cancelDeps {
 			if vm == "" {
 				return errors.New("cancel: empty vm")
 			}
-			return exec.Command("virsh", "domjobabort", vm).Run()
+			out, err := exec.Command("virsh", "domjobabort", vm).CombinedOutput()
+			if err != nil {
+				return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+			}
+			return nil
 		},
 		now:          time.Now,
 		logf:         log.Printf,
@@ -125,20 +131,26 @@ func cancelOperation(ctx context.Context, requestID, reason string, deps cancelD
 		return op.State, nil
 	}
 
+	migration := strings.EqualFold(op.Action, "MIGRATE")
+	if !migration && op.ChildPID <= 0 {
+		return "", fmt.Errorf("%s cannot be cancelled once it has started", op.Action)
+	}
 	if err := ops.requestCancellation(ctx, requestID); err != nil {
 		return "", err
 	}
 
-	// For live + offline migrations, asking libvirtd to abort is
-	// kinder than SIGKILLing virsh out from under it — gives qemu
-	// a chance to clean up the migration state machine.
-	switch strings.ToUpper(op.Action) {
-	case "MIGRATE", "OFFLINE_MIGRATE":
+	// For live migrations, asking libvirtd to abort is kinder than
+	// SIGKILLing virsh out from under it — gives qemu a chance to
+	// clean up the migration state machine.
+	if migration {
 		target := op.VMName
 		if target == "" {
 			target = op.VMUUID
 		}
 		if err := deps.domjobAbort(target); err != nil {
+			if op.ChildPID <= 0 {
+				return "", fmt.Errorf("the migration was not cancelled: %w", err)
+			}
 			deps.logf("cancel: virsh domjobabort %s req_id=%s: %v (continuing with SIGTERM path)", target, requestID, err)
 		}
 	}

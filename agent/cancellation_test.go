@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -138,9 +140,20 @@ func TestCancelOperation_UnknownReturnsError(t *testing.T) {
 	}
 }
 
+// fakeAbort puts a virsh first in PATH that knows only domjobabort.
+func fakeAbort(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte("#!/bin/sh\n[ \"$1\" = domjobabort ] || exit 9\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
 func TestHandleCancelCommand_HappyPath(t *testing.T) {
 	s := withOpsStore(t)
-	op := Operation{RequestID: "req_h", Action: "DELETE_VM", VMName: "vm", State: OpStateRunning, SubmittedAt: time.Now()}
+	fakeAbort(t, "exit 0")
+	op := Operation{RequestID: "req_h", Action: "MIGRATE", VMName: "vm", State: OpStateRunning, SubmittedAt: time.Now()}
 	_ = s.Insert(context.Background(), op)
 	_ = s.UpdateState(context.Background(), op.RequestID, UpdateStateOpts{State: OpStateRunning})
 
@@ -158,6 +171,28 @@ func TestHandleCancelCommand_HappyPath(t *testing.T) {
 	row, _ := s.Get(context.Background(), "req_h")
 	if row.State != OpStateRunning || row.Error != "test" {
 		t.Fatalf("ops.db row: %+v", row)
+	}
+}
+
+// Nothing stops these, so the answer must not be that they are cancelled.
+func TestHandleCancelCommand_RefusesWhatItCannotStop(t *testing.T) {
+	s := withOpsStore(t)
+	fakeAbort(t, "echo 'error: Requested operation is not valid: no job is active on the domain' >&2; exit 1")
+	for action, want := range map[string]string{
+		"POWER_CYCLE":     "cannot be cancelled",
+		"DELETE_VM":       "cannot be cancelled",
+		"DELETE_SNAPSHOT": "cannot be cancelled",
+		"MIGRATE":         "no job is active",
+	} {
+		_ = s.Insert(context.Background(), Operation{RequestID: action, Action: action, VMName: "vm", State: OpStateRunning, SubmittedAt: time.Now()})
+		rr := httptest.NewRecorder()
+		handleCancelCommand(rr, httptest.NewRequest(http.MethodPost, "/command/cancel?request_id="+action, nil))
+		if rr.Code < 400 || !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("%s: status %d, body %s, want a refusal with %q", action, rr.Code, rr.Body, want)
+		}
+		if row, _ := s.Get(context.Background(), action); row.State != OpStateRunning || row.Error != "" {
+			t.Errorf("%s: row %+v, want it unchanged", action, row)
+		}
 	}
 }
 
