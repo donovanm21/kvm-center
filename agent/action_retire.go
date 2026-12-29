@@ -10,9 +10,9 @@ package main
 //      listener so peers stop trying to migrate to / from this host;
 //   2. removes the boot-order systemd drop-in we installed during
 //      enrolment (libvirtd-tls.socket.d/0-bootorder.conf);
-//   3. removes the migration-grant qemu hook;
+//   3. removes the migration-grant qemu hook, unless somebody changed it;
 //   4. wipes the cert + key + CA bundle under /etc/kvm-center/tls;
-//   5. (optionally) removes /opt/kvm-center binaries;
+//   5. (optionally) removes the agent's files from /opt/kvm-center;
 //   6. disables + stops kvm-center-agent.service — which kills the
 //      process running this code.
 //
@@ -27,10 +27,17 @@ package main
 // "delete the host" intent.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,7 +84,7 @@ func runRetireCleanup(removeFiles bool) {
 			return removeIfExists("/etc/systemd/system/libvirtd-tls.socket.d/0-bootorder.conf")
 		}},
 		{"remove migration-grant qemu hook", func() error {
-			return removeIfExists("/etc/libvirt/hooks/qemu")
+			return removeMigrationHook("/etc/libvirt/hooks/qemu")
 		}},
 		{"daemon-reload after drop-in removal", func() error {
 			return runOK("systemctl", "daemon-reload")
@@ -94,10 +101,8 @@ func runRetireCleanup(removeFiles bool) {
 			struct {
 				desc string
 				fn   func() error
-			}{"wipe /opt/kvm-center binaries", func() error {
-				// Leave /opt/kvm-center if it's the cwd of this process
-				// (binary will be removed once the service unit dies).
-				return os.RemoveAll("/opt/kvm-center")
+			}{"remove the agent from /opt/kvm-center", func() error {
+				return removeAgentFiles("/opt/kvm-center")
 			}},
 		)
 	}
@@ -127,6 +132,46 @@ func runRetireCleanup(removeFiles bool) {
 		}
 		log.Printf("retire: %s ✓", s.desc)
 	}
+}
+
+// removeAgentFiles removes what the installer and the updates put into dir. The
+// server is installed in the same folder, with the database password in its
+// .env file, and a computer can be both.
+func removeAgentFiles(dir string) error {
+	var errs []error
+	for _, pattern := range []string{"kvm-center-agent*", ".kvm-center-agent-new-*", ".agent-update.*"} {
+		files, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, file := range files {
+			errs = append(errs, os.Remove(file))
+		}
+	}
+	_ = os.Remove(dir) // only when it is empty
+	return errors.Join(errs...)
+}
+
+// migrationHooks are the SHA-256 sums of scripts/libvirt-hooks-qemu.sh as
+// released, with port 8081. Add the new one when the script changes.
+var migrationHooks = []string{"41cba00050d7009eb97828df8bf95701b7a231c4ab21403489594e6af1ab8123"}
+
+var hookPort = regexp.MustCompile(`127\.0\.0\.1:\d+`)
+
+// removeMigrationHook removes the hook if it is the one that the installer puts
+// there. The installer keeps a hook that was there before, so any other one
+// belongs to the owner of the host. A migration check that was merged into it
+// does no harm: it accepts everything when no agent answers.
+func removeMigrationHook(path string) error {
+	hook, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(hookPort.ReplaceAll(hook, []byte("127.0.0.1:8081")))
+	if !slices.Contains(migrationHooks, hex.EncodeToString(sum[:])) {
+		return errors.New("kept: it is not the hook that KVM Center installs")
+	}
+	return os.Remove(path)
 }
 
 func runOK(name string, args ...string) error {

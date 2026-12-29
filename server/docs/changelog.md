@@ -28,6 +28,7 @@ history for per-commit detail.
 ### Fixed
 - An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
+- Retiring a hypervisor removes only the agent from `/opt/kvm-center`. It deleted the whole folder, and with it the server and the `.env` file with the database password when both run on one computer. A `/etc/libvirt/hooks/qemu` that KVM Center did not install is kept. Upgrade the agents before you retire such a host.
 - The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
 - A VM that two hosts list, because the first one failed and the VM was started on the second, is managed on the host that still reports. Snapshot policies asked the dead host about every second time.
 - With MongoDB, requests that do not need the database are answered while it is slow or away. Every guest report and sign-in stopped the whole server for several seconds.
