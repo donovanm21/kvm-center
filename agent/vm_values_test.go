@@ -26,9 +26,9 @@ func poolHost(t *testing.T) (pool, outside string, calls func() string) {
 	}
 	for name, script := range map[string]string{
 		"virsh": `case $1 in
-pool-list) printf ' Name   State    Autostart\n-----\n data   active   yes\n' ;;
-pool-info) echo 'Type: dir' ;;
-pool-dumpxml) echo "<pool><target><path>` + pool + `</path></target></pool>" ;;
+pool-list) case "$*" in *--name*) echo data ;; *) printf ' Name   State    Autostart\n-----\n data   active   yes\n' ;; esac ;;
+pool-info) echo 'State: running' ;;
+pool-dumpxml) echo "<pool type='dir'><target><path>` + pool + `</path></target></pool>" ;;
 vol-pool) exit 1 ;;
 domstate) echo 'shut off' ;;
 dumpxml) cat "` + dir + `/vm.xml" ;;

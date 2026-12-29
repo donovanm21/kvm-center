@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -317,7 +318,7 @@ type virshHostdev struct {
 }
 
 func listVMs() []models.VM {
-	out, err := exec.Command("virsh", "list", "--all").Output()
+	out, err := exec.Command("virsh", "list", "--all", "--name").Output()
 	if err != nil {
 		log.Printf("listVMs: virsh list failed: %v", err)
 		return []models.VM{}
@@ -325,22 +326,9 @@ func listVMs() []models.VM {
 
 	vms := []models.VM{}
 	seen := make(map[string]struct{})
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines[2:] { // skip header rows
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "---") {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
-			continue
-		}
-		// parts[0] = id (or "-"), parts[1] = name, parts[2:] = state words
-		name := parts[1]
-		stateStr := strings.Join(parts[2:], " ")
+	for _, name := range virshNames(string(out)) {
 		seen[name] = struct{}{}
-		vm := buildVM(name, stateStr)
-		vms = append(vms, vm)
+		vms = append(vms, buildVM(name))
 	}
 	// Drop cpu.time baselines for VMs no longer present (deleted or
 	// renamed). Stop transitions are handled per-VM in buildVM; this
@@ -349,15 +337,24 @@ func listVMs() []models.VM {
 	return vms
 }
 
-func buildVM(name, stateStr string) models.VM {
+// virshNames reads the output of a virsh list command with --name. Names may
+// contain spaces, so the tables that virsh prints without it are ambiguous.
+func virshNames(out string) []string {
+	return slices.DeleteFunc(strings.Split(out, "\n"), func(name string) bool {
+		return strings.TrimSpace(name) == ""
+	})
+}
+
+func buildVM(name string) models.VM {
 	vm := models.VM{
 		Name:     name,
-		State:    mapVMState(stateStr),
+		State:    models.VMUnknown,
 		Networks: []models.VMNetwork{},
 	}
 
-	// Get UUID, CPU count, memory, and autostart from dominfo.
+	// Get state, UUID, CPU count, memory, and autostart from dominfo.
 	if info := virshDomInfo(name); info != nil {
+		vm.State = mapVMState(info["state"])
 		vm.UUID = info["uuid"]
 		vm.CPUCount, _ = strconv.Atoi(info["cpu(s)"])
 		vm.MemTotalMB = parseKiBToMB(info["max memory"])
@@ -1060,36 +1057,21 @@ func loadIOMMUGroups() map[string]int {
 // ─── Storage pools ───────────────────────────────────────────────────────────
 
 func listStoragePools() []models.StoragePool {
-	out, err := exec.Command("virsh", "pool-list", "--all").Output()
+	out, err := exec.Command("virsh", "pool-list", "--all", "--name").Output()
 	if err != nil {
 		log.Printf("listStoragePools: virsh pool-list failed: %v", err)
 		return []models.StoragePool{}
 	}
 
 	pools := []models.StoragePool{}
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines[2:] {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "---") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 1 {
-			continue
-		}
-		name := fields[0]
-		state := ""
-		if len(fields) >= 2 {
-			state = fields[1]
-		}
-		pool := virshPoolInfo(name, state)
-		pools = append(pools, pool)
+	for _, name := range virshNames(string(out)) {
+		pools = append(pools, virshPoolInfo(name))
 	}
 	return pools
 }
 
-func virshPoolInfo(name, state string) models.StoragePool {
-	pool := models.StoragePool{Name: name, State: state}
+func virshPoolInfo(name string) models.StoragePool {
+	pool := models.StoragePool{Name: name}
 
 	out, err := exec.Command("virsh", "pool-info", name).Output()
 	if err != nil {
@@ -1103,24 +1085,22 @@ func virshPoolInfo(name, state string) models.StoragePool {
 			info[key] = val
 		}
 	}
-	pool.PoolType = info["type"]
 	pool.CapacityGB = parsePoolSize(info["capacity"])
 	pool.AllocationGB = parsePoolSize(info["allocation"])
 	pool.AvailableGB = parsePoolSize(info["available"])
-	if info["state"] != "" {
-		pool.State = info["state"]
-	}
+	pool.State = info["state"]
 
-	// Get the pool path from pool-dumpxml.
+	// Get the pool type and path from pool-dumpxml.
 	xmlOut, err := exec.Command("virsh", "pool-dumpxml", name).Output()
 	if err == nil {
 		var poolXML struct {
+			Type   string `xml:"type,attr"`
 			Target struct {
 				Path string `xml:"path"`
 			} `xml:"target"`
 		}
 		if err := xml.Unmarshal(xmlOut, &poolXML); err == nil {
-			pool.Path = poolXML.Target.Path
+			pool.PoolType, pool.Path = poolXML.Type, poolXML.Target.Path
 		}
 	}
 
