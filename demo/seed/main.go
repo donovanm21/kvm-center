@@ -311,6 +311,12 @@ func buildHosts(fx *fixtures) {
 			memUse = 75.0 + rng.Float64()*15.0
 		}
 		uptime := humanUptime(time.Duration(rng.Intn(90*24)) * time.Hour)
+		lastSeen := now.Add(-time.Duration(5+rng.Intn(20)) * time.Second)
+		if os.Getenv("KVMC_VALIDATION_FIXTURE") == "1" {
+			// Nothing reports for these hosts. They would go offline two minutes
+			// after the start, in the middle of the browser tests.
+			lastSeen = now.Add(-10 * time.Minute)
+		}
 		h := &models.Host{
 			ID:           hostID(i),
 			IP:           hostIP(i),
@@ -321,7 +327,7 @@ func buildHosts(fx *fixtures) {
 			MemTotalMB:   uint64(t.memGB) * 1024,
 			MemFreeMB:    uint64(float64(t.memGB*1024) * (1.0 - memUse/100.0)),
 			Status:       models.HostOnline,
-			LastSeen:     now.Add(-time.Duration(5+rng.Intn(20)) * time.Second),
+			LastSeen:     lastSeen,
 			OS:           "Rocky Linux 9.7 (Blue Onyx)",
 			KernelVer:    "5.14.0-544.el9.x86_64",
 			LibvirtVer:   "virsh (libvirt) 10.10.0",
