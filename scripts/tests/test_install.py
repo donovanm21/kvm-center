@@ -127,6 +127,16 @@ class InstallTest(unittest.TestCase):
                 self.assertTrue((self.root / "download-dir").read_text().startswith("drwx------"), (self.root / "download-path").read_text())
                 self.assertEqual(list((self.root / "tmp").iterdir()), [])
 
+    def test_the_named_log_is_the_one_of_the_service(self):
+        for name, args in (("kvm-tools", ("--mode", "tools")),
+                           ("kvm-center-agent", ("--mode", "agent", "--host-id", "hv01", "--enroll-token", "t"))):
+            with self.subTest(name):
+                run = self.install(*args)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                unit = (self.root / f"etc/systemd/system/{name}.service").read_text()
+                log = re.search(r"^StandardError=append:(.+)$", unit, re.M)[1]
+                self.assertIn(f"Logs: tail -f {log}\n", run.stderr)
+
     def test_local_binary_next_to_the_script(self):
         local = self.root / f"cwd/kvm-tools-{ARCH}"
         local.write_text("local")
