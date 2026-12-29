@@ -174,23 +174,26 @@ function PackageCard({ icon, title, description, snippets }: PackageCardProps) {
       </div>
 
       {available.length > 1 && (
-        <div style={tabsStyle}>
+        <div role="group" aria-label={`Operating system for ${title}`} style={tabsStyle}>
           {available.map((k) => (
-            <div
+            <button
               key={k}
-              role="tab"
-              aria-selected={active === k}
+              type="button"
+              aria-pressed={active === k}
               onClick={() => setActive(k)}
               style={{
                 cursor: 'pointer',
                 padding: '6px 14px',
                 fontSize: 12,
+                fontFamily: 'inherit',
+                background: 'transparent',
+                border: 'none',
                 borderBottom: `2px solid ${active === k ? 'var(--accent)' : 'transparent'}`,
                 color: active === k ? 'var(--text-strong)' : 'var(--text-muted)',
               }}
             >
               {snippets[k]!.label}
-            </div>
+            </button>
           ))}
         </div>
       )}
