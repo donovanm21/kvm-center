@@ -111,7 +111,46 @@ def source_identity():
     return {"revision": revision, "dirty": bool(status.strip()), "source_sha256": digest.hexdigest()}
 
 
+def group_alive(pgid):
+    """Whether a process group has a member that still runs. Zombies do not."""
+    rows = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], check=True, capture_output=True, text=True).stdout.split("\n")
+    return any(group == str(pgid) and not state.startswith("Z") for group, state in (row.split() for row in rows if row.strip()))
+
+
+def stop_group(process, grace=10):
+    """Stop everything in the process group that `process` leads.
+
+    True only when no member runs any more. The leader is reaped last: until
+    then its number cannot be given to an unrelated process.
+    """
+    try:
+        for sig, seconds in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
+            if not group_alive(process.pid):
+                break
+            try:
+                os.killpg(process.pid, sig)
+            except ProcessLookupError:
+                pass  # ended in between
+            deadline = time.monotonic() + seconds
+            while group_alive(process.pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+        stopped = not group_alive(process.pid)
+    except (OSError, subprocess.SubprocessError):
+        stopped = False  # no way to look, so do not claim it
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        stopped = False
+    return stopped
+
+
 class Runner:
+    stop_grace = 10  # seconds between SIGTERM and SIGKILL after a timeout
+
     def __init__(self, profile, output, timeout=1800):
         self.profile, self.output, self.timeout = profile, output, timeout
         self.output.mkdir(parents=True, exist_ok=False)  # never overwrite evidence
@@ -147,12 +186,9 @@ class Runner:
                 try:
                     code = process.wait(timeout=self.timeout)
                 except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait()
+                    gate["cleanup"] = "unknown"  # if interrupted again
+                    if stop_group(process, self.stop_grace):
+                        gate["cleanup"] = "process group stopped"
                     raise
             gate["exit_code"] = code
             if code:
@@ -164,11 +200,11 @@ class Runner:
         except FileNotFoundError as exc:
             gate.update(status="blocked", reason=f"required executable unavailable: {exc.filename}")
         except subprocess.TimeoutExpired:
-            gate.update(status="failed", reason=f"exceeded {self.timeout}s timeout; process group stopped")
+            gate.update(status="failed", reason=f"exceeded {self.timeout}s timeout; cleanup: {gate['cleanup']}")
         except (ValueError, OSError) as exc:
             gate.update(status="failed", reason=str(exc))
         except KeyboardInterrupt:
-            gate.update(status="failed", reason="interrupted; process group stopped")
+            gate.update(status="failed", reason=f"interrupted; cleanup: {gate.get('cleanup', 'unknown')}")
             raise
         finally:
             gate["seconds"] = round(time.monotonic() - started, 2)
