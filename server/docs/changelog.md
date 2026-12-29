@@ -22,6 +22,9 @@ history for per-commit detail.
 - The agent has an opt-in fixture-only validation runtime with separate temporary state, loopback listeners and no native host workers or command routes. It does not yet validate native VM operations or enrollment.
 - Administrators can record an observed success or failure for a stranded (`unknown`) command through `POST /api/admin/command-log/resolve`. Resolutions retain the actor and note, wait for persistence before acknowledgement, and prevent late agent outcomes from replacing the decision.
 
+### Changed
+- `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
+
 ### Fixed
 - Offline migration no longer deletes or overwrites files on the destination, and refuses to start if the destination has another VM with that name. It could delete that VM's disk. Migrating to the same host is refused too. Upgrade agents to get this and the next three changes.
 - VMs that were shut off stay off after an offline migration, an offline drain or a rollback.
@@ -57,6 +60,24 @@ history for per-commit detail.
 - Discord Gateway: when pairing fails, the page says why instead of staying on "saving", and a gateway that was never paired is no longer shown as healthy. Changing or revoking the gateway during a request no longer mixes up the old and the new one. The server closes its connections to the gateway; it could run out of them.
 - `kvmctl backup decrypt` opens an encrypted backup, without a server. Since online restore is switched off, nothing did. Keep a copy of the passphrase outside KVM Center.
 - A failed scheduled backup appears in System Health and is tried again after an hour instead of after the whole interval. The page and the docs say that cron expressions are in UTC.
+- InfluxDB metrics: organisations and buckets with characters such as `#` or `+` work, and one value or batch that InfluxDB refuses no longer stops the metrics of all hosts.
+- Cancelling a live migration on the Migrations page stops it. Nothing was stopped, and the migration was shown as cancelled while the VM moved on. The migration is shown as running until it has really ended. Upgrade agents to get this; with an older agent, the server says that it cannot cancel.
+- MongoDB: a live migration, or a VM that two hosts report, no longer keeps the server from saving. Users, tokens, settings and everything else changed in that time was lost at the next restart, and backups failed.
+- Whether a hypervisor is online no longer depends on its clock. One with a wrong clock was shown as offline, stayed online after it failed, or was removed from the inventory.
+- After a restart, the server notifies about hosts that failed or returned and VMs that crashed while it was down. A host that returned in that time kept its "expected down" mark, which hid its next outage.
+- The task list offers to cancel live migrations only. For power cycles and deletions it said that they were cancelled, although nothing stopped them, and a command that had succeeded was then shown as failed. Upgrade agents to get this. The audit log says who asked to cancel a command.
+- Power cycles, snapshots and deletions that take longer than 15 seconds are no longer reported as "agent unreachable". A command for a host that is down has failed at once, instead of keeping the VM busy.
+- Cancelling an offline migration no longer risks stopping `libvirtd` on the destination, after which no VM there could be managed until it was restarted. Upgrade agents to get this.
+- A host whose libvirt does not answer keeps its VMs and storage pools in the inventory, and System Health and the host's page say what is wrong. The VMs vanished, without any alarm. An agent whose libvirt hangs still reports, so the host no longer looks offline. Upgrade agents to get this.
+- Agents work on hosts that are set to another language than English. Every VM there had the state "unknown", and many actions failed. Upgrade agents to get this.
+- Watching the VMs of a host takes about a tenth of the processor time: with 20 idle VMs, the agent used almost two CPUs of the host only for this. Upgrade agents to get this.
+- More than 32 guests get an update of kvm-tools, and a guest that has been updated once gets the next version too.
+- The Migrate dialog moves a VM to the host that it shows. With a filter that left out the chosen host, it could move it to another one.
+- Create VM offers every operating system that the host knows. The list ended after 400 entries, before Ubuntu and Windows.
+- Live updates continue by themselves after an error of the server or of a proxy, for example during an update. They stopped until the page was reloaded. An ended session leads to the login page.
+- Settings pages keep unsaved edits, chosen files and one-time tokens when they refresh; "Send test" in Notifications discarded all changes. When the backup schedule cannot be loaded, the page says so. It showed the defaults, and saving them switched the backups off.
+- Confirmation dialogs name what they do; the one for cancelling a migration offered "Cancel" and "Delete". Tokens can be copied over plain HTTP. The commands of the setup wizard, the Deployment page and the documentation work as shown.
+- The user menu, Recent Tasks and the sorting of tables work with the keyboard.
 - When a list cannot be loaded, its page keeps showing the error instead of switching between the error and "Loading…". After the live connection was lost, pages refresh as soon as it is back instead of up to a minute later.
 - While a VM is being migrated, every other action for it is refused, on both hosts, also during a drain. A VM that was started while an offline migration copied its disk lost what it wrote, and the migration deleted its disk. Two actions for one VM that arrive at the same moment are no longer both accepted. Upgrade agents to get their part of this.
 - The start and the end of a migration and an accepted command are saved at once. A server that was restarted within 30 seconds forgot a migration that was still running.
@@ -107,6 +128,10 @@ history for per-commit detail.
 - A failed sign-in could add made-up entries to an audit trail that is shipped over syslog, with a line break in the user name. Entries shipped as JSON over HTTP and the audit log in KVM Center itself were not affected.
 - An answer from a SAML identity provider signs in once, and one that names a sign-in request must name a current one of this server. Sign-ins that start at the identity provider keep working.
 - kvm-tools installs only updates that are signed by the server it was installed from. If you set up the server anew without its `ca/` directory, run the guest installer again.
+- The number and the size of enrolment requests that wait for an answer are limited. Anyone who can reach the server could fill its memory and its data file with them.
+- A request for `/health`, which needs no sign-in, no longer stops the server when a hypervisor reports at the same moment.
+- An agent refuses console data of more than 16 MB at once. One user with `vm.console` could stop the agent of a host. Upgrade agents to get this.
+- Signing out also removes what the page had loaded, so the next user of the same browser tab does not see it. If signing out fails, the page says so instead of showing the login page while the session goes on.
 - The installer keeps its downloads in a directory of its own, and uses a local binary only from the directory of the script.
 - Of several first registrations at the same time only one becomes administrator.
 - API tokens with scopes can no longer manage their owner's account: they could create a token without limits. Live updates and task lists now respect the permissions and scopes of who reads them.
