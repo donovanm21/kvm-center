@@ -41,14 +41,45 @@ def go_test_evidence(text, prefix=None, forbid_skips=False):
     return {"passed": len(passed), "skipped": sorted(skipped)}
 
 
-def browser_evidence(text):
-    data = json.loads(text)
-    stats = data.get("stats", {})
-    expected = stats.get("expected", 0)
-    # Retries/flaky/skip cannot silently become a release success.
-    if not isinstance(expected, int) or expected < 1 or any(stats.get(k, 0) for k in ("unexpected", "skipped", "flaky")) or data.get("errors"):
-        raise ValueError("browser evidence requires at least one pass and zero failed, skipped, flaky or global-error tests")
-    return stats
+# Playwright projects that full browser acceptance needs: desktop Chromium and
+# the iPhone profile on WebKit.
+BROWSER_PROJECTS = ("chromium", "iphone")
+
+
+def browser_tests(suites):
+    """Yield (spec, test) for every test record in a Playwright JSON report."""
+    for suite in suites:
+        for spec in suite.get("specs", []):
+            for test in spec.get("tests", []):
+                yield spec, test
+        yield from browser_tests(suite.get("suites", []))
+
+
+def browser_evidence(text, projects=BROWSER_PROJECTS):
+    try:
+        data = json.loads(text)
+        stats = data.get("stats", {})
+        expected = stats.get("expected", 0)
+        # Retries/flaky/skip cannot silently become a release success.
+        if type(expected) is not int or expected < 1 or any(stats.get(k, 0) for k in ("unexpected", "skipped", "flaky")) or data.get("errors"):
+            raise ValueError("browser evidence requires at least one pass and zero failed, skipped, flaky or global-error tests")
+        # The counts are only a summary: require the test records behind them.
+        passed = {}
+        for spec, test in browser_tests(data.get("suites", [])):
+            key = (spec["file"], spec["id"], test["projectName"])
+            attempts = [result["status"] for result in test["results"]]
+            if key in passed or test["status"] != "expected" or test["expectedStatus"] != "passed" or attempts != ["passed"]:
+                raise ValueError(f"browser test {spec['file']} {spec['title']!r} in {test['projectName']} is not one single pass")
+            passed[key] = test["projectName"]
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"browser report is malformed: {exc!r}") from exc
+    if len(passed) != expected:
+        raise ValueError(f"browser report counts {expected} passes but records {len(passed)}")
+    counts = {name: list(passed.values()).count(name) for name in projects}
+    missing = [name for name, count in counts.items() if not count]
+    if missing:
+        raise ValueError("browser evidence has no passed test for project " + ", ".join(missing))
+    return dict(stats, projects=counts)
 
 
 def missing_release_inputs(root=ROOT):
