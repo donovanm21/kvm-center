@@ -470,7 +470,7 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 	// v5.56.1 — same shape for SSH host keys so the fleet-wide
 	// known_hosts blob picks up a rotated key on host reinstall.
 	if len(p.SSHHostKeys) > 0 {
-		host.SSHHostKeys = append(host.SSHHostKeys[:0], p.SSHHostKeys...)
+		host.SSHHostKeys = p.SSHHostKeys // copies of the host share the old list
 	}
 
 	// Stamp host_id onto VMs coming from agent (it may omit it).
