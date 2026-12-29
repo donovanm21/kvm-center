@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -195,5 +196,23 @@ func TestCommandAuditSaysWhatWasAskedFor(t *testing.T) {
 				t.Errorf("%s: %s=%q, want %q (%v)", tc.action, key, detail[key], want, detail)
 			}
 		}
+	}
+}
+
+// Agents refuse some requests in plain text. The answer says it is JSON.
+func TestCommandRefusalInPlainTextBecomesJSON(t *testing.T) {
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "target binding failed: synthetic", http.StatusConflict)
+	}))
+	defer agent.Close()
+	s, u := migrationFixture(t)
+	u.RoleIDs = []string{"role_admin"}
+	_, port, _ := net.SplitHostPort(agent.Listener.Addr().String())
+	s.hosts["source"].IP = "127.0.0.1"
+	s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
+	w := migrationRequest(s, u, models.APICommandRequest{RequestID: "plain", Action: "START", HostID: "source", VMUUID: "fixture-uuid", VMName: "fixture-vm"})
+	var answer struct{ Error string }
+	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != http.StatusConflict || answer.Error != "target binding failed: synthetic" {
+		t.Errorf("%d %q %v", w.Code, w.Body, err)
 	}
 }

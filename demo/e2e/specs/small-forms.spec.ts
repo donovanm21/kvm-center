@@ -93,6 +93,24 @@ test('the numbers of a snapshot policy and of the settings can be typed anew', a
   await retype(page.getByRole('spinbutton', { name: 'SMTP port' }), '25');
 });
 
+test('a refusal in plain text is shown, the error page of a proxy is not', async ({ page }) => {
+  await vmPage(page);
+  const answer = { status: 409, contentType: 'text/plain', body: 'target binding failed: synthetic\n' };
+  await page.route('**/api/command', route => route.fulfill(answer));
+  const insert = async () => {
+    await page.getByRole('button', { name: 'Insert', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'ISO file' }).fill('/var/lib/libvirt/images/fixture.iso');
+    await dialog.getByRole('button', { name: 'Insert' }).click();
+  };
+  await insert();
+  await expect(page.getByText('CHANGE_MEDIA failed: target binding failed: synthetic')).toBeVisible();
+  await page.keyboard.press('Escape');
+  Object.assign(answer, { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' });
+  await insert();
+  await expect(page.getByText(/CHANGE_MEDIA failed: HTTP 502/)).toBeVisible();
+});
+
 test('a sign-in code can be pasted as "123 456"', async ({ page }) => {
   const sent: any[] = [];
   await page.route('**/api/auth/login', route => {

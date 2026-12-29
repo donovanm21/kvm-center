@@ -139,6 +139,7 @@ history for per-commit detail.
 - Create VM offers every operating system that the host knows. The list ended after 400 entries, before Ubuntu and Windows.
 - Live updates continue by themselves after an error of the server or of a proxy, for example during an update. They stopped until the page was reloaded. An ended session leads to the login page.
 - Settings pages keep unsaved edits, chosen files and one-time tokens when they refresh; "Send test" in Notifications discarded all changes. When the backup schedule cannot be loaded, the page says so. It showed the defaults, and saving them switched the backups off.
+- The web UI says why an agent refused a command. For some refusals, among them all commands to an agent that is not upgraded yet, the message ended after "failed:".
 - Confirmation dialogs name what they do; the one for cancelling a migration offered "Cancel" and "Delete". Tokens can be copied over plain HTTP. The commands of the setup wizard, the Deployment page and the documentation work as shown.
 - The user menu, Recent Tasks and the sorting of tables work with the keyboard.
 - Numbers in snapshot policies, Settings → Audit Log and Settings → Notifications can be deleted and typed again. Typing 30 for the interval of a policy gave 6030 minutes. **Check the intervals of your snapshot policies.**
