@@ -1,4 +1,4 @@
-import { formatMemoryUsage } from '@/utils/memory';
+import { formatMemory, formatMemoryUsage } from '@/utils/memory';
 import { VMTags } from '@/components/VMTags';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useMatch, useNavigate, useParams } from 'react-router-dom';
@@ -311,8 +311,8 @@ function Summary({ vm, host }: { vm: VM; host: Host | undefined }) {
           <UsageCard
             icon={<MemIcon />}
             label="Memory Usage"
-            value={vm.mem_total_mb > 0 ? `${vm.mem_usage_mb} MB` : '—'}
-            sub={vm.mem_total_mb > 0 ? `/ ${(vm.mem_total_mb / 1024).toFixed(1)} GB (${memPct.toFixed(0)}%)` : undefined}
+            value={vm.mem_total_mb > 0 ? `${vm.mem_usage_mb} MiB` : '—'}
+            sub={vm.mem_total_mb > 0 ? `/ ${formatMemory(vm.mem_total_mb)} (${memPct.toFixed(0)}%)` : undefined}
           />
           <UsageCard
             icon={<DiskIcon />}
@@ -357,7 +357,7 @@ function HardwareQuickView({ vm }: { vm: VM }) {
     <div className="panel">
       <h2>VM Hardware</h2>
       <KV label="CPUs" value={`${vm.cpu_count}`} />
-      <KV label="Memory" value={vm.mem_total_mb > 0 ? `${(vm.mem_total_mb / 1024).toFixed(1)} GB` : '—'} />
+      <KV label="Memory" value={formatMemory(vm.mem_total_mb)} />
       <KV label="Hard Disk" value={disk?.path || '—'} mono />
       <KV label="Disk Size" value={vm.disk_total_gb > 0 ? `${vm.disk_total_gb.toFixed(1)} GB` : '—'} />
 
@@ -755,7 +755,7 @@ function HardwareTab({ vm }: { vm: VM }) {
         <KV label="Machine type" value={vm.machine_type ?? '—'} mono />
         <KV label="CPU mode" value={vm.cpu_mode ?? '—'} />
         <KV label="vCPUs" value={`${vm.cpu_count}`} />
-        <KV label="Memory" value={vm.mem_total_mb > 0 ? `${(vm.mem_total_mb / 1024).toFixed(1)} GB` : '—'} />
+        <KV label="Memory" value={formatMemory(vm.mem_total_mb)} />
         <KV label="Boot device" value={vm.boot_dev ?? '—'} />
         <KV label="vTPM" value={vm.has_tpm ? vm.tpm_version || 'present' : '✕ Not configured'} />
         <KV label="Video adapter" value={vm.video_model ?? '—'} />

@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { apiGet } from '@/api/client';
 import { qk } from '@/queryKeys';
 import type { VM } from '@/types';
+import { formatMemory } from '@/utils/memory';
 
 import { VMStatePill } from './MobileHostDetail';
 
@@ -74,7 +75,7 @@ export function MobileVMs() {
                 <div style={{ minWidth: 0 }}>
                   <div className="m-card-title">{v.name}</div>
                   <div className="m-card-meta">
-                    {v.host_id} · {v.cpu_count} vCPU · {(v.mem_total_mb / 1024).toFixed(1)} GiB
+                    {v.host_id} · {v.cpu_count} vCPU · {formatMemory(v.mem_total_mb)}
                   </div>
                 </div>
                 <VMStatePill state={v.state} />

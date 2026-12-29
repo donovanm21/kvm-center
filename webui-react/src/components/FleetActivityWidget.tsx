@@ -38,7 +38,7 @@ function fmtAvg(ms: number): string {
 }
 
 export function FleetActivityWidget() {
-  const { data, isLoading, isError } = useQuery<TasksStats>({
+  const { data, isLoading, error } = useQuery<TasksStats>({
     queryKey: [...qk.tasks(), 'stats'] as const,
     queryFn: () => apiGet<TasksStats>('/api/tasks/stats'),
     refetchInterval: 30_000,
@@ -63,7 +63,14 @@ export function FleetActivityWidget() {
       </div>
     );
   }
-  if (isError || !data) return null;
+  if (!data) {
+    return (
+      <div className="panel fleet-activity-widget">
+        <h3 style={{ margin: '0 0 6px 0', fontSize: 13, fontWeight: 600 }}>Fleet activity</h3>
+        <span role="status" style={{ color: 'var(--text-muted)', fontSize: 12 }}>Failed to load{error ? `: ${error.message}` : ''}. It is tried again every 30 seconds.</span>
+      </div>
+    );
+  }
 
   const totalLast24 = sparkline?.reduce((a, b) => a + b, 0) ?? 0;
   if (totalLast24 === 0 && data.running === 0) {
@@ -86,7 +93,7 @@ export function FleetActivityWidget() {
     <div className="panel fleet-activity-widget">
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
         <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>Fleet activity</h3>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>submitted in last 24 h</span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{error ? 'could not be refreshed, showing the last known numbers' : 'submitted in last 24 h'}</span>
       </header>
       <div className="fleet-activity-grid">
         <div className="fleet-activity-stat">

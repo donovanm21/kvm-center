@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { apiGet } from '@/api/client';
 import { vmNameSchema } from '@/forms/schemas';
+import { formatMemory } from '@/utils/memory';
 import type { StoragePool } from '@/types';
 
 import { Modal } from './Modal';
@@ -179,7 +180,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
   const checks: Check[] = useMemo(() => {
     if (!target) return [];
     const memOk = (target.mem_free_mb || 0) >= (vm.mem_total_mb || 0);
-    const memDetail = `${(target.mem_free_mb / 1024).toFixed(1)} GB free, VM needs ${(vm.mem_total_mb / 1024).toFixed(1)} GB`;
+    const memDetail = `${formatMemory(target.mem_free_mb)} free, VM needs ${formatMemory(vm.mem_total_mb)}`;
     const maintOk = !target.maintenance_mode;
     if (mode === 'offline') {
       return [

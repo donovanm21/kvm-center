@@ -142,7 +142,7 @@ test('the VM goes to the host that the target list shows', async ({ page }) => {
 for (const [state, submit, enabled] of [['stopped', 'Migrate', true], ['running', 'Shut Down & Migrate', false]] as const)
   test(`little free memory on the target ${enabled ? 'does not keep' : 'keeps'} a ${state} VM from moving offline`, async ({ page }) => {
     const modal = await fixture(page, state, 'online', 0, () => [], () => [{ id: 'fixture-target', status: 'online', mem_free_mb: 100 } as any]);
-    await expect(modal.getByText('0.1 GB free, VM needs 0.3 GB')).toBeVisible();
+    await expect(modal.getByText('100 MiB free, VM needs 256 MiB')).toBeVisible();
     const button = modal.getByRole('button', { name: submit, exact: true });
     await (enabled ? expect(button).toBeEnabled() : expect(button).toBeDisabled());
   });

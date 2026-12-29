@@ -12,6 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useHosts, useKVMToolsLatest, useStorage, useVMs } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
 import { useVMCommand } from '@/hooks/useVMCommand';
+import { formatMemory } from '@/utils/memory';
 import type { Host, HostPCIDevice, StoragePool, VM } from '@/types';
 import { CreateSnapshotModal } from '@/pages/VMDetail';
 import { SortableTH, useSort } from '@/components/SortableTH';
@@ -735,9 +736,7 @@ function HostVMRow({
       <td><StatePill state={vm.state} /></td>
       <td>{vm.cpu_count}</td>
       <td>
-        {vm.mem_total_mb > 0
-          ? `${(vm.mem_total_mb / 1024).toFixed(1)} GB`
-          : '—'}
+        {formatMemory(vm.mem_total_mb)}
       </td>
       <td>{vm.disk_total_gb > 0 ? `${vm.disk_total_gb.toFixed(0)} GB` : '—'}</td>
       <td>
