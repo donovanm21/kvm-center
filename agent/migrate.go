@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,13 @@ import (
 
 const migratorKey = "/var/lib/kvm-migrator/.ssh/id_ed25519"
 const migratorUser = "kvm-migrator"
-const imageDir = "/var/lib/libvirt/images"
+
+// Variables so that tests can use their own folder and need not wait.
+var (
+	imageDir         = "/var/lib/libvirt/images"
+	migrationWorkDir = "/var/tmp" // never memory, unlike /tmp on some hosts
+	migrationPoll    = 2 * time.Second
+)
 
 // MigrationStatus tracks the progress of an in-flight offline migration.
 type MigrationStatus struct {
@@ -316,6 +323,29 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 	}()
 }
 
+// newMigrationDir creates the folder for the copies of the disks that are
+// about to be transferred. A copy holds everything the VM's disk holds, so
+// only root may enter.
+// The agent runs one offline migration at a time: a folder that already exists
+// is left over from one that was killed.
+func newMigrationDir() (string, error) {
+	old, _ := filepath.Glob(migrationWorkDir + "/kvmc-migrate-*")
+	for _, dir := range old {
+		os.RemoveAll(dir)
+	}
+	return os.MkdirTemp(migrationWorkDir, "kvmc-migrate-*")
+}
+
+// diskFormat is the format that qemu-img has to assume for a disk: the one in
+// the VM's definition, or libvirt's default. Never let qemu-img detect it, the
+// content of a raw disk belongs to the guest.
+func diskFormat(driverType string) string {
+	if driverType == "" {
+		return "raw"
+	}
+	return driverType
+}
+
 const vc = "virsh -c qemu:///system"
 
 // checkCancel returns errCancelled if the operator has cancelled. Cheap
@@ -344,7 +374,11 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 	var sourceDiskPaths []string  // original disk paths for cleanup on success
 	var transferredFiles []string // remote paths to clean up on rollback
 	definedOnTarget := false
-	var tmpFiles []string // local temp files to clean up
+	workDir, err := newMigrationDir()
+	if err != nil {
+		return fmt.Errorf("cannot create a folder for the disk copies: %w", err)
+	}
+	defer os.RemoveAll(workDir)
 
 	// ── Rollback helper ──────────────────────────────────────
 	rollback := func(reason string) {
@@ -371,10 +405,6 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 				logStep("ROLLBACK: source VM restarted")
 			}
 		}
-		// 4. Clean up local temp files.
-		for _, f := range tmpFiles {
-			os.Remove(f)
-		}
 	}
 
 	// ── 1. Check source state ─────────────────────────────────
@@ -397,7 +427,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 				rollback("cancelled while waiting for shutdown")
 				return err
 			}
-			time.Sleep(2 * time.Second)
+			time.Sleep(migrationPoll)
 			s, _ := exec.Command("virsh", "domstate", vmName).Output()
 			if strings.TrimSpace(string(s)) == "shut off" {
 				break
@@ -476,7 +506,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 			destExt = ".qcow2"
 		}
 		flatName := vmName + "-" + d.Target.Dev + destExt
-		tmpQcow := "/tmp/" + vmName + "-" + d.Target.Dev + ".qcow2"
+		tmpQcow := filepath.Join(workDir, d.Target.Dev+".qcow2")
 		destPath := imageDir + "/" + flatName
 
 		// Convert to compressed qcow2 for transfer (always, even for raw→raw).
@@ -489,13 +519,12 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 			return err
 		}
 		start := time.Now()
-		out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-c", "-O", "qcow2", srcPath, tmpQcow).CombinedOutput()
+		out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-f", diskFormat(d.Driver.Type), "-c", "-O", "qcow2", srcPath, tmpQcow).CombinedOutput()
 		if err != nil {
 			os.Remove(tmpQcow)
 			rollback(fmt.Sprintf("qemu-img convert failed for %s", d.Target.Dev))
 			return fmt.Errorf("qemu-img convert failed for %s: %s", d.Target.Dev, strings.TrimSpace(string(out)))
 		}
-		tmpFiles = append(tmpFiles, tmpQcow)
 
 		fi, _ := os.Stat(tmpQcow)
 		sizeMB := int64(0)
@@ -544,7 +573,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 		if wantRaw {
 			setMigStatus("transfer", transferEnd-2, fmt.Sprintf("Converting %s back to raw on target", d.Target.Dev))
 			logStep(fmt.Sprintf("converting %s back to raw on target", d.Target.Dev))
-			rawOut, rawErr := sshMigrator(dest, fmt.Sprintf("qemu-img convert -O raw %s %s && rm -f %s",
+			rawOut, rawErr := sshMigrator(dest, fmt.Sprintf("qemu-img convert -f qcow2 -O raw %s %s && rm -f %s",
 				shellQuote(remoteScpDest), shellQuote(destPath), shellQuote(remoteScpDest)), "")
 			if rawErr != nil {
 				rollback(fmt.Sprintf("raw conversion failed on target for %s", d.Target.Dev))
@@ -572,12 +601,6 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 		}
 		diskIdx++
 	}
-
-	// Clean up remaining temp files.
-	for _, f := range tmpFiles {
-		os.Remove(f)
-	}
-	tmpFiles = nil
 
 	// Remove backingStore elements from the XML (flattened by qemu-img convert).
 	for {
@@ -610,13 +633,8 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 	setMigStatus("define", 90, "Defining VM on target")
 	logStep("defining VM on target")
 
-	defineXML := shellQuote("/tmp/" + vmName + "-define.xml")
-	out, err := sshMigrator(dest, "cat > "+defineXML, xmlStr)
-	if err != nil {
-		rollback("failed to send XML to target")
-		return fmt.Errorf("send XML to target: %s", out)
-	}
-	out, err = sshMigrator(dest, vc+" define "+defineXML+" && rm "+defineXML, "")
+	// sshd may hand over a socket, which cannot be opened again as /dev/stdin.
+	out, err := sshMigrator(dest, "cat | "+vc+" define /dev/stdin", xmlStr)
 	if err != nil {
 		rollback("virsh define failed on target")
 		return fmt.Errorf("virsh define on target: %s", out)
@@ -638,7 +656,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) erro
 	logStep("verifying VM on target")
 	verified := false
 	for i := 0; i < 10; i++ {
-		time.Sleep(2 * time.Second)
+		time.Sleep(migrationPoll)
 		stateOut, err := sshMigrator(dest, vc+" domstate "+shellQuote(vmName), "")
 		if err == nil && strings.TrimSpace(stateOut) == "running" {
 			verified = true

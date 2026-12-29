@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -65,14 +66,15 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 	var sourceDiskPaths []string
 	var uploadedVols []string // pool/name pairs so rollback can vol-delete
 	definedOnTarget := false
-	var tmpFiles []string
+	workDir, err := newMigrationDir()
+	if err != nil {
+		return fmt.Errorf("cannot create a folder for the disk copies: %w", err)
+	}
+	defer os.RemoveAll(workDir)
 
 	rollback := func(reason string) {
 		logStep("ROLLBACK: " + reason)
 		setMigStatus("failed", 0, "Rolling back: "+reason)
-		for _, f := range tmpFiles {
-			os.Remove(f)
-		}
 		if definedOnTarget {
 			exec.Command("virsh", "-c", uri, "destroy", finalVMName).Run()
 			exec.Command("virsh", "-c", uri, "undefine", finalVMName, "--nvram", "--managed-save", "--snapshots-metadata").Run()
@@ -115,7 +117,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 		// Wait up to 60s.
 		deadline := time.Now().Add(60 * time.Second)
 		for time.Now().Before(deadline) {
-			time.Sleep(2 * time.Second)
+			time.Sleep(migrationPoll)
 			if err := checkCancel(ctx); err != nil {
 				rollback("cancelled during shutdown")
 				return err
@@ -186,19 +188,18 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 		srcPath := d.Source.File
 		sourceDiskPaths = append(sourceDiskPaths, srcPath)
 		volName := vmName + "-" + d.Target.Dev + ".qcow2"
-		tmpQcow := "/tmp/" + vmName + "-" + d.Target.Dev + ".qcow2"
+		tmpQcow := filepath.Join(workDir, d.Target.Dev+".qcow2")
 
 		convertBase := 15 + (35*diskIdx)/diskCount
 		convertEnd := 15 + (35*(diskIdx+1))/diskCount
 		setMigStatus("convert", convertBase, fmt.Sprintf("Compressing %s (qemu-img convert -c)", d.Target.Dev))
 		logStep(fmt.Sprintf("converting %s → compact qcow2", srcPath))
 		start := time.Now()
-		if out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-c", "-O", "qcow2", srcPath, tmpQcow).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-f", diskFormat(d.Driver.Type), "-c", "-O", "qcow2", srcPath, tmpQcow).CombinedOutput(); err != nil {
 			os.Remove(tmpQcow)
 			rollback("qemu-img convert failed for " + d.Target.Dev)
 			return fmt.Errorf("qemu-img convert %s: %s", d.Target.Dev, strings.TrimSpace(string(out)))
 		}
-		tmpFiles = append(tmpFiles, tmpQcow)
 		fi, _ := os.Stat(tmpQcow)
 		sizeMB := int64(0)
 		if fi != nil {
@@ -215,7 +216,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 		// smaller. `qemu-img info --output=json` would be more
 		// robust but requires pulling encoding/json for one field,
 		// so use the raw --output=size path via `qemu-img measure`.
-		virtualBytes, err := sourceVirtualSize(srcPath)
+		virtualBytes, err := sourceVirtualSize(srcPath, diskFormat(d.Driver.Type))
 		if err != nil {
 			rollback("qemu-img info failed")
 			return err
@@ -330,7 +331,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 	verified := false
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
-		time.Sleep(2 * time.Second)
+		time.Sleep(migrationPoll)
 		s, _ := exec.CommandContext(ctx, "virsh", "-c", uri, "domstate", finalVMName).Output()
 		if strings.TrimSpace(string(s)) == "running" {
 			verified = true
@@ -471,8 +472,8 @@ func extractPoolPath(poolXML string) string {
 // sourceVirtualSize returns the virtual size in bytes for a qcow2 or
 // raw disk image by invoking `qemu-img info --output=json`. Used to
 // size the target volume before vol-upload.
-func sourceVirtualSize(path string) (uint64, error) {
-	out, err := exec.Command("qemu-img", "info", "--output=json", path).Output()
+func sourceVirtualSize(path, format string) (uint64, error) {
+	out, err := exec.Command("qemu-img", "info", "-f", format, "--output=json", path).Output()
 	if err != nil {
 		return 0, fmt.Errorf("qemu-img info: %w", err)
 	}
