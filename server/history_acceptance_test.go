@@ -324,6 +324,7 @@ type hostHistoryResponse struct {
 	Enabled bool               `json:"collection_enabled"`
 	Points  []historyViewPoint `json:"points"`
 	Last    int64              `json:"last_sample"`
+	Start   int64              `json:"retention_start"`
 }
 
 func (p *acceptanceProcess) sample(t *testing.T, id string, cpu float64) hostHistoryResponse {
@@ -498,7 +499,7 @@ func TestHistoryAcceptanceArtifactLifecycle(t *testing.T) {
 			observed := p.sample(t, "fixture", 25)
 			p.stop(t, false)
 			p = startAcceptance(t, binary, root, b, token, true)
-			if !acceptancePointsEqual(observed.Points, p.history(t, "fixture").Points) {
+			if !acceptancePointsEqual(observed.Points, p.history(t, "fixture"), time.Now()) {
 				t.Fatal("graceful restart lost history")
 			}
 			// Independently loaded checkpoint, not telemetry/API acknowledgement.
@@ -524,16 +525,17 @@ func TestHistoryAcceptanceArtifactLifecycle(t *testing.T) {
 			if !expectedTransient.recordHistory("fixture", time.Unix(transient.Last, 0), 75, 50, 0, 0) {
 				t.Fatal("transient expectation invalid")
 			}
-			pruneHistory(durableState, time.Now().Unix())
-			pruneHistory(expectedTransient.history, time.Now().Unix())
-			pruneHistory(killed.HostHistory, time.Now().Unix())
+			now := time.Now().Unix()
+			pruneHistory(durableState, now)
+			pruneHistory(expectedTransient.history, now)
+			pruneHistory(killed.HostHistory, now)
 			if !reflect.DeepEqual(killed.HostHistory, durableState) && !reflect.DeepEqual(killed.HostHistory, expectedTransient.history) {
 				t.Fatal("SIGKILL changed full durable history outside accepted transient sample")
 			}
 			p = startAcceptance(t, binary, root, b, token, true)
 			recovered := p.history(t, "fixture")
 			for id, h := range killed.HostHistory.Hosts {
-				if !acceptancePointsEqual(acceptanceView(h), p.history(t, id).Points) {
+				if !acceptancePointsEqual(acceptanceView(h), p.history(t, id), time.Now()) {
 					t.Fatal("restarted API changed capped checkpoint")
 				}
 			}
@@ -555,11 +557,11 @@ func TestHistoryAcceptanceArtifactLifecycle(t *testing.T) {
 			}
 			restored := startAcceptance(t, binary, restoredRoot, restoreBackend, token, true)
 			for id, h := range snapshot.HostHistory.Hosts {
-				if !acceptancePointsEqual(acceptanceView(h), restored.history(t, id).Points) {
+				if !acceptancePointsEqual(acceptanceView(h), restored.history(t, id), time.Now()) {
 					t.Fatal("restored API changed capped history")
 				}
 			}
-			if !acceptancePointsEqual(expected.Points, restored.history(t, "fixture").Points) {
+			if !acceptancePointsEqual(expected.Points, restored.history(t, "fixture"), time.Now()) {
 				t.Fatal("isolated archive restore changed history")
 			}
 			restored.stop(t, false)
@@ -587,12 +589,43 @@ func TestHistoryAcceptanceArtifactLifecycle(t *testing.T) {
 	}
 }
 
-func acceptancePointsEqual(want, got []historyViewPoint) bool {
-	cut := historyCutoff(time.Now().Unix())
-	for len(want) > 0 && want[0].T < cut {
+// acceptancePointsEqual expires the expected points at the cutoff the server
+// used for this answer. The test's own clock may already be in the next bucket
+// when the answer is compared, so it only checks that the cutoff is current.
+func acceptancePointsEqual(want []historyViewPoint, got hostHistoryResponse, received time.Time) bool {
+	now := received.Unix()
+	if got.Start != historyCutoff(now) && got.Start != historyCutoff(now-5) {
+		return false
+	}
+	for len(want) > 0 && want[0].T < got.Start {
 		want = want[1:]
 	}
-	return reflect.DeepEqual(want, got)
+	return reflect.DeepEqual(want, got.Points)
+}
+
+func TestHistoryAcceptanceComparisonAcrossBucketBoundary(t *testing.T) {
+	boundary := time.Unix(1800000000, 0)
+	old := historyCutoff(boundary.Unix() - 1)
+	points := []historyViewPoint{{T: old, N: 1}, {T: old + historyBucketSeconds, N: 1}}
+	before := hostHistoryResponse{Points: points, Start: old}
+	after := hostHistoryResponse{Points: points[1:], Start: old + historyBucketSeconds}
+	for label, c := range map[string]struct {
+		got      hostHistoryResponse
+		received time.Time
+		equal    bool
+	}{
+		"answered and compared before":          {before, boundary.Add(-time.Second), true},
+		"answered before, compared after":       {before, boundary, true},
+		"answered and compared after":           {after, boundary, true},
+		"expired point still served":            {hostHistoryResponse{Points: points, Start: after.Start}, boundary, false},
+		"live point missing":                    {hostHistoryResponse{Points: points[1:], Start: old}, boundary.Add(-time.Second), false},
+		"cutoff of an earlier bucket":           {before, boundary.Add(time.Minute), false},
+		"cutoff of a bucket that has not begun": {after, boundary.Add(-time.Second), false},
+	} {
+		if acceptancePointsEqual(points, c.got, c.received) != c.equal {
+			t.Errorf("%s: want equal=%v", label, c.equal)
+		}
+	}
 }
 
 func acceptanceView(h hostHistory) []historyViewPoint {
