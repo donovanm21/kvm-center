@@ -65,7 +65,13 @@ export function subscribeToServerEvents(qc: QueryClient): () => void {
     const targets = INVALIDATION_MAP[type];
     if (!targets) return;
     for (const key of targets) {
-      qc.invalidateQueries({ queryKey: [...key] });
+      qc.invalidateQueries({
+        queryKey: [...key],
+        // A list that failed to load and has nothing to show stays at its
+        // error. A new request would put "Loading…" in its place, again with
+        // every event. The poll and a reconnect try again.
+        predicate: (q) => q.state.status !== 'error' || q.state.data !== undefined,
+      });
     }
   };
 
@@ -73,8 +79,16 @@ export function subscribeToServerEvents(qc: QueryClient): () => void {
     es.addEventListener(type, () => invalidate(type));
   }
 
+  let opened = false;
   es.onopen = () => {
     setSSEStatus('open');
+    if (opened) {
+      // Events of the time without a connection are not sent again.
+      for (const key of Object.values(INVALIDATION_MAP).flat()) {
+        qc.invalidateQueries({ queryKey: [...key] });
+      }
+    }
+    opened = true;
   };
 
   es.onerror = () => {
