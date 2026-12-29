@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -187,6 +188,32 @@ func (s *Store) FindUserByExternalID(providerID, subject string) *models.User {
 		}
 	}
 	return nil
+}
+
+// adoptRawGUID gives the account that earlier versions linked to the bytes of a
+// directory's GUID the text form of it. The bytes did not survive being saved:
+// those that are no text came back as U+FFFD, and the account was not found
+// again. Where that led to several accounts, the oldest is the real one.
+func (s *Store) adoptRawGUID(providerID, raw, subject string) {
+	if s.FindUserByExternalID(providerID, subject) != nil {
+		return
+	}
+	saved := string([]rune(raw))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found *models.User
+	at := 0
+	for _, u := range s.users {
+		for i, ext := range u.ExternalIDs {
+			if ext.ProviderID == providerID && (ext.Subject == raw || ext.Subject == saved) && (found == nil || u.CreatedAt.Before(found.CreatedAt)) {
+				found, at = u, i
+			}
+		}
+	}
+	if found != nil {
+		found.ExternalIDs = slices.Clone(found.ExternalIDs)
+		found.ExternalIDs[at].Subject = subject
+	}
 }
 
 // LinkExternalIdentity attaches an external identity to a local user. Safe
