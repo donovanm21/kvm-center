@@ -212,7 +212,13 @@ jobs:
         working-directory: demo/e2e
         run: |
           npm ci --no-audit --no-fund --loglevel=error
-          npx --no-install playwright install --with-deps chromium webkit
+          # The download sometimes hangs until the job limit. It takes about a
+          # minute, so give up on it sooner and try again.
+          for try in 1 2 3; do
+            timeout --kill-after=10 240 npx --no-install playwright install --with-deps chromium webkit && exit 0
+            echo "::warning::Browser download failed or hung (try $try of 3)"
+          done
+          exit 1
       - name: Record disposable database version
         env:
           MONGO_CONTAINER: ${{ job.services.mongo.id }}
