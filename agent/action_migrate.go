@@ -98,7 +98,7 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	setLiveMigrateActive(req.Params["migration_id"], vmTarget, dest, false)
 
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
+		msg := strings.TrimSpace(progressLine.ReplaceAllString(string(out), ""))
 		log.Printf("command failed: MIGRATE: %v — %s", err, msg)
 		respond(w, false, explainLiveFailure(msg))
 		return
@@ -173,6 +173,8 @@ func readLiveMigrationState(ctx context.Context, target string) (string, error) 
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
+
+var progressLine = regexp.MustCompile(`(?m)^Migration: \[.*\]\s*$`)
 
 var missingPoolPath = regexp.MustCompile(`no storage pool with matching target path '([^']*)'`)
 

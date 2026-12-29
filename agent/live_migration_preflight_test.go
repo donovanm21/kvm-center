@@ -115,3 +115,16 @@ func TestLiveMigrationFailureSaysWhatToDo(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelledLiveMigrationSaysSo(t *testing.T) {
+	w := httptest.NewRecorder()
+	handleMigrateWithChecks(w, models.CommandRequest{Action: "MIGRATE", Params: map[string]string{"destination": "192.0.2.20"}}, "fixture-vm",
+		func(context.Context, string) (string, error) { return "running", nil },
+		func(string, string) error { return nil },
+		func([]string, string, string, string) ([]byte, error) {
+			return []byte("Migration: [ 0.33 %]\nMigration: [17.33 %]\nerror: operation aborted: migration out: canceled by client\n"), errors.New("exit status 1")
+		})
+	if got := w.Body.String(); !strings.Contains(got, `"Cancelled. The VM stays on its host. (error: operation aborted: migration out: canceled by client)"`) {
+		t.Error(got)
+	}
+}
