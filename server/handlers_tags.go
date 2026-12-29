@@ -42,7 +42,7 @@ func vmDetailRoute(s *Store) http.Handler {
 			requirePerm(s, perm, handleVMTags(s)).ServeHTTP(w, r)
 			return
 		}
-		handleGetVMByUUID(s).ServeHTTP(w, r)
+		requirePerm(s, "vm.view", handleGetVMByUUID(s)).ServeHTTP(w, r)
 	})
 }
 

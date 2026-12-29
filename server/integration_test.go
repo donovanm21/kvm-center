@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -90,28 +89,8 @@ func buildTestMux(s *Store) *http.ServeMux {
 
 	// Hosts + VMs + telemetry. DELETE on /api/hosts/{id} matches v5.26.0.
 	mux.HandleFunc("/api/telemetry", handleTelemetry(s))
-	mux.HandleFunc("/api/hosts", handleGetHosts(s))
-	mux.HandleFunc("/api/hosts/", func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/maintenance/enter"):
-			requirePerm(s, "host.manage", http.HandlerFunc(handleMaintenanceEnter(s))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/maintenance/exit"):
-			requirePerm(s, "host.manage", http.HandlerFunc(handleMaintenanceExit(s))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/metrics"):
-			handleHostMetrics(s).ServeHTTP(w, r)
-		case r.Method == http.MethodDelete:
-			requirePerm(s, "host.manage", http.HandlerFunc(handleDeleteHost(s))).ServeHTTP(w, r)
-		default:
-			handleGetHost(s).ServeHTTP(w, r)
-		}
-	})
-	mux.HandleFunc("/api/vms", handleGetVMs(s))
-	mux.HandleFunc("/api/vms/snapshots", handleVMSnapshots(s))
+	registerInventoryRoutes(mux, s)
 	mux.Handle("/api/storage/browse", requirePerm(s, "storage.view", handleStorageBrowse(s)))
-
-	// Migrations.
-	mux.HandleFunc("/api/migrations", handleGetMigrations(s))
-	mux.HandleFunc("/api/migrations/record", handlePostMigration(s))
 
 	// API tokens (admin-scoped + self-service).
 	mux.Handle("/api/tokens", requirePerm(s, "user.manage", http.HandlerFunc(handleAPITokens(s))))

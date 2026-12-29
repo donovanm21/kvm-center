@@ -34,9 +34,9 @@ func TestHistoryAcceptanceSupportedComposition(t *testing.T) {
 	bootstrap := NewJSONBackend(path)
 	seed, _ := acceptanceSeed(t, bootstrap, path, false)
 	seed.mu.Lock()
-	seed.roles["fixture-role"].Permissions = append(seed.roles["fixture-role"].Permissions, "vm.view", "vm.edit", "host.manage")
+	seed.roles["fixture-role"].Permissions = append(seed.roles["fixture-role"].Permissions, "vm.view", "vm.edit", "host.manage", "storage.view")
 	seed.mu.Unlock()
-	token, _, err := seed.CreateAPIToken("composition acceptance", "fixture-reader", "user", time.Time{}, []string{"host.view", "user.manage", "vm.view", "vm.edit", "host.manage"})
+	token, _, err := seed.CreateAPIToken("composition acceptance", "fixture-reader", "user", time.Time{}, []string{"host.view", "user.manage", "vm.view", "vm.edit", "host.manage", "storage.view"})
 	if err != nil {
 		t.Fatal(err)
 	}

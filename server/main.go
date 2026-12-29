@@ -299,40 +299,7 @@ func main() {
 	// API routes.
 	mux.HandleFunc("/api/events", handleSSEEvents(hub))
 	mux.HandleFunc("/api/telemetry", handleTelemetry(store))
-	mux.HandleFunc("/api/hosts", handleGetHosts(store))
-	// Maintenance routes share the /api/hosts/ prefix; dispatch by suffix.
-	mux.HandleFunc("/api/hosts/", func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/maintenance/enter"):
-			requirePerm(store, "host.manage", http.HandlerFunc(handleMaintenanceEnter(store))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/maintenance/exit"):
-			requirePerm(store, "host.manage", http.HandlerFunc(handleMaintenanceExit(store))).ServeHTTP(w, r)
-		// v5.56.0 — operator-acknowledged "expected down" state.
-		// `clear` suffix must be checked before `expected-down` to avoid
-		// the prefix swallowing the more specific route.
-		case strings.HasSuffix(r.URL.Path, "/expected-down/clear"):
-			requirePerm(store, "host.manage", http.HandlerFunc(handleHostExpectedDownClear(store))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/expected-down"):
-			requirePerm(store, "host.manage", http.HandlerFunc(handleHostExpectedDownSet(store))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/history"):
-			requirePerm(store, "host.view", handleHostHistory(store)).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/metrics"):
-			handleHostMetrics(store).ServeHTTP(w, r)
-		// v5.58.0 — storage-pool lifecycle. Match before the generic
-		// DELETE catch-all so DELETE /api/hosts/<id>/storage/pools/<n>
-		// doesn't route to handleDeleteHost (which would 404 the host).
-		case strings.Contains(r.URL.Path, "/storage/pools"):
-			requirePerm(store, "storage.upload", http.HandlerFunc(handleStoragePools(store))).ServeHTTP(w, r)
-		case r.Method == http.MethodDelete:
-			requirePerm(store, "host.manage", http.HandlerFunc(handleDeleteHost(store))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/update-agent"):
-			requirePerm(store, "host.manage", http.HandlerFunc(handleUpdateAgent(store))).ServeHTTP(w, r)
-		case strings.HasSuffix(r.URL.Path, "/unretire"):
-			requirePerm(store, "host.manage", http.HandlerFunc(handleUnretireHost(store))).ServeHTTP(w, r)
-		default:
-			handleGetHost(store).ServeHTTP(w, r)
-		}
-	})
+	registerInventoryRoutes(mux, store)
 	// v5.54.0 — list deny-listed (retired) host_ids. Settings → TLS
 	// surfaces this so an operator can see what's blocking telemetry
 	// + offer an Unretire button.
@@ -429,17 +396,8 @@ func main() {
 	mux.Handle("/api/admin/system-health", requirePerm(store, "user.manage", handleSystemHealth(store, clusterCA, reloader, grantSigner)))
 	mux.Handle("/api/ca/hypervisors", requirePerm(store, "tls.manage", http.HandlerFunc(handleCAHypervisors(store, clusterCA))))
 	mux.Handle("/api/ca/hypervisors/", requirePerm(store, "tls.manage", http.HandlerFunc(handleCARevoke(store))))
-	mux.HandleFunc("/api/vms", handleGetVMs(store))
-	mux.HandleFunc("/api/vms/snapshots", handleVMSnapshots(store))
-	mux.HandleFunc("/api/vms/screenshot", handleVMScreenshot(store))
 	mux.Handle("/api/vms/notes", requirePerm(store, "vm.edit", http.HandlerFunc(handleVMNotes(store))))
 	mux.Handle("/api/vms/console-token", requirePerm(store, "vm.console", http.HandlerFunc(handleConsoleToken(store))))
-	// Per-UUID VM detail (v5.33.7). Registered with trailing slash so
-	// Go's ServeMux treats it as a subtree match — the more-specific
-	// exact routes above (snapshots/screenshot/notes/console-token)
-	// still win. Anything else under /api/vms/<...>/ is interpreted
-	// as a UUID lookup.
-	mux.Handle("/api/vms/", vmDetailRoute(store))
 	mux.Handle("/api/tags", requirePerm(store, "vm.view", handleTags(store)))
 	// Server-proxied console (v5.0.4+): noVNC HTML and the VNC WebSocket
 	// both ride through the server's HTTPS origin so every hit is
@@ -447,7 +405,6 @@ func main() {
 	// URL with someone who doesn't carry that cookie does nothing.
 	mux.Handle("/api/console/", requirePerm(store, "vm.console", http.HandlerFunc(handleConsolePage(store))))
 	mux.Handle("/api/console-ws/", requirePerm(store, "vm.console", http.HandlerFunc(handleConsoleWSProxy(store))))
-	mux.HandleFunc("/api/storage", handleGetStorage(store))
 	mux.Handle("/api/storage/browse", requirePerm(store, "storage.view", http.HandlerFunc(handleStorageBrowse(store))))
 	mux.Handle("/api/storage/upload", requirePerm(store, "storage.upload", http.HandlerFunc(handleStorageUpload(store))))
 	mux.Handle("/api/storage/file", requirePerm(store, "storage.delete", http.HandlerFunc(handleStorageDelete(store))))
@@ -472,14 +429,11 @@ func main() {
 	mux.Handle("/api/command/cancel", requirePerm(store, models.PermVMLifecycle, http.HandlerFunc(handleCommandCancel(store))))
 	mux.Handle("/api/guest-grow", requirePerm(store, "vm.edit", http.HandlerFunc(handleGuestGrow(store))))
 	mux.HandleFunc("/api/guest-telemetry", handleGuestTelemetry(store))
-	mux.HandleFunc("/api/migrations", handleGetMigrations(store))
-	mux.HandleFunc("/api/migrations/record", handlePostMigration(store))
 	mux.Handle("/api/migrations/cancel", requirePerm(store, "vm.migrate", http.HandlerFunc(handleCancelMigration(store))))
 	// Force-fail (v5.32.18): admin-only escape hatch when the normal
 	// cancel path refuses. Does NOT talk to the agent — operator has
 	// presumably resolved the VM state manually.
 	mux.Handle("/api/migrations/force-fail", requirePerm(store, "user.manage", http.HandlerFunc(handleForceFailMigration(store))))
-	mux.HandleFunc("/api/migrate-status", handleMigrateStatus(store))
 	mux.HandleFunc("/api/kvm-tools/version", handleKVMToolsVersion)
 	mux.Handle("/api/kvm-tools/update", requirePerm(store, "vm.edit", http.HandlerFunc(handleKVMToolsUpdate(store))))
 

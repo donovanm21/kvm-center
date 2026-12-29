@@ -538,7 +538,7 @@
     "Schema": "synthetic-supported-composition-v1",
     "Source": "6db8c7237bd7cf507532391c0dc0c2e36a70f696",
     "Collection": "roles",
-    "DataSHA256": "2c65bb2e8144e16e605cdbb76326f3bba5314aed14aae2a7c1cacad76232d420",
+    "DataSHA256": "17ac7ac17d796b092a84f1661354939cf9ae83f2e8bc43ca3c4cc00d1642c353",
     "IndexSHA256": "44d49651768495c7d37103dc9db759da2335ec4de93e5d82eb82058131a736e0",
     "DocumentIDs": [
       "fixture-role"
