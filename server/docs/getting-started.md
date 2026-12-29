@@ -197,19 +197,22 @@ all times, but a release that requires (e.g.) a one-off
 The control plane bootstraps a self-signed leaf cert into
 `/var/lib/kvm-center/tls/` on first boot. Defaults:
 
-- **Server leaf:** 1 year, auto-renewed silently when the
-  remaining lifetime drops below 30 days.
-- **Cluster CA** (`/var/lib/kvm-center/ca/`): 10 years, signs all
-  hypervisor leaves.
-- **Hypervisor leaves:** 1 year, agents request renewal at the
-  90-day mark via the same enrollment endpoint.
+- **Server certificate:** 10 years. **Settings → TLS** makes a new
+  one or takes your own.
+- **Cluster CA** (`/var/lib/kvm-center/ca/`): 10 years, signs the
+  certificates of all hypervisors.
+- **Hypervisor certificates:** 1 year. They are **not** renewed
+  automatically: run `install.sh` on the host again with a new
+  enrollment token, or approve its request, before the year is over.
+  After that the server refuses the host's reports and the host goes
+  offline. Its VMs keep running.
 
-The expiry watcher (System Health → TLS) warns ~30 days out for
-each class. **Replacing a self-signed leaf with an operator cert**
-means setting `KVM_CENTER_TLS_CERT` + `KVM_CENTER_TLS_KEY` in
-`.env`, restarting the server, and re-accepting the cert in any
-browser bookmarks. Agents trust the server's cert via the cluster
-CA only, so a leaf rotation does not require fleet action.
+**System Health** and the notifications warn 30 days before a server
+or hypervisor certificate expires, and 180 days before the CA does.
+Certificates from files, for example of Let's Encrypt, are described
+in **Deployment**. When the server gets another certificate, agents
+need no change, unless you made them check it with
+`KVM_CENTER_AGENT_VERIFY_TLS=1`: then they must trust the new one.
 
 ## 5. Configure notifications + metrics (optional)
 

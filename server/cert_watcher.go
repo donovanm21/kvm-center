@@ -127,7 +127,7 @@ func runExpiryCheck(store *Store, reloader *CertReloader, ca *ClusterCA, state *
 			store.fireNotification(&models.NotificationEvent{
 				Type:     NotifyHypervisorCertExpiring,
 				Title:    titleFor("Hypervisor certificate ("+hc.HostID+")", sev),
-				Message:  "Hypervisor " + hc.HostID + " cert expires in " + strconv.Itoa(days) + " days (" + hc.NotAfter.UTC().Format("2006-01-02") + "). Migrations to/from this host will fail after expiry — re-run the enroll flow before then.",
+				Message:  "Hypervisor " + hc.HostID + " cert expires in " + strconv.Itoa(days) + " days (" + hc.NotAfter.UTC().Format("2006-01-02") + "). After that its reports are refused and migrations to and from it fail. Enrol the host again before then.",
 				Resource: "hypervisor:" + hc.HostID,
 				Severity: sev,
 				Detail: map[string]string{
