@@ -568,7 +568,7 @@ func main() {
 	// already have HTTPS access. Returns plaintext.
 	mux.HandleFunc("/api/agents/ssh-known-hosts", handleAgentSSHKnownHosts(store))
 	// v5.55.4 — fleet-wide kvm-migrator authorized_keys. Agents poll
-	// this hourly and overwrite their local authorized_keys so a new
+	// this every minute and overwrite their local authorized_keys so a new
 	// host is trusted across the fleet on its first telemetry tick.
 	mux.HandleFunc("/api/agents/migrator-authorized-keys", handleAgentMigratorAuthorizedKeys(store))
 	// Database backend status + migration (v5.1+). Gated on user.manage;

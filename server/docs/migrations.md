@@ -112,10 +112,15 @@ management VLAN, but flagged as a hardening item in the v5.32 review.
 
 **Settings → General → Strict SSH host-key checking.** Flip the
 toggle on to make agents dial with `StrictHostKeyChecking=yes`.
-Operators must populate `/var/lib/kvm-migrator/.ssh/known_hosts`
-on every agent **before** flipping the flag — otherwise SSH
-migrations refuse with "host key verification failed" on the first
-unrecognized destination.
+The agents report the SSH host keys of their hosts, and every agent
+fetches the whole list from the server once a minute into
+`/var/lib/kvm-migrator/.ssh/known_hosts`. Don't edit that file: it is
+overwritten. To add keys of your own, send them to the server with
+`PUT /api/admin/ssh-known-hosts` and `{"content": "<lines of known_hosts>"}`.
+
+The keys with which the hosts sign in to each other spread the same way.
+SSH migrations with a new host work about two minutes after it is
+enrolled.
 
 The setting threads through `Features.SSHStrictHostKeyChecking` →
 `/api/command` params (`strict_host_key=yes`) → agent's
