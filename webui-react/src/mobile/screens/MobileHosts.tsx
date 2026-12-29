@@ -24,7 +24,7 @@ export function MobileHosts() {
     <div className="m-screen" data-testid="mobile-hosts">
       <div className="m-screen-h">
         <h1 className="m-h1">Hosts</h1>
-        <p className="m-sub">{hosts.data ? `${hosts.data.length} in cluster` : 'Loading…'}</p>
+        <p className="m-sub">{hosts.data ? `${hosts.data.length} in cluster` : hosts.error ? 'Unavailable' : 'Loading…'}</p>
       </div>
 
       <input
@@ -37,9 +37,9 @@ export function MobileHosts() {
       />
 
       {hosts.isLoading && <div className="m-placeholder">Loading hosts…</div>}
-      {hosts.error && <div className="m-error">Failed to load hosts.</div>}
-      {!hosts.isLoading && list.length === 0 && (
-        <div className="m-placeholder">No hosts match.</div>
+      {hosts.error && <div className="m-error">Failed to load hosts.{hosts.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}
+      {hosts.data && list.length === 0 && (
+        <div className="m-placeholder">{hosts.data.length === 0 ? 'No hosts yet.' : 'No hosts match.'}</div>
       )}
 
       <div className="m-section">

@@ -32,12 +32,12 @@ export function MobileActivity() {
     <div className="m-screen" data-testid="mobile-activity">
       <div className="m-screen-h">
         <h1 className="m-h1">Activity</h1>
-        <p className="m-sub">Most recent {events.length} of {q.data?.total ?? 0} events.</p>
+        <p className="m-sub">{q.data ? `Most recent ${events.length} of ${q.data.total} events.` : q.error ? 'Unavailable' : 'Loading…'}</p>
       </div>
 
       {q.isLoading && <div className="m-placeholder">Loading…</div>}
-      {q.error && <div className="m-error">Failed to load audit log.</div>}
-      {!q.isLoading && events.length === 0 && (
+      {q.error && <div className="m-error">Failed to load audit log.{q.data ? ' Showing the last known events.' : ' Refresh the page to retry.'}</div>}
+      {q.data && events.length === 0 && (
         <div className="m-placeholder">No audit events yet.</div>
       )}
 

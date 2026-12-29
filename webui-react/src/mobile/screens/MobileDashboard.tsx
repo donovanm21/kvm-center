@@ -32,10 +32,10 @@ export function MobileDashboard() {
       </div>
 
       <div className="m-stats">
-        <Stat label="Hosts online" value={`${onlineHosts}/${hostList.length}`} foot={`${hostList.length - onlineHosts} offline`} />
-        <Stat label="VMs running" value={`${runningVMs}/${vmList.length}`} foot={`${vmList.length - runningVMs} stopped`} />
-        <Stat label="Active migrations" value={String(activeMigs)} foot={activeMigs ? 'in progress' : 'idle'} />
-        <Stat label="Total VMs" value={String(vmList.length)} foot="across cluster" />
+        <Stat label="Hosts online" value={hosts.data ? `${onlineHosts}/${hostList.length}` : '—'} foot={foot(hosts, `${hostList.length - onlineHosts} offline`)} />
+        <Stat label="VMs running" value={vms.data ? `${runningVMs}/${vmList.length}` : '—'} foot={foot(vms, `${vmList.length - runningVMs} stopped`)} />
+        <Stat label="Active migrations" value={migrations.data ? String(activeMigs) : '—'} foot={foot(migrations, activeMigs ? 'in progress' : 'idle')} />
+        <Stat label="Total VMs" value={vms.data ? String(vmList.length) : '—'} foot={foot(vms, 'across cluster')} />
       </div>
 
       <div className="m-section">
@@ -44,8 +44,8 @@ export function MobileDashboard() {
           {recentMigs.length > 0 && <Link to="/m/activity">View all</Link>}
         </div>
         {migrations.isLoading && <div className="m-placeholder">Loading…</div>}
-        {migrations.error && <div className="m-error">Failed to load migrations.</div>}
-        {!migrations.isLoading && recentMigs.length === 0 && (
+        {migrations.error && <div className="m-error">Failed to load migrations.{migrations.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}
+        {migrations.data && recentMigs.length === 0 && (
           <div className="m-placeholder">No migrations yet.</div>
         )}
         {recentMigs.map((m) => (
@@ -62,6 +62,13 @@ export function MobileDashboard() {
       </div>
     </div>
   );
+}
+
+// What to say under a count: nothing is known before the first answer, and after
+// a failed refresh the count is an old one.
+function foot(q: { data: unknown; error: unknown }, known: string): string {
+  if (q.data) return q.error ? 'last known; refresh failed' : known;
+  return q.error ? 'unavailable' : 'loading…';
 }
 
 function Stat({ label, value, foot }: { label: string; value: string; foot?: string }) {
