@@ -1010,7 +1010,7 @@ func releaseMigrationPoller(id string) {
 	delete(migrationPollerClaims.m, id)
 }
 
-var (
+const (
 	migrationPollInterval = time.Second
 	// How long an agent may take from accepting a migration to reporting it.
 	migrationStartGrace = 30 * time.Second
@@ -1019,6 +1019,10 @@ var (
 // migration record. Stops when the agent reports the migration is no
 // longer Active, or after a 90-minute safety net.
 func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr string) {
+	pollMigrationStatusEvery(store, rec, agentAddr, migrationPollInterval, migrationStartGrace)
+}
+
+func pollMigrationStatusEvery(store *Store, rec *models.MigrationRecord, agentAddr string, interval, startGrace time.Duration) {
 	if !claimMigrationPoller(rec.ID) {
 		log.Printf("migration-poller: already polling id=%s vm=%s — second claim refused", rec.ID, rec.VMName)
 		return
@@ -1045,7 +1049,7 @@ func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr st
 		case <-ctx.Done():
 			log.Printf("migration-poller: context cancelled mid-poll id=%s vm=%s", rec.ID, rec.VMName)
 			return
-		case <-time.After(migrationPollInterval):
+		case <-time.After(interval):
 		}
 		if !store.migrationRunning(rec) {
 			return // the agent refused it, or reported its end another way
@@ -1073,7 +1077,7 @@ func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr st
 				finalizeMigration(store, rec, "failed", "the agent no longer reports this migration; check on which host the VM is")
 				return
 			}
-			if time.Since(started) > migrationStartGrace {
+			if time.Since(started) > startGrace {
 				finalizeMigration(store, rec, "failed", "the agent did not start this migration")
 				return
 			}

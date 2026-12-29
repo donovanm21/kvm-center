@@ -87,9 +87,6 @@ func TestRefusedOfflineMigrationEndsAtOnce(t *testing.T) {
 
 func pollFor(t *testing.T, report func(n int32) string) models.MigrationRecord {
 	t.Helper()
-	interval, grace := migrationPollInterval, migrationStartGrace
-	migrationPollInterval, migrationStartGrace = time.Millisecond, 100*time.Millisecond
-	defer func() { migrationPollInterval, migrationStartGrace = interval, grace }()
 	s, _, _ := affinityStore(t)
 	var n atomic.Int32
 	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -98,7 +95,7 @@ func pollFor(t *testing.T, report func(n int32) string) models.MigrationRecord {
 	defer agent.Close()
 	rec := &models.MigrationRecord{ID: "this", VMName: "one", SourceHost: "source", DestHost: "target", Mode: "offline", Status: "running"}
 	s.AddMigration(rec)
-	pollMigrationStatus(s, rec, strings.TrimPrefix(agent.URL, "http://"))
+	pollMigrationStatusEvery(s, rec, strings.TrimPrefix(agent.URL, "http://"), time.Millisecond, 100*time.Millisecond)
 	return theMigration(t, s)
 }
 
