@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, UnauthorizedError } from '@/api/client';
+import { useToast } from '@/hooks/useToast';
 import type { CurrentUser, MeResponse } from '@/types';
 
 interface AuthState {
@@ -29,6 +31,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [firstRun, setFirstRun] = useState(false);
 
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const signedOut = useCallback(() => {
+    qc.clear(); // The next user of this tab must not see what this one loaded.
+    setUser(null);
+    setPermissions([]);
+  }, [qc]);
+
   const refresh = useCallback(async () => {
     try {
       const d = await apiGet<MeResponse>('/api/auth/me');
@@ -37,8 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setFirstRun(false);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
-        setUser(null);
-        setPermissions([]);
+        signedOut();
         // Not authenticated — check whether any user exists at all so the
         // login page can flip into the first-run register flow.
         try {
@@ -53,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [signedOut]);
 
   useEffect(() => {
     void refresh();
@@ -104,12 +113,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await apiPost('/api/auth/logout');
-    } catch {
-      // ignore; local state reset is what matters
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) {
+        // The session goes on, and a reload would open it again.
+        toast('error', `You are still signed in, try again: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
     }
-    setUser(null);
-    setPermissions([]);
-  }, []);
+    signedOut();
+  }, [signedOut, toast]);
 
   const hasPerm = useCallback(
     (perm: string) => permissions.includes('admin') || permissions.includes(perm),
