@@ -157,52 +157,61 @@ func newMigrateProgressScanner(r io.Reader) *bufio.Scanner {
 	return s
 }
 
-// powerCycleForEdit shuts the VM down (ACPI with destroy fallback) and
-// returns without restarting. Used by EDIT_VM's allow_shutdown=true
-// path — caller runs the config change against the shut-off VM and
-// then restarts explicitly. Returns combined output + error from the
-// final wait state for caller logging.
-func powerCycleForEdit(vmTarget string) ([]byte, error) {
-	_, _ = exec.Command("virsh", "shutdown", vmTarget).CombinedOutput()
-	for i := 0; i < 30; i++ {
-		time.Sleep(2 * time.Second)
-		s, _ := exec.Command("virsh", "domstate", vmTarget).Output()
-		if strings.TrimSpace(string(s)) == "shut off" {
-			return nil, nil
-		}
+// powerCycleWait and powerCyclePoll are how long a guest has to shut down
+// before its power is cut, and how often that is looked at.
+var powerCycleWait, powerCyclePoll = time.Minute, 2 * time.Second
+
+// cutPower ends a VM whose guest did not shut down when asked. It reports
+// whether that was necessary: the guest may have finished at the last moment.
+func cutPower(vmTarget string) (cut bool, err error) {
+	_, err = localVirsh("destroy", vmTarget)
+	if state, _ := localVirsh("domstate", vmTarget); state != "shut off" {
+		return false, fmt.Errorf("the VM could not be stopped: %v", err)
 	}
-	// Guest ignored ACPI — force off.
-	out, err := exec.Command("virsh", "destroy", vmTarget).CombinedOutput()
-	time.Sleep(1 * time.Second)
-	return out, err
+	return err == nil, nil
 }
 
-// powerCycleVM performs a graceful shutdown → wait → start sequence so
-// qemu is re-spawned and picks up any --config-only EDIT_VM changes
-// (memory cap, vCPU max, etc). Graceful shutdown is attempted first via
-// ACPI; after 60 s of waiting we fall back to `virsh destroy` so the
-// operator isn't stuck behind a wedged guest. Returns combined stdout+
-// stderr from the start command for caller logging.
-func powerCycleVM(vmTarget string) ([]byte, error) {
-	// If already off, just start.
-	if state, _ := exec.Command("virsh", "domstate", vmTarget).Output(); strings.TrimSpace(string(state)) != "shut off" {
-		_, _ = exec.Command("virsh", "shutdown", vmTarget).CombinedOutput()
-		shutOff := false
-		for i := 0; i < 30; i++ {
-			time.Sleep(2 * time.Second)
-			s, _ := exec.Command("virsh", "domstate", vmTarget).Output()
-			if strings.TrimSpace(string(s)) == "shut off" {
-				shutOff = true
-				break
-			}
-		}
-		if !shutOff {
-			// Guest ignored ACPI (no agent, BSOD, etc). Force.
-			_, _ = exec.Command("virsh", "destroy", vmTarget).CombinedOutput()
-			time.Sleep(1 * time.Second)
+// powerCutNote tells the operator what they cannot see otherwise: data that
+// the guest had not written to its disk is lost.
+func powerCutNote(waited time.Duration) string {
+	return fmt.Sprintf("the guest did not shut down within %d seconds, so its power was cut", int(waited.Seconds()))
+}
+
+// shutDownVM shuts the VM down, by force when the guest does not react, and
+// says so in note. EDIT_VM with allow_shutdown=true changes the definition
+// after it and starts the VM itself.
+func shutDownVM(vmTarget string) (note string, err error) {
+	_, _ = localVirsh("shutdown", vmTarget)
+	for start := time.Now(); time.Since(start) < powerCycleWait; {
+		time.Sleep(powerCyclePoll)
+		if state, _ := localVirsh("domstate", vmTarget); state == "shut off" {
+			return "", nil
 		}
 	}
-	return exec.Command("virsh", "start", vmTarget).CombinedOutput()
+	cut, err := cutPower(vmTarget)
+	if cut {
+		note = powerCutNote(powerCycleWait)
+		log.Printf("%s: %s", vmTarget, note)
+	}
+	return note, err
+}
+
+// powerCycleVM shuts the VM down and starts it, so that qemu is spawned again
+// and picks up --config-only EDIT_VM changes (memory cap, vCPU max, etc).
+// Returns the output of the start command for the answer.
+func powerCycleVM(vmTarget string) ([]byte, error) {
+	note := ""
+	if state, _ := localVirsh("domstate", vmTarget); state != "shut off" {
+		var err error
+		if note, err = shutDownVM(vmTarget); err != nil {
+			return []byte(err.Error()), err
+		}
+	}
+	out, err := exec.Command("virsh", "start", vmTarget).CombinedOutput()
+	if note != "" {
+		out = append(bytes.TrimSpace(out), "; "+note...)
+	}
+	return out, err
 }
 
 // agentCommandPort is set by main() so on-demand telemetry refresh

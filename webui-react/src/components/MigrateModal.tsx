@@ -26,6 +26,11 @@ interface Check {
   warn?: boolean;
 }
 
+/** What happens to a guest that does not react to the shutdown request. */
+export const PowerCutWarning = ({ after }: { after: string }) => (
+  <>If the system in the VM has not shut down after {after}, its power is cut and unsaved data in it is lost.</>
+);
+
 interface Props {
   vm: VM;
   hosts: Host[];
@@ -402,6 +407,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
             (dramatically smaller transfer), copies to the target,{' '}
             {vm.state === 'stopped' ? 'and defines the VM there. It stays off.' : 'defines and starts it there.'}{' '}
             <strong style={{ color: '#4caf50' }}>Recommended for local storage.</strong>
+            {vm.state !== 'stopped' && <>{' '}<PowerCutWarning after="two minutes" /></>}
           </>
         ) : (
           <>

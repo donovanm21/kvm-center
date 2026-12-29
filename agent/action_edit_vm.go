@@ -152,7 +152,8 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 				// on. One click from their side.
 				if isRunning && req.Params["allow_shutdown"] == "true" {
 					log.Printf("edit_vm: allow_shutdown=true — power-cycling %s to raise vCPU cap to %s", vmTarget, v)
-					if _, pcErr := powerCycleForEdit(vmTarget); pcErr != nil {
+					note, pcErr := shutDownVM(vmTarget)
+					if pcErr != nil {
 						respond(w, false, "shutdown for vCPU cap raise failed: "+pcErr.Error())
 						return
 					}
@@ -182,6 +183,9 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 						return
 					}
 					msgs = append(msgs, "vcpus="+v+" (cap raised via shutdown+start)")
+					if note != "" {
+						msgs = append(msgs, note)
+					}
 					isRunning = true // VM is back up; keeps subsequent mem_mb path correct.
 				} else if isRunning {
 					// HTTP 200 (not 500) so the SPA's mutation sees
@@ -342,7 +346,7 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 // path for EDIT_VM when both vcpus AND mem_mb want a cap raise on a
 // running VM (operator set allow_shutdown=true). It does:
 //
-//  1. graceful shutdown (powerCycleForEdit — ACPI, force after 60s)
+//  1. graceful shutdown (shutDownVM — ACPI, force after 60s)
 //  2. setvcpus --maximum --config + setvcpus --config
 //  3. setmaxmem --config + setmem --config
 //  4. virsh start
@@ -358,7 +362,8 @@ func applyVCPUAndMemDuringOneCycle(vmTarget, vcpus, memMB string) (string, error
 	}
 	kib := fmt.Sprintf("%d", mbN*1024)
 	log.Printf("edit_vm: allow_shutdown=true + combo cap-raise — single shutdown cycle vcpus=%s mem_mb=%s", vcpus, memMB)
-	if _, pcErr := powerCycleForEdit(vmTarget); pcErr != nil {
+	note, pcErr := shutDownVM(vmTarget)
+	if pcErr != nil {
 		return "", fmt.Errorf("shutdown for combo cap-raise failed: %w", pcErr)
 	}
 	// vCPU max + apply
@@ -383,5 +388,9 @@ func applyVCPUAndMemDuringOneCycle(vmTarget, vcpus, memMB string) (string, error
 	if o, e := exec.Command("virsh", "start", vmTarget).CombinedOutput(); e != nil {
 		return "", fmt.Errorf("VM failed to restart after combo cap-raise: %s", strings.TrimSpace(string(o)))
 	}
-	return fmt.Sprintf("vcpus=%s + mem_mb=%s (combo cap-raise via single shutdown+start)", vcpus, memMB), nil
+	msg := fmt.Sprintf("vcpus=%s + mem_mb=%s (combo cap-raise via single shutdown+start)", vcpus, memMB)
+	if note != "" {
+		msg += ", " + note
+	}
+	return msg, nil
 }

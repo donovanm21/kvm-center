@@ -24,6 +24,8 @@ var (
 	imageDir         = "/var/lib/libvirt/images"
 	migrationWorkDir = "/var/tmp" // never memory, unlike /tmp on some hosts
 	migrationPoll    = 2 * time.Second
+	// migrationStopWait is how long a guest has to shut down before its power is cut.
+	migrationStopWait = 2 * time.Minute
 )
 
 // MigrationStatus tracks the progress of an in-flight offline migration.
@@ -38,6 +40,8 @@ type MigrationStatus struct {
 	StartedAt   int64  `json:"started_at,omitempty"`
 	Elapsed     int64  `json:"elapsed_s,omitempty"`
 	Error       string `json:"error,omitempty"`
+
+	powerCut string // not empty when the guest had to be stopped by force
 }
 
 var (
@@ -304,6 +308,9 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 			migStatus.Error = err.Error()
 			migStatus.Detail = "Migration failed: " + err.Error()
 		}
+		if migStatus.powerCut != "" {
+			migStatus.Detail += "; " + migStatus.powerCut
+		}
 		migStatus.Active = false
 		if migStatus.StartedAt > 0 {
 			migStatus.Elapsed = time.Now().Unix() - migStatus.StartedAt
@@ -388,7 +395,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 	return offlineMove{
 		vmName: vmName, finalName: vmName, discardSnapshots: opts.DiscardSnapshots,
 		log:         func(msg string) { log.Printf("offline-migrate %s→%s: %s", vmName, dest, msg) },
-		stopTimeout: 2 * time.Minute,
+		stopTimeout: migrationStopWait,
 		dst:         dst, undo: dst,
 		// The disk travels as compressed qcow2 in any case. To keep it raw, it is
 		// converted back on the destination.
