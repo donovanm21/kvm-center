@@ -10,8 +10,7 @@ export interface HostPCIDevice {
   address: string;
   type: string;
   description: string;
-  iommu_group: number;
-  in_use_by_vm?: string;
+  iommu_group: number; // -1: none
 }
 
 export interface Host {
