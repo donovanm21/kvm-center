@@ -24,7 +24,7 @@ orchestration. Operators interact through the React SPA or the
   telemetry.
 - **Lifecycle** — start / stop / restart / force-off / migrate /
   snapshot / revert / delete.
-- **Migrations** — live and offline, encrypted over mTLS with signed
+- **Migrations** — live and offline, encrypted, with signed
   authorization grants (v5.10 / v5.11).
 - **RBAC** — per-permission grants, built-in roles (Administrator /
   Operator / Viewer), group membership, external identity providers

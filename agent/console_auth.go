@@ -175,6 +175,10 @@ func ParseTelemetryReply(body []byte) {
 		CommandAuth   bool   `json:"command_auth"`
 
 		CommandAuthVersion int `json:"command_auth_version"`
+
+		MigrationCA     string `json:"migration_ca"`
+		MigrationCert   string `json:"migration_cert"`
+		MigrationCACert string `json:"migration_ca_cert"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
 		return
@@ -185,4 +189,5 @@ func ParseTelemetryReply(body []byte) {
 		version = max(1, min(reply.CommandAuthVersion, agentauth.Version))
 	}
 	SetCommandAuthVersion(version)
+	migrationTLSReply(reply.MigrationCA, reply.MigrationCert, reply.MigrationCACert)
 }

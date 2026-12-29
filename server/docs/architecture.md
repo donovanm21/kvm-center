@@ -62,7 +62,7 @@ one-time token; receives a leaf cert signed by the cluster CA.
 | Browser / CLI → Server | Session cookie or API token | HTTPS (self-signed or operator-provided cert) |
 | Agent → Server (telemetry) | Enrolment cert as TLS client certificate. Known hosts on older agents may report inventory without it | HTTPS:8190 — trusts self-signed CA via InsecureSkipVerify; the agent logs a warning at its start unless it is told to verify (see [Deployment](/docs/deployment)) |
 | Server → Agent (commands) | Requests signed with the shared fleet secret (see Deployment) | HTTP:8081 |
-| Agent ↔ Agent (migration data) | mTLS with cluster-CA-signed leaf certs + Ed25519-signed per-migration grant | qemu+tls on :16514 + data on 49152-49215 |
+| Agent ↔ Agent (migration data) | mTLS with cluster-CA-signed leaf certs + Ed25519-signed per-migration grant | qemu+tls on :16514. Live migrations also use 49152-49215, from QEMU to QEMU, with TLS certificates of their own |
 
 ## Data flow: a live migration
 
@@ -81,7 +81,8 @@ one-time token; receives a leaf cert signed by the cluster CA.
    fires on "prepare begin" and dials the local agent's
    `/grant-active?vm=<name>` to confirm the migration was authorised.
    Non-zero exit aborts libvirtd's acceptance.
-7. QEMU streams the VM state over the mTLS-authenticated channel.
+7. QEMU streams the VM state to the other QEMU over TLS (`--tls`, see
+   [Migrations](/docs/migrations#encryption-of-live-migrations)).
 8. Source definition is removed via `--undefinesource`.
 
 Audit trail: `migration.grant.issue` (server) → `migration.start`

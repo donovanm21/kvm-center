@@ -462,6 +462,9 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 			Summary:  "Agent reports without a valid enrolment certificate; upgrade the agent, or re-enrol the host",
 		})
 	}
+	if store.migrationCA != nil {
+		probs = append(probs, store.streamTLSProblems()...)
+	}
 	// Enrolment certificates that run out. Nothing renews them by itself.
 	for _, c := range store.listHypervisorCerts() {
 		days := daysUntil(c.NotAfter, nowT)

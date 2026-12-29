@@ -84,6 +84,10 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	if req.Params["copy_storage"] == "true" {
 		args = append(args, "--copy-storage-all")
 	}
+	encrypted := req.Params["stream_tls"] == "yes"
+	if encrypted {
+		args = append(args, "--tls")
+	}
 	args = append(args, vmTarget, uri)
 	// v5.32.9: mark the shared MigrationStatus.Active=true so
 	// /self-update + bootstrap.sh --update-agents refuse to restart
@@ -109,6 +113,9 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	// gRPC frames already carried granular progress.
 	log.Printf("command ok: MIGRATE vm=%s (virsh progress lines suppressed in response)", vmTarget)
 	done := "live migration completed"
+	if !encrypted {
+		done += "; its memory was sent unencrypted, because a host has no certificate for this yet"
+	}
 	if autostart {
 		_, autostartErr = tlsVirsh(context.Background(), uri)("autostart", vmTarget)
 	}

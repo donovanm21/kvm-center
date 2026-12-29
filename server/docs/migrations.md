@@ -7,8 +7,8 @@ order: 50
 # Migrations
 
 kvm-center supports live and offline migration between any two
-enrolled hypervisors. Live migrations stream the running VM state
-over mTLS; offline migrations ship a compressed disk, then define the
+enrolled hypervisors. Live migrations stream the running VM
+from one QEMU to the other (see [Encryption](#encryption-of-live-migrations)); offline migrations ship a compressed disk, then define the
 VM on the target.
 
 An offline migration keeps the VM's state. A running VM is shut down,
@@ -68,6 +68,31 @@ The Migrate modal surfaces a Transport toggle (**Auto / mTLS
 (Recommended) / SSH (Legacy)**). Auto picks mTLS when both hosts are
 ready. The migration record's **Transport** column reflects what
 actually ran.
+
+## Encryption of live migrations
+
+The transport protects the connection between the libvirt daemons and
+decides which host may migrate to which. The memory of the VM, and its
+disks if they are copied, travel beside it on the ports 49152–49215. QEMU
+encrypts them, and checks the other side, when both hosts have a
+certificate for it.
+
+The agents fetch these certificates from the server by themselves and
+renew them. They are in `/etc/pki/qemu`, valid for 90 days, and come from
+a CA that is used for nothing else, because QEMU can read the key. Nothing
+has to be set up or restarted. Until both hosts have one, for example
+while an agent is not upgraded, a live migration is **not encrypted**. The
+result of the migration and **System Health** say so.
+
+The agent changes nothing if `/etc/pki/qemu` holds certificates from
+somewhere else, or if libvirt is told to use others
+(`/etc/pki/libvirt-migrate`, or `default_tls_x509_cert_dir` and
+`migrate_tls_x509_cert_dir` in `qemu.conf`). To do without encryption, set
+`KVM_CENTER_MIGRATION_TLS=0` in `/etc/kvm-center/agent.env` and restart
+the agent.
+
+Offline migrations send the disks over the transport itself, which is
+always encrypted.
 
 ## Grants (v5.11+)
 

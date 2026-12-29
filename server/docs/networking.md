@@ -25,7 +25,7 @@ for bandwidth during migrations.
 |--------------|--------------|------------------------|-------|
 | 8081         | HTTP         | Control plane, other hypervisors | Commands. Every request is signed, but not encrypted: keep it inside the management network. |
 | 16514        | TCP (TLS)    | Other hypervisors      | libvirt mTLS control (migrations). |
-| 49152-49215  | TCP          | Other hypervisors      | QEMU migration data range. |
+| 49152-49215  | TCP          | Other hypervisors      | Memory and copied disks of live migrations, encrypted when both hosts have a certificate for it. |
 | 5900-59xx    | TCP          | Control plane (VNC proxy) | Per-VM VNC sockets, usually bound to localhost — kvm-center proxies them over 8081 so you don't expose them. |
 
 ### Guests (kvm-tools)

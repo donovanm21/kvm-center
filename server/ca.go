@@ -67,7 +67,7 @@ func EnsureClusterCA(dir string) (*ClusterCA, error) {
 		return nil, err
 	}
 	if fresh {
-		if err := generateCA(certPath, keyPath); err != nil {
+		if err := generateCA(certPath, keyPath, "kvm-center cluster CA"); err != nil {
 			return nil, err
 		}
 	}
@@ -97,7 +97,7 @@ func lostFileError(lost, left string) error {
 	return fmt.Errorf("%s is missing, but %s exists: restore it from a backup. Only if this server was never used, or every hypervisor and guest will be enrolled again, move %s away and start the server to get a new pair", lost, left, left)
 }
 
-func generateCA(certPath, keyPath string) error {
+func generateCA(certPath, keyPath, name string) error {
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return fmt.Errorf("ca keygen: %w", err)
@@ -110,7 +110,7 @@ func generateCA(certPath, keyPath string) error {
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
-			CommonName:   "kvm-center cluster CA",
+			CommonName:   name,
 			Organization: []string{"KVM Center"},
 		},
 		NotBefore:             now.Add(-5 * time.Minute),
@@ -207,18 +207,8 @@ func (c *ClusterCA) Pool() *x509.CertPool {
 // SAN list so peers can connect by either hostname or IP and still
 // pass libvirt's hostname-check TLS verification.
 func (c *ClusterCA) SignHypervisorCSR(csrPEM []byte, hostID string, dnsNames, ipAddrs []string) (certPEM []byte, serialHex, fingerprint string, notBefore, notAfter time.Time, err error) {
-	block, _ := pem.Decode(csrPEM)
-	if block == nil {
-		err = errors.New("csr not PEM")
-		return
-	}
-	csr, perr := x509.ParseCertificateRequest(block.Bytes)
-	if perr != nil {
-		err = fmt.Errorf("parse csr: %w", perr)
-		return
-	}
-	if perr := csr.CheckSignature(); perr != nil {
-		err = fmt.Errorf("csr signature invalid: %w", perr)
+	csr, err := parseCSR(csrPEM)
+	if err != nil {
 		return
 	}
 	serial, serr := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
@@ -262,6 +252,21 @@ func (c *ClusterCA) SignHypervisorCSR(csrPEM []byte, hostID string, dnsNames, ip
 	serialHex = fmt.Sprintf("%x", serial)
 	fingerprint = fingerprintSHA256(der)
 	return
+}
+
+func parseCSR(csrPEM []byte) (*x509.CertificateRequest, error) {
+	block, _ := pem.Decode(csrPEM)
+	if block == nil {
+		return nil, errors.New("csr not PEM")
+	}
+	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse csr: %w", err)
+	}
+	if err := csr.CheckSignature(); err != nil {
+		return nil, fmt.Errorf("csr signature invalid: %w", err)
+	}
+	return csr, nil
 }
 
 func fingerprintSHA256(der []byte) string {
