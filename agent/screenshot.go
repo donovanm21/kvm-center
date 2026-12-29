@@ -44,7 +44,7 @@ var (
 func handleVMScreenshot(w http.ResponseWriter, r *http.Request) {
 	vmName := strings.TrimPrefix(r.URL.Path, "/screenshot/")
 	vmName = strings.TrimSpace(vmName)
-	if vmName == "" || strings.ContainsAny(vmName, "/\\..") {
+	if vmName == "" || strings.Contains(vmName, "/") {
 		http.Error(w, "invalid vm name", http.StatusBadRequest)
 		return
 	}
@@ -90,7 +90,7 @@ func captureVMScreenshot(vmName string) ([]byte, error) {
 	tmp.Close()
 	defer os.Remove(path)
 
-	cmd := exec.Command("virsh", "screenshot", vmName, "--file", path)
+	cmd := exec.Command("virsh", "screenshot", "--file", path, "--", vmName)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("virsh screenshot failed: %s", strings.TrimSpace(string(out)))
