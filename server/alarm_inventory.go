@@ -10,6 +10,7 @@ import (
 	"kvm-center/internal/models"
 	"math"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 )
@@ -41,6 +42,7 @@ func validateAlarmInventory(d *persistData) error {
 			continue
 		}
 		seen := map[string]bool{}
+		named := map[string]*models.VM{}
 		for id, h := range d.Hosts {
 			if h == nil {
 				return errors.New("unsupported alarms: null host")
@@ -76,10 +78,14 @@ func validateAlarmInventory(d *persistData) error {
 						return errors.New("unsupported alarms: ambiguous VM identity")
 					}
 					key := strings.ToLower(v.Name)
-					if seen[key] {
-						return errors.New("unsupported alarms: conflicting VM name targets")
+					// During a migration both hosts report the VM. That is one
+					// target, unlike two VMs with the same name.
+					if other := named[key]; other != nil && (v.UUID == "" || !strings.EqualFold(other.UUID, v.UUID)) {
+						hosts := []string{other.HostID, id}
+						sort.Strings(hosts)
+						return fmt.Errorf("unsupported alarms: %q needs one VM per name, but there is a VM %q on %s and another on %s", a.Name, v.Name, hosts[0], hosts[1])
 					}
-					seen[key] = true
+					named[key] = v
 					switch strings.ToLower(string(v.State)) {
 					case "", "running", "stopped", "paused", "crashed", "unknown":
 					default:

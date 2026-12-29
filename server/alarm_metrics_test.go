@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"go.mongodb.org/mongo-driver/bson"
 	"kvm-center/internal/models"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -171,6 +174,75 @@ func TestPoolVMAlarmPausedTargetsAndScope(t *testing.T) {
 		t.Fatal("removed targets retained")
 	}
 }
+
+// During a migration both hosts report the VM. It is one target, which runs
+// when it runs on either host, and no host's report may be refused for it.
+func TestAlarmOfAMigratingVM(t *testing.T) {
+	s := newTestStore(t)
+	s.mu.Lock()
+	for _, id := range []string{"src", "dst"} {
+		s.hosts[id] = &models.Host{ID: id, IP: "192.0.2.1", AgentPort: 8081}
+	}
+	s.mu.Unlock()
+	alarm := &models.Alarm{ID: "a", Name: "stopped", Enabled: true, Metric: alarmVMStopped, Severity: "warning"}
+	if err := s.SetResourceAlarms([]*models.Alarm{alarm}); err != nil {
+		t.Fatal(err)
+	}
+	report := func(host, uuid string, state models.VMState) *httptest.ResponseRecorder {
+		p := models.TelemetryPayload{HostID: host, Timestamp: time.Now(), VMs: []models.VM{{UUID: uuid, Name: "web", State: state, Autostart: true}}}
+		body, _ := json.Marshal(p)
+		w := httptest.NewRecorder()
+		handleTelemetry(s)(w, httptest.NewRequest(http.MethodPost, "/api/telemetry", bytes.NewReader(body)))
+		return w
+	}
+	problem := func() string {
+		for _, p := range computeProblems(s, nil, nil) {
+			if p.Resource == "host/dst" && strings.Contains(p.Summary, "refused") {
+				return p.Summary
+			}
+		}
+		return ""
+	}
+	for i, step := range []struct {
+		src, dst models.VMState
+		events   string
+	}{
+		{models.VMRunning, models.VMPaused, ""},
+		{models.VMPaused, models.VMRunning, ""},
+		{models.VMStopped, models.VMStopped, "alarm.fired"},
+		{models.VMStopped, models.VMRunning, "alarm.cleared"},
+	} {
+		if w := report("src", "11111111-A", step.src); w.Code != http.StatusOK {
+			t.Fatal(i, w.Code, w.Body)
+		}
+		if w := report("dst", "11111111-a", step.dst); w.Code != http.StatusOK {
+			t.Fatal(i, w.Code, w.Body)
+		}
+		got := ""
+		for _, e := range s.evaluateResourceAlarms(time.Now()) {
+			got += e.Type
+		}
+		if got != step.events {
+			t.Errorf("step %d: events %q, want %q", i, got, step.events)
+		}
+	}
+	if _, err := s.ExportSnapshot(); err != nil {
+		t.Error("snapshot during a migration:", err)
+	}
+
+	// Another VM with the name is ambiguous. The host's reports are refused,
+	// and System Health has to say so: the host looks offline.
+	if w := report("dst", "22222222", models.VMRunning); w.Code != http.StatusConflict {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := problem(); !strings.Contains(got, `"web" on dst and another on src`) {
+		t.Errorf("problem %q", got)
+	}
+	if report("dst", "11111111-a", models.VMRunning); problem() != "" {
+		t.Errorf("problem after an accepted report: %q", problem())
+	}
+}
+
 func TestAlarmInventoryAmbiguityRefusedBeforeMutation(t *testing.T) {
 	s := NewStoreWithBackend(nil, t.TempDir()+"/state.json")
 	t.Cleanup(func() { s.saveWG.Wait() })

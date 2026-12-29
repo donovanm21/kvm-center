@@ -81,8 +81,14 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusForbidden, err.Error())
 			return
 		}
-		if err := store.ApplyTelemetry(&payload); err != nil {
-			writeError(w, http.StatusConflict, err.Error())
+		err = store.ApplyTelemetry(&payload)
+		store.noteReport(payload.HostID, err)
+		if err != nil {
+			if shouldLogTelemetry("refused|" + payload.HostID) {
+				log.Printf("telemetry: refused report for host=%q from %s: %v", payload.HostID, payload.IP, err)
+			}
+			// The reason can name another host. It is for the operator.
+			writeError(w, http.StatusConflict, "report refused; System Health on the server says why")
 			return
 		}
 		// Log once every 5 minutes per host instead of every tick, so
