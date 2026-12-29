@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -131,7 +132,7 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 // user matching the first successful bind, provisioning the account if
 // needed. Returns (nil, nil) when no provider matches so callers can map
 // it to a generic "invalid credentials" response.
-func tryLDAPLogin(store *Store, username, password string) (*models.User, error) {
+func tryLDAPLogin(store *Store, r *http.Request, username, password string) (*models.User, error) {
 	for _, p := range store.ListIDPs() {
 		if !p.Enabled || p.Kind != "ldap" || p.LDAP == nil {
 			continue
@@ -149,7 +150,7 @@ func tryLDAPLogin(store *Store, username, password string) (*models.User, error)
 			"email":              email,
 			"preferred_username": uname,
 		}
-		u, ferr := federatedLogin(store, full, claims)
+		u, ferr := federatedLogin(store, r, full, claims)
 		if ferr != nil {
 			return nil, ferr
 		}

@@ -102,7 +102,7 @@ func handleAuthRegister(store *Store) http.HandlerFunc {
 			return
 		}
 		setSessionCookie(w, r, sess)
-		store.AsyncSave()
+		auditAs(store, r, u.ID, u.Username, AuditUserCreate, "user/"+u.ID, map[string]string{"username": u.Username, "via": "first run"}, true, "")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user":        sanitizeUser(u),
 			"permissions": permListFromMap(effectivePermissions(store, u)),
@@ -142,7 +142,7 @@ func handleAuthLogin(store *Store) http.HandlerFunc {
 			// Fall through to any enabled LDAP/AD providers. Each is tried
 			// in order; first success wins. LDAP auth skips the local
 			// TOTP check because the directory is the authoritative source.
-			ldapUser, ldapErr := tryLDAPLogin(store, req.Username, req.Password)
+			ldapUser, ldapErr := tryLDAPLogin(store, r, req.Username, req.Password)
 			if ldapErr == nil && ldapUser != nil {
 				sess, err := store.CreateSession(ldapUser.ID, r.UserAgent())
 				if err != nil {
