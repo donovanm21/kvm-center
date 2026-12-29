@@ -285,6 +285,11 @@ func (l *CommandLog) replace(m map[string]*models.CommandLogEntry) {
 	l.entries = make(map[string]*models.CommandLogEntry, len(m))
 	for k, v := range m {
 		cp := *v
+		// The request that waited for this answer ended with the server. Let the
+		// reconciler ask the agent. (MongoDB returns no zero time.)
+		if cp.Outcome == "pending" && cp.InflightUntil.Year() <= 1 {
+			cp.InflightUntil = cp.SubmittedAt.Add(pendingReconcileAge)
+		}
 		l.entries[k] = &cp
 	}
 	l.enforceCap()
