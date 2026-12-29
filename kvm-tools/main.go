@@ -223,6 +223,7 @@ func initHTTPClient(serverURL string) {
 // in, but flipped to the canonical value when the server detects a
 // DMI UUID collision.
 func send(serverURL, uuid string) string {
+	rememberServerKey(serverURL)
 	p := collect(uuid)
 	if growGuest != nil && growGuest.VMUUID() == uuid {
 		if report, err := growGuest.Report(context.Background()); err == nil {
@@ -262,15 +263,15 @@ func send(serverURL, uuid string) string {
 	}
 	if reply.UpdateURL != "" {
 		log.Printf("kvm-tools: server requested self-update from %s", reply.UpdateURL)
-		if err := selfUpdate(reply.UpdateURL); err != nil {
+		if err := selfUpdate(serverURL, reply.UpdateURL); err != nil {
 			log.Printf("kvm-tools: self-update failed: %v", err)
 		}
 	}
 	return next
 }
 
-// selfUpdate downloads a new kvm-tools binary and replaces the
-// running executable.
+// selfUpdate downloads a new kvm-tools binary, checks that the server signed
+// it (see update.go) and replaces the running executable.
 //
 // Linux (and macOS): plain os.Rename() onto a running ELF works —
 // the kernel keeps the old inode alive for the running process, the
@@ -290,44 +291,15 @@ func send(serverURL, uuid string) string {
 // The Task Scheduler action at $BinPath then executes the new file.
 // The .old file stays on disk until the next install/update or a
 // reboot; the installer cleans it up.
-func selfUpdate(url string) error {
+func selfUpdate(serverURL, url string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("os.Executable: %w", err)
 	}
-	// Self-update binary downloads reuse httpClient — if we're talking
-	// to an HTTPS control plane the same skip-verify + warning applies
-	// to the binary fetch, and if the build portal is plain-HTTP nothing
-	// changes. Bump the timeout because binaries are bigger than JSON.
-	dlClient := *httpClient
-	dlClient.Timeout = 60 * time.Second
-	resp, err := dlClient.Get(url)
-	if err != nil {
-		return fmt.Errorf("download: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download status %d", resp.StatusCode)
-	}
-	// Write to a sibling tmp in the same directory so we can atomically
-	// rename onto the executable (mv across filesystems would fail).
+	// A sibling of the executable, so the rename below stays on one filesystem.
 	newPath := exe + ".new"
-	out, err := os.OpenFile(newPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
-	if err != nil {
-		return fmt.Errorf("create tmp: %w", err)
-	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
-		out.Close()
-		os.Remove(newPath)
-		return fmt.Errorf("write tmp: %w", err)
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(newPath)
-		return fmt.Errorf("close tmp: %w", err)
-	}
-	if err := os.Chmod(newPath, 0o755); err != nil {
-		os.Remove(newPath)
-		return fmt.Errorf("chmod: %w", err)
+	if err := downloadUpdate(serverURL, url, newPath); err != nil {
+		return err
 	}
 
 	if runtime.GOOS == "windows" {

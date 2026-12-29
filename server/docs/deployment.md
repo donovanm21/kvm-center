@@ -437,4 +437,5 @@ agent's `:8081` to the loopback interface only.
 The `kvmctl` CLI and in-guest kvm-tools default to skip-verify against
 the self-signed control plane; set `KVMCTL_VERIFY_TLS=1` or
 `KVM_TOOLS_VERIFY_TLS=1` to require certificate verification, mirroring
-the agent's `KVM_CENTER_AGENT_VERIFY_TLS=1`.
+the agent's `KVM_CENTER_AGENT_VERIFY_TLS=1`. Updates of kvm-tools are
+signed as well: a guest installs only what the server it first met has signed.

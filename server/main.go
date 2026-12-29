@@ -464,9 +464,10 @@ func main() {
 		if st, err := os.Stat(dir); err == nil && st.IsDir() {
 			mux.Handle("/downloads/", http.StripPrefix("/downloads/", http.FileServer(http.Dir(dir))))
 			log.Printf("downloads: serving %s under /downloads/", dir)
-			// C2: publish signed manifests for the agent binaries so
-			// self-update can verify them before swapping.
+			// C2: publish signed manifests for the agent and kvm-tools
+			// binaries so self-update can verify them before swapping.
 			signAgentBinaries(dir, grantSigner)
+			signGuestToolBinaries(dir, grantSigner)
 		} else {
 			log.Printf("downloads: KVM_CENTER_DOWNLOADS_DIR=%s is not a directory; /downloads/ disabled", dir)
 		}

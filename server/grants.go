@@ -11,10 +11,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"kvm-center/internal/downloadkey"
 	"kvm-center/internal/models"
 )
 
@@ -49,8 +51,9 @@ type GrantSigner struct {
 	mu        sync.RWMutex
 	priv      ed25519.PrivateKey
 	pub       ed25519.PublicKey
-	prevPub   ed25519.PublicKey // empty when no recent rotation
-	rotatedAt time.Time         // zero when no recent rotation
+	prevPub   ed25519.PublicKey      // empty when no recent rotation
+	rotatedAt time.Time              // zero when no recent rotation
+	rotations []downloadkey.Rotation // every key introduced the next one
 	dir       string
 	keyPath   string
 	certPath  string // for symmetry with ClusterCA layout; unused today
@@ -98,6 +101,13 @@ func EnsureGrantSigner(dir string) (*GrantSigner, error) {
 		dir:      dir,
 		keyPath:  privPath,
 		certPath: pubPath,
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "grant.ed25519.rotations.json")); err == nil {
+		if err := json.Unmarshal(b, &g.rotations); err != nil {
+			return nil, fmt.Errorf("grant.ed25519.rotations.json: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
 	// Rehydrate previous-key state if a rotation happened recently.
 	// Silent no-op when any of the sidecar files are missing — the
@@ -172,6 +182,23 @@ func (g *GrantSigner) Rotate() (ed25519.PublicKey, error) {
 	if err := os.WriteFile(rotatedAtPath, []byte(rotAt.Format(time.RFC3339)), 0o644); err != nil {
 		return nil, fmt.Errorf("write rotated-at: %w", err)
 	}
+	// Guests keep the key of their first contact and follow this record to the
+	// current one, however long they were away. Written before the key changes:
+	// an entry for a key that was never used does no harm, a missing one would
+	// cut the guests off from updates.
+	rotations := append(slices.Clone(g.rotations), downloadkey.SignRotation(g.priv, pub))
+	record, err := json.Marshal(rotations)
+	if err != nil {
+		return nil, err
+	}
+	recordPath := filepath.Join(g.dir, "grant.ed25519.rotations.json")
+	if err := os.WriteFile(recordPath+".tmp", record, 0o644); err != nil {
+		return nil, fmt.Errorf("write key record: %w", err)
+	}
+	if err := os.Rename(recordPath+".tmp", recordPath); err != nil {
+		return nil, fmt.Errorf("write key record: %w", err)
+	}
+	g.rotations = rotations
 	// Atomic overwrite of the primary keypair: write .tmp siblings
 	// then rename so an interrupted rotate leaves the old pair
 	// intact.
@@ -210,6 +237,13 @@ func (g *GrantSigner) RotationState() (currentHex string, previousHex string, ro
 		graceExpiresAt = g.rotatedAt.Add(grantRotationGrace)
 	}
 	return
+}
+
+// Rotations lists how each key introduced the next one, oldest first.
+func (g *GrantSigner) Rotations() []downloadkey.Rotation {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return slices.Clone(g.rotations)
 }
 
 // PublicKey returns the signing key's public half — agents fetch

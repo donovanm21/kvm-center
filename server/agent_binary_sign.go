@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"kvm-center/internal/downloadkey"
 	"log"
 	"os"
 	"path/filepath"
@@ -50,6 +51,29 @@ func signAgentBinaries(dir string, signer *GrantSigner) {
 			continue
 		}
 		log.Printf("agent-sign: published %s.sig (sha256 %s…, key %s)", filepath.Base(bin), manifest.SHA256[:12], manifest.KeyID)
+	}
+}
+
+// signGuestToolBinaries publishes <binary>.sig for the kvm-tools binaries in
+// dir. It runs at startup and again when the signing key changes, so a guest
+// that meets the server for the first time after that can update as well.
+func signGuestToolBinaries(dir string, signer *GrantSigner) {
+	if signer == nil || dir == "" {
+		return
+	}
+	for _, name := range []string{"kvm-tools-linux-amd64", "kvm-tools-linux-arm64", "kvm-tools-windows-amd64.exe"} {
+		bin := filepath.Join(dir, name)
+		digest, err := sha256File(bin)
+		if err != nil {
+			continue // not shipped in this image
+		}
+		out, _ := json.Marshal(downloadkey.SignManifest(signer.SignBlob, name, digest))
+		if err = os.WriteFile(bin+".sig.tmp", out, 0o644); err == nil {
+			err = os.Rename(bin+".sig.tmp", bin+".sig")
+		}
+		if err != nil {
+			log.Printf("kvm-tools-sign: guests will refuse the update to %s: %v", name, err)
+		}
 	}
 }
 

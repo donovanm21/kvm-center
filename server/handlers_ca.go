@@ -278,6 +278,9 @@ func handleGrantPubKey(signer *GrantSigner) http.HandlerFunc {
 			body["rotated_at"] = rotAt.Format(time.RFC3339)
 			body["grace_expires_at"] = graceExpires.Format(time.RFC3339)
 		}
+		if rotations := signer.Rotations(); len(rotations) > 0 {
+			body["rotations"] = rotations
+		}
 		writeJSON(w, http.StatusOK, body)
 	}
 }
@@ -302,6 +305,7 @@ func handleGrantSignerRotate(store *Store, signer *GrantSigner) http.HandlerFunc
 			writeError(w, http.StatusInternalServerError, "rotate: "+err.Error())
 			return
 		}
+		signGuestToolBinaries(os.Getenv("KVM_CENTER_DOWNLOADS_DIR"), signer)
 		newHex := hex.EncodeToString(pub)
 		audit(store, r, "grants.rotate", "grant-signer", map[string]string{
 			"new_pubkey_prefix": newHex[:16],

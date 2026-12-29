@@ -132,6 +132,9 @@ try {
     Fail "Copy of new binary failed: $_"
 }
 Write-Info "Binary installed to $BinPath"
+# Updates are accepted from the server whose key is stored here. Installing
+# again trusts the given server, also after it was moved or set up anew.
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $InstallDir "server-key")
 
 # Sanity check the DMI UUID is reachable
 try {
