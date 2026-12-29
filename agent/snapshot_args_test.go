@@ -54,3 +54,33 @@ func TestSnapshotNamesAreNeverOptions(t *testing.T) {
 		t.Errorf("listing ran\n%s\nwant\n%s", got, want)
 	}
 }
+
+// Only the record of an external snapshot may go without its data.
+func TestSnapshotThatCannotBeDeletedKeepsItsRecord(t *testing.T) {
+	for location, wantDeleted := range map[string]bool{"internal": false, "external": true} {
+		t.Run(location, func(t *testing.T) {
+			dir := t.TempDir()
+			script := `#!/bin/sh
+case "$*" in
+"snapshot-delete -- vm s1") echo "error: Timed out during operation: cannot acquire state change lock" >&2; exit 1 ;;
+"snapshot-info -- vm s1") printf 'Name:           s1\nState:          running\nLocation:       ` + location + `\n' ;;
+"snapshot-delete --metadata -- vm s1") touch "$0.record-deleted"; echo "Domain snapshot s1 deleted" ;;
+*) echo "error: not expected: $*" >&2; exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "virsh"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			w := httptest.NewRecorder()
+			handleDeleteSnapshot(w, models.CommandRequest{Params: map[string]string{"name": "s1"}}, "vm")
+			_, err := os.Stat(filepath.Join(dir, "virsh.record-deleted"))
+			if deleted := err == nil; deleted != wantDeleted {
+				t.Errorf("record deleted: %v", deleted)
+			}
+			if failed := strings.Contains(w.Body.String(), "cannot acquire state change lock"); failed == wantDeleted {
+				t.Errorf("answer %s", w.Body)
+			}
+		})
+	}
+}
