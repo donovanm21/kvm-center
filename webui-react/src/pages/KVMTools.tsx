@@ -6,6 +6,7 @@ import { apiPost } from '@/api/client';
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { SortableTH, useSort } from '@/components/SortableTH';
+import { classifyKVMTools, KVM_TOOLS_STATUS_ORDER, type KVMToolsStatus } from '@/components/KVMToolsPill';
 import { LockBadge } from '@/components/StatePill';
 import { useAuth } from '@/hooks/useAuth';
 import { useKVMToolsLatest } from '@/hooks/useInventory';
@@ -39,14 +40,14 @@ export function KVMTools() {
 
   // User-clickable sort; defaults to the operationally useful
   // "status ascending" which pushes warnings to the top since
-  // STATUS_ORDER below buckets outdated/missing/no-tools before current.
+  // KVM_TOOLS_STATUS_ORDER buckets outdated/missing/no-tools before current.
   const { sort, onToggle, compare } = useSort<KVMToolsSortKey>('status', 'asc', 'tools');
 
   const latestVer = latest.data?.version ?? '';
 
   const rows = useMemo(() => {
     const list = vms.data ?? [];
-    const enriched = list.map((v) => ({ vm: v, status: classify(v, latestVer), lock: lockOf(v) }));
+    const enriched = list.map((v) => ({ vm: v, status: classifyKVMTools(v, latestVer), lock: lockOf(v) }));
     const filtered = enriched.filter((r) => {
       if (filter === 'all') return true;
       if (filter === 'warning') return r.status === 'outdated' || r.status === 'missing' || r.status === 'no-tools';
@@ -59,7 +60,7 @@ export function KVMTools() {
       const key: KVMToolsSortKey = sort.key;
       const valueOf = (r: typeof a) => {
         switch (key) {
-          case 'status':            return STATUS_ORDER[r.status] ?? 9;
+          case 'status':            return KVM_TOOLS_STATUS_ORDER[r.status] ?? 9;
           case 'kvm_tools_version': return r.vm.kvm_tools_version ?? '';
           case 'state':             return r.vm.state ?? '';
           case 'host_id':           return r.vm.host_id ?? '';
@@ -76,7 +77,7 @@ export function KVMTools() {
     const list = vms.data ?? [];
     const c = { all: list.length, outdated: 0, missing: 0, current: 0, noTools: 0 };
     for (const v of list) {
-      const s = classify(v, latestVer);
+      const s = classifyKVMTools(v, latestVer);
       if (s === 'outdated') c.outdated++;
       else if (s === 'missing') c.missing++;
       else if (s === 'current') c.current++;
@@ -89,7 +90,7 @@ export function KVMTools() {
   // become locked, up to date or absent. Only what is eligible now is queued.
   const eligible = new Set(
     (vms.data ?? [])
-      .filter((v) => !lockOf(v) && ['outdated', 'missing'].includes(classify(v, latestVer)))
+      .filter((v) => !lockOf(v) && ['outdated', 'missing'].includes(classifyKVMTools(v, latestVer)))
       .map((v) => v.uuid),
   );
   const queueable = Array.from(selected).filter((uuid) => eligible.has(uuid));
@@ -201,7 +202,7 @@ export function KVMTools() {
       <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
         {vms.data === undefined ? null : rows.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
-            {filter === 'warning' && counts.outdated + counts.missing + counts.noTools === 0
+            {filter === 'warning' && latestVer && counts.outdated + counts.missing + counts.noTools === 0
               ? 'All guests on the latest kvm-tools — nothing to update.'
               : 'No VMs match this filter.'}
           </div>
@@ -281,44 +282,26 @@ export function KVMTools() {
 
       <p style={{ marginTop: 12, fontSize: 11, color: 'var(--text-faded)' }}>
         Updates are delivered on the next telemetry tick (~30 s). The in-guest daemon
-        downloads the new binary and replaces itself; on Linux guests systemd brings
-        it back up. No SSH from the server required. <strong>Windows guests:</strong>{' '}
-        the swap currently doesn't always restart cleanly — see the open bug at{' '}
-        <code>project_windows_update_bug.md</code>; safer to run <code>install.ps1</code>{' '}
-        manually on Windows hosts until the Task Scheduler hand-off is fixed.
+        downloads the new binary and replaces itself. On Linux guests systemd brings it
+        back up; on Windows guests the scheduled task does, within about a minute. No SSH
+        from the server required. If a Windows guest stays on its old version, run{' '}
+        <code>install.ps1</code> there again.
       </p>
     </>
   );
 }
 
-type Status = 'current' | 'outdated' | 'missing' | 'no-tools';
-
-// Hand-ordered rank so sorting the status column surfaces the most
-// operationally relevant rows first. outdated → missing → no-tools →
-// current (current last because it's the "nothing to do" bucket).
-const STATUS_ORDER: Record<Status, number> = {
-  outdated: 0,
-  missing: 1,
-  'no-tools': 2,
-  current: 3,
-};
-
-function classify(v: VM, latest: string): Status {
-  if (!v.guest_agent) return 'no-tools';
-  if (!v.kvm_tools_version) return 'missing';
-  if (!latest || v.kvm_tools_version === latest) return 'current';
-  return 'outdated';
-}
-
 // statusDetail expands the status pill with a one-liner describing the
 // specific issue — the user should be able to read the table and know
 // exactly why each warning row is flagged.
-function statusDetail(status: Status, v: VM, latest: string): string {
+function statusDetail(status: KVMToolsStatus, v: VM, latest: string): string {
   switch (status) {
     case 'current':
       return `Running ${latest}`;
     case 'outdated':
       return `Reporting ${v.kvm_tools_version} — server ships ${latest}`;
+    case 'unknown':
+      return `Reporting ${v.kvm_tools_version} — the version the server ships is not known`;
     case 'missing':
       return v.state === 'running'
         ? 'Guest agent live but kvm-tools version not reported — older daemon or qemu-ga fallback'
@@ -332,17 +315,18 @@ function statusDetail(status: Status, v: VM, latest: string): string {
   }
 }
 
-function StatusPill({ status, queued }: { status: Status; queued?: boolean }) {
+function StatusPill({ status, queued }: { status: KVMToolsStatus; queued?: boolean }) {
   if (queued) return <span className="tone-pill warn">QUEUED</span>;
   const tone = STATUS_TONE[status];
   return <span className={`tone-pill ${tone.tone}`}>{tone.label}</span>;
 }
 
-const STATUS_TONE: Record<Status, { tone: 'ok' | 'warn' | 'danger' | 'muted'; label: string }> = {
+const STATUS_TONE: Record<KVMToolsStatus, { tone: 'ok' | 'warn' | 'danger' | 'muted'; label: string }> = {
   current:    { tone: 'ok',     label: 'CURRENT' },
   outdated:   { tone: 'warn',   label: 'OUTDATED' },
   missing:    { tone: 'danger', label: 'MISSING' },
   'no-tools': { tone: 'muted',  label: 'NO TOOLS' },
+  unknown:    { tone: 'muted',  label: 'UNKNOWN' },
 };
 
 function PillCount({ label, value, tone }: { label: string; value: number; tone: 'ok' | 'warn' | 'danger' | 'muted' }) {

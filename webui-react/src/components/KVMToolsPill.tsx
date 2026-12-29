@@ -6,19 +6,22 @@ import type { VM } from '@/types';
  * VMs tab so the three surfaces always tell the same story.
  */
 
-export type KVMToolsStatus = 'current' | 'outdated' | 'missing' | 'no-tools';
+export type KVMToolsStatus = 'current' | 'outdated' | 'missing' | 'no-tools' | 'unknown';
 
 export const KVM_TOOLS_STATUS_ORDER: Record<KVMToolsStatus, number> = {
   outdated: 0,
   missing: 1,
   'no-tools': 2,
-  current: 3,
+  unknown: 3,
+  current: 4,
 };
 
 export function classifyKVMTools(v: VM, latest: string): KVMToolsStatus {
   if (!v.guest_agent) return 'no-tools';
   if (!v.kvm_tools_version) return 'missing';
-  if (!latest || v.kvm_tools_version === latest) return 'current';
+  // Without the server's version there is nothing to compare with.
+  if (!latest) return 'unknown';
+  if (v.kvm_tools_version === latest) return 'current';
   return 'outdated';
 }
 
@@ -27,6 +30,7 @@ const TONE: Record<KVMToolsStatus, { tone: 'ok' | 'warn' | 'danger' | 'muted'; l
   outdated:   { tone: 'warn',   label: 'outdated' },
   missing:    { tone: 'danger', label: 'missing' },
   'no-tools': { tone: 'muted',  label: 'no tools' },
+  unknown:    { tone: 'muted',  label: 'unknown' },
 };
 
 interface KVMToolsPillProps {
@@ -55,6 +59,7 @@ export function KVMToolsPill({ vm, latest, queued, showVersion }: KVMToolsPillPr
   if (showVersion && status !== 'no-tools') {
     if (status === 'current' && reported) label = `current · ${reported}`;
     else if (status === 'outdated' && reported) label = `outdated · ${reported}`;
+    else if (status === 'unknown' && reported) label = reported;
     else if (status === 'missing') label = 'missing';
   }
 
@@ -71,6 +76,8 @@ function describe(status: KVMToolsStatus, reported: string | undefined, latest: 
       return `Running ${latest}`;
     case 'outdated':
       return `Reporting ${reported ?? '?'} — server ships ${latest}. Queue an update from the Tools tab.`;
+    case 'unknown':
+      return `Reporting ${reported ?? '?'} — the version the server ships is not known.`;
     case 'missing':
       return state === 'running'
         ? 'Guest agent live but kvm-tools version not reported — older daemon or qemu-ga fallback.'
