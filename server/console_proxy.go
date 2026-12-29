@@ -133,8 +133,8 @@ func handleConsoleWSProxy(store *Store) http.HandlerFunc {
 		// and the permission of its user. It is no activity by itself, so the
 		// check must not extend the session. Closing the browser's side ends
 		// the splice, and with it the agent's side.
+		ticker := time.NewTicker(consoleRecheck)
 		go func() {
-			ticker := time.NewTicker(consoleRecheck)
 			defer ticker.Stop()
 			for {
 				select {
