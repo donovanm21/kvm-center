@@ -52,11 +52,6 @@ const (
 	// Friday" without bloating the file. ~100 KB across a busy
 	// fleet-week.
 	OpsRetentionTerminal = 7 * 24 * time.Hour
-
-	// opsDBOpenTimeout is the deadline for the initial open + schema
-	// migration. Long enough for a slow-disk fsync but bounded so a
-	// stuck filesystem doesn't deadlock the agent at startup.
-	opsDBOpenTimeout = 10 * time.Second
 )
 
 // Operation states. Mirrors the spec §1 schema enum.
@@ -110,6 +105,11 @@ type OperationsStore struct {
 	db   *sql.DB
 	path string
 }
+
+// opsDBOpenTimeout is the deadline for the initial open + schema
+// migration. Long enough for a slow-disk fsync but bounded so a
+// stuck filesystem doesn't deadlock the agent at startup.
+var opsDBOpenTimeout = 10 * time.Second
 
 // OpenOperationsStore opens (or creates) the SQLite DB at path,
 // applies the schema if missing, and returns a ready-to-use store.
@@ -474,7 +474,7 @@ func scanOperation(s scanner) (*Operation, error) {
 // opsLookupDeadline bounds synchronous reads from the ops store
 // (e.g. the outcome-cache read-through) so a stuck disk doesn't
 // block the HTTP handler. Used as a per-call context.WithTimeout.
-const opsLookupDeadline = 2 * time.Second
+var opsLookupDeadline = 2 * time.Second
 
 // synthesizeOutcomeFromOp reconstructs the (status, body, cachedAt)
 // shape that the v5.32.17 in-memory outcome cache held — so the
