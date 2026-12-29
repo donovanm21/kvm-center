@@ -62,14 +62,39 @@ func EnsureClusterCA(dir string) (*ClusterCA, error) {
 	certPath := filepath.Join(dir, "ca.crt")
 	keyPath := filepath.Join(dir, "ca.key")
 
-	_, cerr := os.Stat(certPath)
-	_, kerr := os.Stat(keyPath)
-	if cerr != nil || kerr != nil {
+	fresh, err := bothMissing(certPath, keyPath)
+	if err != nil {
+		return nil, err
+	}
+	if fresh {
 		if err := generateCA(certPath, keyPath); err != nil {
 			return nil, err
 		}
 	}
 	return loadCA(certPath, keyPath)
+}
+
+// bothMissing reports whether neither file of a pair exists. One without the
+// other means that a file was lost: a new pair would overwrite the one that is
+// left, and everything that trusts the old pair would stop working.
+func bothMissing(a, b string) (bool, error) {
+	_, aerr := os.Stat(a)
+	_, berr := os.Stat(b)
+	switch {
+	case aerr == nil && berr == nil:
+		return false, nil
+	case os.IsNotExist(aerr) && os.IsNotExist(berr):
+		return true, nil
+	case os.IsNotExist(aerr):
+		return false, lostFileError(a, b)
+	case os.IsNotExist(berr):
+		return false, lostFileError(b, a)
+	}
+	return false, errors.Join(aerr, berr)
+}
+
+func lostFileError(lost, left string) error {
+	return fmt.Errorf("%s is missing, but %s exists: restore it from a backup. Only if this server was never used, or every hypervisor and guest will be enrolled again, move %s away and start the server to get a new pair", lost, left, left)
 }
 
 func generateCA(certPath, keyPath string) error {
