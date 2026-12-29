@@ -46,6 +46,10 @@ const (
 	NotifyCAExpiring             = "ca.expiring"
 	NotifyHypervisorCertExpiring = "hypervisor.cert.expiring"
 	NotifySnapPolicyFail         = "snapshot.policy.failed"
+	NotifyEnrolmentRequest       = "ca.enrolment.request"
+	NotifyTaskFailed             = "command.failed"
+	NotifyTaskCancelled          = "command.cancelled"
+	NotifyTaskUnknown            = "command.unknown"
 )
 
 // AllNotifyTypes drives the UI checkbox list. Add new constants here
@@ -62,6 +66,10 @@ var AllNotifyTypes = []string{
 	NotifyCAExpiring,
 	NotifyHypervisorCertExpiring,
 	NotifySnapPolicyFail,
+	NotifyTaskFailed,
+	NotifyTaskCancelled,
+	NotifyTaskUnknown,
+	NotifyEnrolmentRequest,
 }
 
 // startNotificationDispatcher launches the worker once at boot. Safe

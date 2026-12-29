@@ -70,6 +70,7 @@ history for per-commit detail.
 - `bootstrap.sh --deploy` and `--update-agents` update the agents when the server has its default certificate, and do so more than once. `--restore` puts the certificate where the server reads it. Both reported success or a wrong reason.
 - A storage pool with less than 1 MB left is shown as full. It was shown with hundreds of GB free, and the alarm for full storage ended. Upgrade agents to get this.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.
+- Notification channels can subscribe to tasks that failed, were cancelled or have an unknown result, and to hypervisors that wait for approval. These notifications were announced before, but no channel could get them. Choose them in Settings → Notifications.
 - Editing an identity provider refuses a missing name or client ID. When the address of the provider changes, its secret has to be entered again.
 - A command with the `request_id` of another command is refused. It got the answer of the other one, usually "success", and nothing was done.
 - Retiring a host no longer shuts out other hosts whose names begin alike: `hv1.b.example` after `hv1.a.example`, or a host with an IP address as its name.
