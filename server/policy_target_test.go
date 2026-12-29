@@ -58,7 +58,7 @@ func TestEditOfASnapshotPolicyIsChecked(t *testing.T) {
 
 func TestRemovalLeavesCopiesAlone(t *testing.T) {
 	s := newTestStore(t)
-	s.groups["g1"], s.groups["g2"] = &models.Group{ID: "g1", RoleIDs: []string{"r1", "r2"}}, &models.Group{ID: "g2"}
+	s.groups["g1"], s.groups["g2"] = &models.Group{ID: "g1", Name: "one", RoleIDs: []string{"r1", "r2"}}, &models.Group{ID: "g2", Name: "two"}
 	s.roles["r1"] = &models.Role{ID: "r1"}
 	s.users["u1"].GroupIDs, s.users["u1"].RoleIDs = []string{"g1", "g2"}, []string{"r1", "r2"}
 	user, group := s.GetUserByID("u1"), s.ListGroups()[0]
