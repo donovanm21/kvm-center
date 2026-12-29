@@ -31,7 +31,7 @@ func handleSnapshotList(w http.ResponseWriter, r *http.Request) {
 
 // listSnapshots returns all snapshots for the given VM, including the current-snapshot mark.
 func listSnapshots(vmName string) []models.Snapshot {
-	out, err := exec.Command("virsh", "snapshot-list", vmName, "--parent").CombinedOutput()
+	out, err := exec.Command("virsh", "snapshot-list", "--parent", "--", vmName).CombinedOutput()
 	if err != nil {
 		log.Printf("snapshots: list %s: %v", vmName, err)
 		return []models.Snapshot{}
@@ -62,7 +62,7 @@ func listSnapshots(vmName string) []models.Snapshot {
 
 // currentSnapshotName returns the name of the VM's current snapshot, or "" if none.
 func currentSnapshotName(vmName string) string {
-	out, err := exec.Command("virsh", "snapshot-current", vmName, "--name").Output()
+	out, err := exec.Command("virsh", "snapshot-current", "--name", "--", vmName).Output()
 	if err != nil {
 		return ""
 	}

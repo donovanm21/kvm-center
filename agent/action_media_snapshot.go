@@ -70,9 +70,9 @@ func handleDeleteSnapshot(w http.ResponseWriter, req models.CommandRequest, vmTa
 		respond(w, false, "DELETE_SNAPSHOT requires params.name")
 		return
 	}
-	out, err := exec.Command("virsh", "snapshot-delete", vmTarget, snapName).CombinedOutput()
+	out, err := exec.Command("virsh", "snapshot-delete", "--", vmTarget, snapName).CombinedOutput()
 	if err != nil {
-		metaOut, metaErr := exec.Command("virsh", "snapshot-delete", vmTarget, snapName, "--metadata").CombinedOutput()
+		metaOut, metaErr := exec.Command("virsh", "snapshot-delete", "--metadata", "--", vmTarget, snapName).CombinedOutput()
 		if metaErr == nil {
 			msg := "Snapshot metadata removed (external snapshot — disk backing files preserved): " + strings.TrimSpace(string(metaOut))
 			log.Printf("command ok: DELETE_SNAPSHOT (metadata) vm=%s snap=%s", vmTarget, snapName)

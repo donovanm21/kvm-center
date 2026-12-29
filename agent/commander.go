@@ -489,14 +489,15 @@ func runCommandBody(w http.ResponseWriter, req models.CommandRequest) {
 		if snapName == "" {
 			snapName = fmt.Sprintf("snap-%d", timeNow())
 		}
-		out, err = runWithWatchdog(bgCtx, req, "SNAPSHOT", "virsh", "snapshot-create-as", vmTarget, snapName)
+		// Without "--", virsh reads a name that starts with "--" as an option.
+		out, err = runWithWatchdog(bgCtx, req, "SNAPSHOT", "virsh", "snapshot-create-as", "--", vmTarget, snapName)
 	case "REVERT_SNAPSHOT":
 		snapName := req.Params["name"]
 		if snapName == "" {
 			respond(w, false, "REVERT_SNAPSHOT requires params.name")
 			return
 		}
-		out, err = runWithWatchdog(bgCtx, req, "REVERT_SNAPSHOT", "virsh", "snapshot-revert", vmTarget, snapName, "--force")
+		out, err = runWithWatchdog(bgCtx, req, "REVERT_SNAPSHOT", "virsh", "snapshot-revert", "--force", "--", vmTarget, snapName)
 	case "EDIT_VM":
 		handleEditVM(w, req, vmTarget)
 		return

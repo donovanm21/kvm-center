@@ -53,6 +53,7 @@ history for per-commit detail.
 - VM names are validated and shell-quoted on the migration path, closing a command-injection surface.
 - The storage browser, file uploads and file deletions are confined to storage-pool directories. New pools cannot be placed on system directories such as `/etc`, `/usr`, `/root` or most of `/var`; if you need one there, define it on the host with `virsh`. A pool directory that is itself a symbolic link can be browsed again. Upgrade agents to get this.
 - Documentation is rendered without raw-HTML passthrough (defense-in-depth XSS hardening).
+- Snapshot names that start with `-` are refused. Upgrade the server and the agents to get this.
 - Reports from kvm-tools are stored only for VMs that a host has reported. A new VM's guest data appears with the first report after its host has listed the VM.
 - `kvmctl` and kvm-tools gain a TLS-verification opt-in (`KVMCTL_VERIFY_TLS=1`, `KVM_TOOLS_VERIFY_TLS=1`).
 - Identity-provider credentials (OIDC and OAuth client secrets, LDAP bind passwords) share one encrypted storage format, applied when the server starts. Older servers cannot use a client secret in this format: keep a backup from before the upgrade, or enter the secret again after a downgrade. If you set `KVM_CENTER_DATA_KEY`, store that key with your backups.

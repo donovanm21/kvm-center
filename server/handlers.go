@@ -438,6 +438,12 @@ func handleCommand(store *Store) http.HandlerFunc {
 			if featureBlocked(w, store, "snapshots", "snapshots") {
 				return
 			}
+			// Agents that are not upgraded yet hand the name to virsh, which
+			// reads it as an option.
+			if strings.HasPrefix(req.Params["name"], "-") {
+				writeError(w, http.StatusBadRequest, "a snapshot name must not start with '-'")
+				return
+			}
 		case "MIGRATE", "OFFLINE_MIGRATE":
 			if featureBlocked(w, store, "migrations", "VM migrations") {
 				return
