@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -117,5 +118,33 @@ func TestProblemsListHostCertificatesThatRunOut(t *testing.T) {
 	}
 	if want := map[string]string{"soon": "amber", "now": "red", "over": "red"}; !maps.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Agents report while the health page is computed. Go ends the process when
+// a map is written while it is read, so the page must use the store's lock.
+func TestHealthIsComputedWhileAgentsReport(t *testing.T) {
+	store := newTestStore(t)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := 0; ; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			store.mu.Lock()
+			store.vms[fmt.Sprintf("hv%d", n%500)] = []*models.VM{{UUID: "u", SnapshotsBlockedReason: "pflash"}}
+			store.mu.Unlock()
+		}
+	}()
+	for range 2000 {
+		computeSystemHealth(store, nil, nil, nil)
+	}
+	close(stop)
+	<-done
+	if h := checkSnapshots(store); h.Status != healthStatusAmber {
+		t.Errorf("blocked VMs are not counted: %+v", h)
 	}
 }
