@@ -525,6 +525,18 @@ class PublicationTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 module.require_success(rows, "abc")
 
+    def test_workflows_wait_for_ci_before_they_publish(self):
+        workflows = SCRIPT.parent.parent / ".github/workflows"
+        for name, publishes in {"docker-publish.yml": ("login-action", "build-push-action", "imagetools create"),
+                                "release.yml": ("gh release",)}.items():
+            text = (workflows / name).read_text()
+            gate = text.index("run: scripts/wait-github-ci.sh")
+            for step in publishes:
+                self.assertLess(gate, text.index(step), f"{name}: {step}")
+        docker = (workflows / "docker-publish.yml").read_text()
+        self.assertLess(docker.index("id: smoke"), docker.index(":latest\""))
+
+
 class CIWaitTests(unittest.TestCase):
     def run_gate(self, result, max_wait="1"):
         with tempfile.TemporaryDirectory() as tmp:

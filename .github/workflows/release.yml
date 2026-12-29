@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # the CI run of this commit
 
 jobs:
   build-and-release:
@@ -17,6 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Wait for the CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_WAIT_SECONDS: 3600
+        run: scripts/wait-github-ci.sh
 
       # setup-go v7 runs the exact go.mod toolchain (GOTOOLCHAIN=local).
       - uses: actions/setup-go@v7
