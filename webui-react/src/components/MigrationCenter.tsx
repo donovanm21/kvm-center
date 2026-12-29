@@ -112,16 +112,18 @@ export function MigrationProgressCard({ m }: { m: MigrationRecord }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <StatusPill status={alreadyCancelling ? 'cancelling' : m.status} />
-          <button
-            type="button"
-            className="btn-danger-sm"
-            disabled={!canCancel}
-            title={cancelTitle}
-            onClick={onCancelClick}
-            style={{ height: 24, padding: '0 10px', fontSize: 11 }}
-          >
-            {cancel.isPending || alreadyCancelling ? 'Cancelling…' : 'Cancel'}
-          </button>
+          {m.status === 'running' && (
+            <button
+              type="button"
+              className="btn-danger-sm"
+              disabled={!canCancel}
+              title={cancelTitle}
+              onClick={onCancelClick}
+              style={{ height: 24, padding: '0 10px', fontSize: 11 }}
+            >
+              {cancel.isPending || alreadyCancelling ? 'Cancelling…' : 'Cancel'}
+            </button>
+          )}
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -138,9 +140,9 @@ export function MigrationProgressCard({ m }: { m: MigrationRecord }) {
           }}
         />
       </div>
-      {m.detail && (
-        <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-faded)' }}>{m.detail}</div>
-      )}
+      {m.error
+        ? <div role="alert" style={{ marginTop: 6, fontSize: 12, color: 'var(--text-body)', overflowWrap: 'anywhere' }}>{m.error}</div>
+        : m.detail && <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-faded)' }}>{m.detail}</div>}
     </div>
   );
 }

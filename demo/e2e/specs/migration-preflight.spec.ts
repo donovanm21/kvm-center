@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { loginAsAdmin } from './_helpers';
 
 const uuid = '11111111-1111-4111-8111-111111111111';
-async function fixture(page: Page, state: string, status = 'online', age = 0) {
+async function fixture(page: Page, state: string, status = 'online', age = 0, migrations: () => unknown[] = () => []) {
   const observed = Date.now() - age;
   await page.route('**/api/hosts', async route => {
     const response = await route.fetch();
@@ -17,7 +17,7 @@ async function fixture(page: Page, state: string, status = 'online', age = 0) {
     const [base] = await response.json();
     await route.fulfill({ json: [{ ...base, uuid, name: 'fixture-migration-vm', host_id: 'fixture-source', state, mem_total_mb: 256, cpu_mode: 'host-model', disk_type: 'qcow2', snapshot_count: 0, pci_devices: [] }] });
   });
-  await page.route('**/api/migrations', route => route.fulfill({ json: [] }));
+  await page.route('**/api/migrations', route => route.fulfill({ json: migrations() }));
   await loginAsAdmin(page);
   await page.goto(`/vms/${uuid}`);
   await page.getByRole('button', { name: /^Actions/i }).click();
@@ -34,14 +34,16 @@ for (const scenario of [
   const commands: string[] = [];
   await page.route('**/api/command', async route => { commands.push(route.request().postDataJSON().action); await route.fulfill({ status: 409, json: { error: 'Synthetic request intercepted' } }); });
   const modal = await fixture(page, scenario.state, scenario.status, scenario.age);
-  await expect(modal.getByRole('button', { name: 'Shut Down & Migrate', exact: true })).toBeEnabled();
+  // A VM that is off is not shut down, and stays off.
+  const stopped = scenario.state === 'stopped', submit = stopped ? 'Migrate' : 'Shut Down & Migrate';
+  await expect(modal.getByRole('button', { name: submit, exact: true })).toBeEnabled();
   await modal.getByRole('tab', { name: 'Live', exact: true }).click();
   await expect(modal.getByRole('button', { name: 'Live Migrate', exact: true })).toBeDisabled();
   await expect(modal.getByText(scenario.reason)).toBeVisible();
   expect(commands).toEqual([]);
   await modal.getByRole('tab', { name: 'Offline (Recommended)', exact: true }).click();
-  await expect(modal.getByText(/Shuts down the VM/)).toBeVisible();
-  await modal.getByRole('button', { name: 'Shut Down & Migrate', exact: true }).click();
+  await expect(modal.getByText(stopped ? /It stays off/ : /Shuts down the VM.*starts it there/)).toBeVisible();
+  await modal.getByRole('button', { name: submit, exact: true }).click();
   await expect.poll(() => commands).toEqual(['OFFLINE_MIGRATE']);
 });
 
@@ -71,4 +73,30 @@ test('an open live dialog ages out stale source telemetry', async ({ page }) => 
   await expect(modal.getByRole('button', { name: 'Live Migrate', exact: true })).toBeDisabled();
   await expect(modal.getByText(/Source observation is missing or stale/)).toBeVisible();
   expect(calls).toBe(0);
+});
+
+for (const result of [
+  { status: 'complete', detail: 'Migration completed successfully', shown: 'Migration completed successfully' },
+  { status: 'failed', detail: 'Copying the disk', error: 'The destination disk is full', shown: 'The destination disk is full' },
+]) test(`a migration that is ${result.status} is found by record, not by clock, and says so`, async ({ page }) => {
+  const { shown, ...outcome } = result;
+  const record = { vm_name: 'fixture-migration-vm', source_host: 'fixture-source', dest_host: 'fixture-target', mode: 'offline', transport: 'tls', phase: 'complete', progress: 100 };
+  // The server's clock is an hour behind the browser's.
+  const started = Math.floor(Date.now() / 1000) - 3600;
+  const old = { ...record, id: 'old', status: 'failed', error: 'An earlier attempt', started_at: started - 60 };
+  let records: unknown[] = [old];
+  await page.route('**/api/command', async route => {
+    records = [old, { ...record, ...outcome, id: 'new', started_at: started }];
+    await route.fulfill({ json: { success: true, message: 'ok' } });
+  });
+  const modal = await fixture(page, 'running', 'online', 0, () => records);
+  await modal.getByRole('button', { name: 'Shut Down & Migrate', exact: true }).click();
+  await expect(modal.getByText(shown)).toBeVisible();
+  await expect(modal.getByText('An earlier attempt')).toHaveCount(0);
+  await expect(modal.getByText(/^Migration — fixture-migration-vm$/)).toBeVisible();
+  await expect(modal.getByText(/Run in background/)).toHaveCount(0);
+  await expect(modal.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(uuid));
 });
