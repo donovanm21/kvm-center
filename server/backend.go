@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"time"
 )
 
@@ -62,6 +64,10 @@ type BackendInfo struct {
 // discard fields they do not know; downgrade requires offline recovery.
 type JSONBackend struct {
 	Path string
+
+	mu sync.Mutex
+	// written is the digest of the file as the last Save left it.
+	written [sha256.Size]byte
 }
 
 func NewJSONBackend(path string) *JSONBackend { return &JSONBackend{Path: path} }
@@ -102,20 +108,40 @@ func (b *JSONBackend) Save(_ context.Context, d *persistData) error {
 	return b.saveWithDirSync(d, syncDirectory)
 }
 
+// savedGuestState returns the parts of the saved file that limit what may
+// replace it. The whole file is validated only if somebody else changed it since
+// the last Save: with full performance history that takes more than a second.
+func (b *JSONBackend) savedGuestState() (*growprotocol.State, *guestUpdateState, error) {
+	raw, err := os.ReadFile(b.Path)
+	if err == nil && sha256.Sum256(raw) == b.written {
+		var d struct {
+			GuestGrows   *growprotocol.State `json:"guest_grow_state"`
+			GuestUpdates *guestUpdateState   `json:"guest_update_state"`
+		}
+		err = json.Unmarshal(raw, &d)
+		return d.GuestGrows, d.GuestUpdates, err
+	}
+	d, err := b.Load(context.Background())
+	if err != nil {
+		return nil, nil, err
+	}
+	return d.GuestGrows, d.GuestUpdates, nil
+}
+
 // The sync seam lets tests verify errors after rename are reported instead
 // of claiming durability when the directory entry has not reached disk.
 func (b *JSONBackend) saveWithDirSync(d *persistData, syncDir func(string) error) error {
-	old, err := b.Load(context.Background())
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	grows, updates, err := b.savedGuestState()
 	if err != nil {
 		return err
 	}
-	if old != nil {
-		if err = growprotocol.Transition(old.GuestGrows, d.GuestGrows); err != nil {
-			return err
-		}
-		if err = guestUpdateTransition(old.GuestUpdates, d.GuestUpdates); err != nil {
-			return err
-		}
+	if err = growprotocol.Transition(grows, d.GuestGrows); err != nil {
+		return err
+	}
+	if err = guestUpdateTransition(updates, d.GuestUpdates); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(b.Path), 0o755); err != nil {
 		return err
@@ -153,6 +179,7 @@ func (b *JSONBackend) saveWithDirSync(d *persistData, syncDir func(string) error
 	if err := os.Rename(tmp, b.Path); err != nil {
 		return err
 	}
+	b.written = sha256.Sum256(buf)
 	if err := syncDir(filepath.Dir(b.Path)); err != nil {
 		return fmt.Errorf("json backend: sync parent directory: %w", err)
 	}
