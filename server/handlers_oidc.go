@@ -332,6 +332,7 @@ func handleIDPsCreate(store *Store) http.Handler {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		p.CreatedAt = time.Time{}
 		if err := store.CreateIDP(&p); err != nil {
 			audit(store, r, AuditIDPCreate, "idp/"+p.Name, map[string]string{"kind": p.Kind}, false, err.Error())
 			writeError(w, http.StatusBadRequest, err.Error())

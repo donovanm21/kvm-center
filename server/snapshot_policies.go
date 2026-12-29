@@ -26,7 +26,10 @@ import (
 // the naming prefix this file controls, so manual snapshots are
 // never touched.
 
-const snapshotNamePrefix = "policy-"
+const (
+	snapshotNamePrefix = "policy-"
+	snapshotNameTime   = "20060102-150405"
+)
 
 // snapshotName returns the name the scheduler uses for policy-
 // generated snapshots. Format:
@@ -36,11 +39,17 @@ const snapshotNamePrefix = "policy-"
 // The prefix is the discrimination signal for retention cleanup — a
 // manual snapshot won't share it and therefore won't be touched.
 func snapshotName(policyID string, at time.Time) string {
-	return fmt.Sprintf("%s%s-%s", snapshotNamePrefix, policyID, at.UTC().Format("20060102-150405"))
+	return fmt.Sprintf("%s%s-%s", snapshotNamePrefix, policyID, at.UTC().Format(snapshotNameTime))
 }
 
 func isPolicySnapshot(policyID, name string) bool {
-	return strings.HasPrefix(name, snapshotNamePrefix+policyID+"-")
+	at, ok := strings.CutPrefix(name, snapshotNamePrefix+policyID+"-")
+	if !ok {
+		return false
+	}
+	// The ID of another policy can begin with this one.
+	_, err := time.Parse(snapshotNameTime, at)
+	return err == nil
 }
 
 // startSnapshotScheduler runs forever; call once from main. Tick
@@ -323,7 +332,8 @@ func (s *Store) CreateSnapshotPolicy(p *models.SnapshotPolicy) error {
 		return err
 	}
 	s.mu.Lock()
-	if p.ID == "" {
+	// What was read from another policy must not replace that one.
+	if p.ID == "" || s.snapshotPolicies[p.ID] != nil {
 		p.ID = newPolicyID()
 	}
 	if p.CreatedAt.IsZero() {
@@ -413,6 +423,7 @@ func handleSnapshotPolicies(store *Store) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 				return
 			}
+			p.CreatedAt, p.LastRunAt, p.LastRunCount, p.LastRunError = time.Time{}, time.Time{}, 0, ""
 			if err := store.CreateSnapshotPolicy(&p); err != nil {
 				audit(store, r, AuditSnapPolicyCreate, "policy/"+p.Name, nil, false, err.Error())
 				writeError(w, http.StatusBadRequest, err.Error())
