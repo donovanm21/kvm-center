@@ -1507,7 +1507,8 @@ func handleStorageDelete(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "build agent request: "+err.Error())
 			return
 		}
-		proxyStorageChange(store, w, r, req, hostID, path, AuditStorageDelete, 15*time.Second)
+		// The agent looks at the disks of all its VMs first.
+		proxyStorageChange(store, w, r, req, hostID, path, AuditStorageDelete, time.Minute)
 	}
 }
 

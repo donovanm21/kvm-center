@@ -27,6 +27,8 @@ Before the VM is stopped, the agent checks that it can be moved:
 
 - every disk is an image file. LVM volumes and network disks are not
   copied;
+- no other VM on the source host uses the disks, for example as the base
+  of a linked clone, because they are deleted there at the end;
 - the target has no other VM with the same name.
 
 It also refuses what it would lose:
