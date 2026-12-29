@@ -955,10 +955,31 @@ func virshNodeInfo() map[string]string {
 	return info
 }
 
-func collectGPUs() []string {
-	out, err := exec.Command("lspci").Output()
+var (
+	lspciFailure   string
+	lspciFailureMu sync.Mutex
+)
+
+// listPCI runs lspci. It is asked with every report, so a failure is logged only
+// when it is a new one.
+func listPCI(args ...string) ([]byte, error) {
+	out, err := exec.Command("lspci", args...).Output()
+	failure := ""
 	if err != nil {
-		log.Printf("collectGPUs: lspci failed: %v", err)
+		failure = err.Error()
+	}
+	lspciFailureMu.Lock()
+	defer lspciFailureMu.Unlock()
+	if failure != "" && failure != lspciFailure {
+		log.Printf("lspci failed, so this host reports no PCI devices and GPUs (is pciutils installed?): %v", err)
+	}
+	lspciFailure = failure
+	return out, err
+}
+
+func collectGPUs() []string {
+	out, err := listPCI()
+	if err != nil {
 		return []string{}
 	}
 	gpus := []string{}
@@ -972,9 +993,8 @@ func collectGPUs() []string {
 }
 
 func collectPCIDevices() []models.HostPCIDevice {
-	out, err := exec.Command("lspci", "-nn").Output()
+	out, err := listPCI("-nn")
 	if err != nil {
-		log.Printf("collectPCIDevices: lspci -nn failed: %v", err)
 		return []models.HostPCIDevice{}
 	}
 	iommuMap := loadIOMMUGroups()
