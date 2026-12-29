@@ -114,3 +114,22 @@ func TestNewPasswordOrDisablingEndsSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestNewPasswordOfAnExistingUserNeedsEightCharacters(t *testing.T) {
+	s := newTestStore(t)
+	change := func(password string) int {
+		w := httptest.NewRecorder()
+		handleUserUpdate(s)(w, httptest.NewRequest(http.MethodPut, "/api/users/u1", strings.NewReader(`{"password":"`+password+`"}`)))
+		return w.Code
+	}
+	before := s.GetUserByID("u1").PasswordHash
+	if code := change("1234567"); code != http.StatusBadRequest || s.GetUserByID("u1").PasswordHash != before {
+		t.Errorf("seven characters: %d", code)
+	}
+	if code := change(""); code != http.StatusOK || s.GetUserByID("u1").PasswordHash != before {
+		t.Errorf("an empty password must leave the old one: %d", code)
+	}
+	if code := change("12345678"); code != http.StatusOK || s.GetUserByID("u1").PasswordHash == before {
+		t.Errorf("eight characters: %d", code)
+	}
+}
