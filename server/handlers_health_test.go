@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,5 +94,28 @@ func TestHandleSystemHealth_CachesResponse(t *testing.T) {
 
 	if !h1.GeneratedAt.Equal(h2.GeneratedAt) {
 		t.Fatalf("cache missed between back-to-back calls: %s != %s", h1.GeneratedAt, h2.GeneratedAt)
+	}
+}
+
+func TestProblemsListHostCertificatesThatRunOut(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now()
+	day := 24 * time.Hour
+	for id, left := range map[string]time.Duration{"fine": 60 * day, "soon": 20 * day, "now": 3 * day, "over": -time.Hour, "revoked": day, "deleted": day} {
+		if id != "deleted" {
+			s.hosts[id] = &models.Host{ID: id, Status: models.HostOnline, LastSeen: now, AgentVersion: Version}
+		}
+		s.hypervisorCerts[id] = &models.HypervisorCert{HostID: id, NotAfter: now.Add(left)}
+	}
+	s.hypervisorCerts["revoked"].RevokedAt = now
+
+	got := map[string]string{}
+	for _, p := range computeProblems(s, nil, nil) {
+		if strings.Contains(p.Summary, "ertificate expires") || strings.Contains(p.Summary, "certificate has expired") {
+			got[strings.TrimPrefix(p.Resource, "host/")] = p.Severity
+		}
+	}
+	if want := map[string]string{"soon": "amber", "now": "red", "over": "red"}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

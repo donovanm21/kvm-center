@@ -427,6 +427,22 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 			Summary:  "Agent reports without a valid enrolment certificate; upgrade the agent, or re-enrol the host",
 		})
 	}
+	// Enrolment certificates that run out. Nothing renews them by itself.
+	for _, c := range store.listHypervisorCerts() {
+		days := daysUntil(c.NotAfter, nowT)
+		if !c.RevokedAt.IsZero() || days >= leafWarnDays || store.GetHost(c.HostID) == nil {
+			continue
+		}
+		p := HealthProblem{Severity: "amber", Source: "hypervisors", Resource: "host/" + c.HostID,
+			Summary: "Enrolment certificate expires in " + itoa(days) + " days; enrol the host again before then"}
+		if days < leafCriticalDays {
+			p.Severity = "red"
+		}
+		if !nowT.Before(c.NotAfter) {
+			p.Summary = "Enrolment certificate has expired; enrol the host again"
+		}
+		probs = append(probs, p)
+	}
 	// Stuck migrations (running > 90 min).
 	for _, m := range store.GetMigrations() {
 		if m == nil || m.Status != "running" {
