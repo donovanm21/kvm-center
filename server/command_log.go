@@ -199,6 +199,17 @@ func (l *CommandLog) MarkPending(requestID string, inflightUntil time.Time, mess
 	}
 }
 
+// HostID returns the host a command was sent to.
+func (l *CommandLog) HostID(requestID string) (hostID string, known bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.entries[requestID]
+	if !ok {
+		return "", false
+	}
+	return e.HostID, true
+}
+
 // RecordProgress (v5.48.1+) updates the LastProgress field on an
 // entry. Used by the /api/agent/command-progress endpoint when the
 // agent streams an in-flight progress frame. Updates only when the

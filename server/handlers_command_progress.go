@@ -15,14 +15,13 @@ package main
 // MigrationProgress gRPC message so a future converged transport
 // is a structural rename.
 //
-// Auth: agents authenticate via the same `x-kvmc-agent-host`
-// header used by the existing telemetry path. mTLS rollout (Tier
-// A2 in the v5.47 roadmap proposals) tightens this further.
+// Auth: agents have no session, so the route is public to the session
+// middleware and checks the enrolment certificate itself. A host may only
+// report on commands that were sent to it.
 
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"time"
 
 	"kvm-center/internal/models"
@@ -32,6 +31,11 @@ func handleAgentCommandProgress(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "POST only")
+			return
+		}
+		caller := store.certifiedAgentHost(r)
+		if caller == "" {
+			writeError(w, http.StatusUnauthorized, "current enrolment certificate required")
 			return
 		}
 		var frame models.CommandProgressFrame
@@ -52,15 +56,19 @@ func handleAgentCommandProgress(store *Store) http.HandlerFunc {
 		if frame.ReportedAt == 0 {
 			frame.ReportedAt = time.Now().Unix()
 		}
-		// If the host_id wasn't carried in the body, fall back to
-		// the agent-host header so the SPA can attribute the
-		// progress correctly.
-		if frame.HostID == "" {
-			frame.HostID = strings.TrimSpace(r.Header.Get("x-kvmc-agent-host"))
+		hostID, known := store.commandLog.HostID(frame.RequestID)
+		if !known {
+			// The agent may be ahead of the server; nothing to update.
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			return
 		}
+		if !sameAgentHost(caller, hostID) {
+			writeError(w, http.StatusForbidden, "command belongs to another host")
+			return
+		}
+		frame.HostID = hostID
 
-		// Persist the latest frame on the command_log entry. Drops
-		// silently for unknown request_ids (agent ahead of server).
+		// Persist the latest frame on the command_log entry.
 		store.commandLog.RecordProgress(frame.RequestID, &frame)
 
 		// Fan out via SSE for any already-connected SPAs.
@@ -81,8 +89,6 @@ func handleAgentCommandProgress(store *Store) http.HandlerFunc {
 		// race the agent for outcome-cache lookups.
 		store.commandLog.RecordPoll(frame.RequestID, time.Now())
 
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }

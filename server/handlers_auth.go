@@ -735,6 +735,8 @@ var publicAPIPrefixes = []string{
 	"/api/auth/saml/",
 	"/api/telemetry",
 	"/api/guest-telemetry",
+	// Checks the agent's enrolment certificate itself.
+	"/api/agent/command-progress",
 	"/api/version",
 	// Hypervisor PKI: /sign is protected by the one-time enrollment
 	// token (fresh agents have no session); /bundle returns the CA
