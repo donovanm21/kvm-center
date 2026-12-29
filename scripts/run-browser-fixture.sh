@@ -62,6 +62,15 @@ cleanup() {
   trap - EXIT
   if [[ -n "$SERVER_PID" ]]; then
     kill "$SERVER_PID" 2>/dev/null || true
+    # A server that does not stop must not hold up the rest of the cleanup.
+    for _ in $(seq "$((${KVMC_FIXTURE_STOP_SECONDS:-15} * 10))"); do
+      kill -0 "$SERVER_PID" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -KILL "$SERVER_PID" 2>/dev/null; then
+      echo 'Fixture server ignored SIGTERM and was killed' >&2
+      rc=1
+    fi
     wait "$SERVER_PID" 2>/dev/null || true
   fi
   if [[ "$SEEDED" == 1 ]]; then

@@ -1,8 +1,10 @@
 """Regression tests for false-green validation and release packaging."""
+import contextlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,11 @@ SCRIPT = Path(__file__).resolve().parents[1] / "validate.py"
 spec = importlib.util.spec_from_file_location("validation", SCRIPT)
 validation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validation)
+
+
+def running(pid):
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 class EvidenceTests(unittest.TestCase):
@@ -109,6 +116,59 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(runner.report["gates"]["vet"]["status"], "failed")
             with self.assertRaises(FileExistsError):
                 validation.Runner("source", out)
+
+    def stop_after_timeout(self, script, **patches):
+        """Runs script in a gate that times out. Returns the gate and, for each
+        PID the script wrote, whether it was still running afterwards."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pids = Path(tmp) / "pids"
+            runner = validation.Runner("source", Path(tmp) / "evidence", 1)
+            runner.stop_grace = 0.5
+            with contextlib.ExitStack() as stack:
+                for name, value in patches.items():
+                    stack.enter_context(patch.object(validation, name, value))
+                runner.command("vet", ["bash", "-c", script, "leader", str(pids)])
+            survivors = {int(pid): running(int(pid)) for pid in pids.read_text().split()}
+            for pid, alive in survivors.items():
+                if alive:
+                    os.kill(pid, signal.SIGKILL)
+            return runner.report["gates"]["vet"], list(survivors.values())
+
+    # The child ignores SIGTERM, and the leader exits on it.
+    STUBBORN_CHILD = """bash -c 'trap "" TERM; echo $$ >> "$1"; while :; do sleep 0.1; done' child "$1" & trap 'exit 0' TERM; wait"""
+
+    def test_timeout_stops_a_child_that_outlives_its_leader(self):
+        gate, survived = self.stop_after_timeout(self.STUBBORN_CHILD)
+        self.assertEqual(survived, [False])
+        self.assertEqual((gate["status"], gate["cleanup"]), ("failed", "process group stopped"))
+
+    def test_timeout_does_not_claim_cleanup_it_cannot_confirm(self):
+        def no_ps(_):
+            raise FileNotFoundError("ps")
+        gate, _ = self.stop_after_timeout(self.STUBBORN_CHILD, group_alive=no_ps)
+        self.assertEqual((gate["status"], gate["cleanup"]), ("failed", "unknown"))
+        self.assertIn("cleanup: unknown", gate["reason"])
+
+    def test_group_that_already_ended_is_not_signalled(self):
+        process = subprocess.Popen(["true"], start_new_session=True)
+        process.wait()
+        with patch.object(validation.os, "killpg") as killpg:
+            self.assertTrue(validation.stop_group(process))
+        killpg.assert_not_called()
+
+    def test_interruption_stops_the_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = validation.Runner("source", Path(tmp) / "evidence", 30)
+            started, real_wait = [], subprocess.Popen.wait
+            def wait(process, timeout=None):
+                if timeout != 30:
+                    return real_wait(process, timeout)
+                started.append(process.pid)
+                raise KeyboardInterrupt
+            with patch.object(subprocess.Popen, "wait", wait), self.assertRaises(KeyboardInterrupt):
+                runner.command("vet", ["sleep", "20"])
+            self.assertEqual(runner.report["gates"]["vet"]["cleanup"], "process group stopped")
+            self.assertFalse(running(started[0]))
 
     def test_binaries_cannot_reuse_stale_webui(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -349,6 +409,41 @@ exit 9
                 else:
                     self.assertEqual([(Path(target).parent.parent, cleanup) for target, cleanup in calls], [(root, "unset")], result.stderr)
                     self.assertNotEqual(calls[0][0], str(root / "operator.json"))
+
+    def test_server_that_ignores_sigterm_does_not_stall_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts, bindir = root / "scripts", root / "bin"
+            scripts.mkdir()
+            bindir.mkdir()
+            fixture = scripts / "run-browser-fixture.sh"
+            fixture.write_text((SCRIPT.parent / fixture.name).read_text())
+            # The browser gate passes, so only the shutdown decides the result.
+            (scripts / "validate.py").write_text("")
+            (root / "tool").write_text("""#!/bin/bash
+case "$0" in *seed) exit 0 ;; esac
+trap '' TERM
+echo $$ > "$SERVER_PID_FILE"
+while :; do sleep 0.1; done
+""")
+            for path, body in ((scripts / "build-webui.sh", "exit 0"),
+                               (bindir / "git", '[ "$1" = status ] || echo fixture'),
+                               (bindir / "curl", '[ -s "$SERVER_PID_FILE" ]'),
+                               (bindir / "go", 'while [ "$1" != -o ]; do shift; done; cp "$TOOL" "$2"; chmod +x "$2"')):
+                path.write_text(f"#!/bin/sh\n{body}\n")
+                path.chmod(0o755)
+            pid_file = root / "server.pid"
+            env = dict(os.environ, PATH=str(bindir) + os.pathsep + os.environ["PATH"], TMPDIR=tmp, KVMC_TEST_BACKEND="json",
+                       KVMC_TEST_PORT="18988", TOOL=str(root / "tool"), SERVER_PID_FILE=str(pid_file), KVMC_FIXTURE_STOP_SECONDS="1")
+            try:
+                result = subprocess.run(["bash", str(fixture)], env=env, capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("ignored SIGTERM", result.stderr)
+                self.assertIn("Fixture logs:", result.stdout)
+                self.assertFalse(running(pid_file.read_text().strip()))
+            finally:
+                if pid_file.exists() and running(pid_file.read_text().strip()):
+                    os.kill(int(pid_file.read_text()), signal.SIGKILL)
 
 
 class PublicationTests(unittest.TestCase):
