@@ -16,6 +16,7 @@ package main
 // ends that allowance for it.
 
 import (
+	"crypto/tls"
 	"errors"
 	"log"
 	"net/http"
@@ -51,10 +52,15 @@ func unenrolledAgentsAllowed() bool {
 // chain; this also requires the certificate to be the one currently on record
 // for the host, so revoked and superseded certificates don't count.
 func (s *Store) certifiedAgentHost(r *http.Request) string {
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
+	return s.certifiedTLSHost(r.TLS)
+}
+
+// certifiedTLSHost is certifiedAgentHost for a bare connection state.
+func (s *Store) certifiedTLSHost(state *tls.ConnectionState) string {
+	if state == nil || len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) == 0 {
 		return ""
 	}
-	leaf := r.TLS.VerifiedChains[0][0]
+	leaf := state.VerifiedChains[0][0]
 	cn := strings.TrimSpace(leaf.Subject.CommonName)
 	if cn == "" || leaf.SerialNumber == nil {
 		return ""
@@ -112,6 +118,20 @@ func (s *Store) admitTelemetry(p *models.TelemetryPayload, certHost string) (cer
 	}
 	s.telemetryIdentity[p.HostID] = ""
 	return false, nil
+}
+
+// reportsWithCertificate reports whether a host has sent certified telemetry
+// since startup and its certificate is still active. A caller that only names
+// such a host is not that host.
+func (s *Store) reportsWithCertificate(hostID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for reported, certHost := range s.telemetryIdentity {
+		if certHost != "" && sameAgentHost(reported, hostID) && s.hypervisorHasActiveCert(certHost) {
+			return true
+		}
+	}
+	return false
 }
 
 // telemetryUncertified reports whether a host's latest accepted report came

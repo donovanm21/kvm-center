@@ -51,19 +51,12 @@ type agentGRPCServer struct {
 // agent closes it (on completion, failure, or cancellation); server
 // replies with a summary Ack.
 //
-// Auth note: this RPC runs behind agentAuthStreamInterceptor. When the
-// agent presents a cluster-CA-verified client cert, the cert CN (the
-// host_id, pinned at enrollment) is validated against the known-host
-// list — a stolen cert for host A can't impersonate host B. When no
-// client cert is presented, identity falls back to the self-asserted
-// `x-kvmc-agent-host` metadata header (validated against the host list
-// but not cryptographically bound). Operators can require client certs
-// fleet-wide via the GRPCRequireClientCert feature, which rejects
-// header-only callers outright.
+// The caller is identified by authenticateAgent and must be the source or the
+// destination of the migration it reports on.
 func (s *agentGRPCServer) StreamMigrationProgress(stream agentpb.AgentService_StreamMigrationProgressServer) error {
 	var frames int32
 	var lastErr string
-	callerHostID, _ := stream.Context().Value(agentHostKey{}).(string)
+	callerHostID := agentCallerFrom(stream.Context()).hostID
 	for {
 		frame, err := stream.Recv()
 		if err == io.EOF {
@@ -163,6 +156,7 @@ func (s *agentGRPCServer) StreamVMMetrics(stream agentpb.AgentService_StreamVMMe
 	var lastErr string
 	var lastPublish time.Time
 	const publishDebounce = 2 * time.Second
+	callerHostID := agentCallerFrom(stream.Context()).hostID
 	for {
 		sample, err := stream.Recv()
 		if err == io.EOF {
@@ -173,6 +167,10 @@ func (s *agentGRPCServer) StreamVMMetrics(stream agentpb.AgentService_StreamVMMe
 		}
 		frames++
 		if sample.GetVmUuid() == "" {
+			continue
+		}
+		if !sameAgentHost(callerHostID, sample.GetHostId()) {
+			lastErr = "sample is for another host"
 			continue
 		}
 		s.store.ApplyVMMetricSample(sample.GetHostId(), sample.GetVmUuid(),
@@ -193,11 +191,7 @@ func (s *agentGRPCServer) StreamVMMetrics(stream agentpb.AgentService_StreamVMMe
 // multiplexed-on-8190 path and the optional dedicated-port path
 // expose the same handlers.
 //
-// v5.37.1 (Tier 2 #9): every stream goes through agentAuthInterceptor,
-// which requires an `x-kvmc-agent-host` metadata key naming a host
-// the server already knows. The full mTLS-client-cert story still
-// has to land — this is the cheapest layer that closes the "any TCP
-// peer can stream frames" hole.
+// Every RPC goes through authenticateAgent first.
 func buildGRPCServer(store *Store) *grpc.Server {
 	srv := grpc.NewServer(
 		grpc.StreamInterceptor(agentAuthStreamInterceptor(store)),
@@ -207,10 +201,60 @@ func buildGRPCServer(store *Store) *grpc.Server {
 	return srv
 }
 
-// agentAuthUnaryInterceptor mirrors the stream-side interceptor's
-// host_id binding for unary RPCs (currently OpenConsoleSession).
-// Same precedence: verified client cert > metadata header. The
-// GRPCRequireClientCert feature flag also applies here.
+// agentCaller is who an RPC comes from. certified means the host proved it
+// with its current enrolment certificate instead of only naming itself.
+type agentCaller struct {
+	hostID    string
+	certified bool
+}
+
+// authenticateAgent identifies the host behind an RPC, or refuses it.
+//
+// A client certificate always decides. It must be the one on record for its
+// host, so revoked and replaced certificates are refused, and never fall back
+// to the header. A caller without one may name a known host in the
+// `x-kvmc-agent-host` metadata, for agents that predate certificates, unless
+// GRPCRequireClientCert is on or that host is known to have a certificate.
+func (s *Store) authenticateAgent(ctx context.Context, method string) (agentCaller, error) {
+	refuse := func(code codes.Code, reason string) (agentCaller, error) {
+		log.Printf("grpc: refusing %s: %s", method, reason)
+		return agentCaller{}, status.Error(code, reason)
+	}
+	if p, ok := peer.FromContext(ctx); ok {
+		if info, ok := p.AuthInfo.(credentials.TLSInfo); ok && len(info.State.VerifiedChains) > 0 {
+			hostID := s.certifiedTLSHost(&info.State)
+			if hostID == "" {
+				return refuse(codes.PermissionDenied, "client certificate is revoked, replaced or not on record; re-enrol this host")
+			}
+			if s.GetHost(hostID) == nil {
+				return refuse(codes.PermissionDenied, "unknown host")
+			}
+			return agentCaller{hostID, true}, nil
+		}
+	}
+	if s.GetFeatures().GRPCRequireClientCert {
+		return refuse(codes.Unauthenticated, "client cert required")
+	}
+	md, _ := metadata.FromIncomingContext(ctx)
+	hostIDs := md.Get("x-kvmc-agent-host")
+	if len(hostIDs) == 0 || strings.TrimSpace(hostIDs[0]) == "" {
+		return refuse(codes.Unauthenticated, "x-kvmc-agent-host required")
+	}
+	hostID := strings.TrimSpace(hostIDs[0])
+	if s.GetHost(hostID) == nil {
+		return refuse(codes.PermissionDenied, "unknown host")
+	}
+	if s.reportsWithCertificate(hostID) {
+		return refuse(codes.PermissionDenied, "this host has an enrolment certificate; a call without it is refused")
+	}
+	return agentCaller{hostID, false}, nil
+}
+
+func agentCallerFrom(ctx context.Context) agentCaller {
+	caller, _ := ctx.Value(agentCallerKey{}).(agentCaller)
+	return caller
+}
+
 func agentAuthUnaryInterceptor(store *Store) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if !store.work.begin() {
@@ -220,42 +264,14 @@ func agentAuthUnaryInterceptor(store *Store) grpc.UnaryServerInterceptor {
 		if store.shutdown != nil && store.shutdown.draining.Load() {
 			return nil, status.Error(codes.Unavailable, "server draining")
 		}
-		if certHostID, ok := agentHostFromClientCert(ctx); ok {
-			if store.GetHost(certHostID) == nil {
-				log.Printf("grpc: refusing %s — client cert CN %q is not a known host", info.FullMethod, certHostID)
-				return nil, status.Error(codes.PermissionDenied, "unknown host")
-			}
-			ctx = context.WithValue(ctx, agentHostKey{}, certHostID)
-			return handler(ctx, req)
+		caller, err := store.authenticateAgent(ctx, info.FullMethod)
+		if err != nil {
+			return nil, err
 		}
-		if store.GetFeatures().GRPCRequireClientCert {
-			log.Printf("grpc: refusing %s — GRPCRequireClientCert on but no verified client cert", info.FullMethod)
-			return nil, status.Error(codes.Unauthenticated, "client cert required")
-		}
-		md, ok := metadata.FromIncomingContext(ctx)
-		if !ok {
-			return nil, status.Error(codes.Unauthenticated, "missing metadata")
-		}
-		hostIDs := md.Get("x-kvmc-agent-host")
-		if len(hostIDs) == 0 || strings.TrimSpace(hostIDs[0]) == "" {
-			return nil, status.Error(codes.Unauthenticated, "x-kvmc-agent-host required")
-		}
-		hostID := strings.TrimSpace(hostIDs[0])
-		if store.GetHost(hostID) == nil {
-			return nil, status.Error(codes.PermissionDenied, "unknown host")
-		}
-		ctx = context.WithValue(ctx, agentHostKey{}, hostID)
-		return handler(ctx, req)
+		return handler(context.WithValue(ctx, agentCallerKey{}, caller), req)
 	}
 }
 
-// agentAuthStreamInterceptor rejects gRPC streams that don't identify
-// themselves with a known host_id. Looking-glass auth — anyone on the
-// management VLAN who can reach :8190 still gets in if they spoof a
-// real host_id, but unauthenticated probes and unrelated services no
-// longer reach the streaming handlers. Callers wired to use the
-// interceptor must include `x-kvmc-agent-host: <id>` on every stream
-// open; agents do this from `live_metrics.go` and `migrate.go`.
 func agentAuthStreamInterceptor(store *Store) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		if !store.work.begin() {
@@ -265,80 +281,36 @@ func agentAuthStreamInterceptor(store *Store) grpc.StreamServerInterceptor {
 		if store.shutdown != nil && store.shutdown.draining.Load() {
 			return status.Error(codes.Unavailable, "server draining")
 		}
-		// v5.44.0: prefer the cluster-CA-verified client cert when
-		// the agent presents one. The cert's CN is the host_id,
-		// pinned at enrollment time. Cryptographically authenticated
-		// (TLS handshake + CA chain check), so it beats the
-		// self-asserted metadata header.
-		if certHostID, ok := agentHostFromClientCert(ss.Context()); ok {
-			if store.GetHost(certHostID) == nil {
-				log.Printf("grpc: refusing %s — client cert CN %q is not a known host", info.FullMethod, certHostID)
-				return status.Error(codes.PermissionDenied, "unknown host")
-			}
-			ctx := context.WithValue(ss.Context(), agentHostKey{}, certHostID)
-			return handler(srv, &authedServerStream{ServerStream: ss, ctx: ctx})
+		caller, err := store.authenticateAgent(ss.Context(), info.FullMethod)
+		if err != nil {
+			return err
 		}
-
-		// No client cert. v5.46.0: refuse outright when
-		// Features.GRPCRequireClientCert is on (operator has
-		// confirmed the fleet uniformly has leaf certs). Otherwise
-		// fall back to the metadata header from v5.37.1 (Tier 2 #9)
-		// so existing agents keep working through the rollout.
-		if store.GetFeatures().GRPCRequireClientCert {
-			log.Printf("grpc: refusing %s — GRPCRequireClientCert on but no verified client cert", info.FullMethod)
-			return status.Error(codes.Unauthenticated, "client cert required")
-		}
-		md, ok := metadata.FromIncomingContext(ss.Context())
-		if !ok {
-			log.Printf("grpc: refusing %s — no metadata on stream", info.FullMethod)
-			return status.Error(codes.Unauthenticated, "missing metadata")
-		}
-		hostIDs := md.Get("x-kvmc-agent-host")
-		if len(hostIDs) == 0 || strings.TrimSpace(hostIDs[0]) == "" {
-			log.Printf("grpc: refusing %s — no x-kvmc-agent-host header", info.FullMethod)
-			return status.Error(codes.Unauthenticated, "x-kvmc-agent-host required")
-		}
-		hostID := strings.TrimSpace(hostIDs[0])
-		if store.GetHost(hostID) == nil {
-			log.Printf("grpc: refusing %s — unknown host_id=%q", info.FullMethod, hostID)
-			return status.Error(codes.PermissionDenied, "unknown host")
-		}
-		// Carry the verified host_id in context so handlers can rely
-		// on it without re-reading metadata.
-		ctx := context.WithValue(ss.Context(), agentHostKey{}, hostID)
-		return handler(srv, &authedServerStream{ServerStream: ss, ctx: ctx})
+		return handler(srv, &authedServerStream{
+			ServerStream: ss,
+			ctx:          context.WithValue(ss.Context(), agentCallerKey{}, caller),
+			recheck: func() error {
+				_, err := store.authenticateAgent(ss.Context(), info.FullMethod)
+				return err
+			},
+		})
 	}
 }
 
-// agentHostFromClientCert pulls the verified-peer host_id out of a
-// TLS client cert when one was presented. Returns ("", false) when
-// the peer didn't present a cert (HTTP/JSON path on the multiplexed
-// listener) or when the chain didn't validate.
-func agentHostFromClientCert(ctx context.Context) (string, bool) {
-	p, ok := peer.FromContext(ctx)
-	if !ok || p.AuthInfo == nil {
-		return "", false
-	}
-	tlsInfo, ok := p.AuthInfo.(credentials.TLSInfo)
-	if !ok {
-		return "", false
-	}
-	chains := tlsInfo.State.VerifiedChains
-	if len(chains) == 0 || len(chains[0]) == 0 {
-		return "", false
-	}
-	leaf := chains[0][0]
-	if leaf == nil || strings.TrimSpace(leaf.Subject.CommonName) == "" {
-		return "", false
-	}
-	return strings.TrimSpace(leaf.Subject.CommonName), true
-}
-
-type agentHostKey struct{}
+type agentCallerKey struct{}
 
 type authedServerStream struct {
 	grpc.ServerStream
-	ctx context.Context
+	ctx     context.Context
+	recheck func() error
+}
+
+// RecvMsg authenticates again for every message: metrics streams stay open
+// for as long as the agent runs, and revocation must not wait for that.
+func (s *authedServerStream) RecvMsg(m any) error {
+	if err := s.ServerStream.RecvMsg(m); err != nil {
+		return err
+	}
+	return s.recheck()
 }
 
 func (s *authedServerStream) Context() context.Context { return s.ctx }
@@ -348,12 +320,15 @@ func (s *authedServerStream) Context() context.Context { return s.ctx }
 // existing HTTP `/api/vms/console-token` endpoint, so a kvmctl
 // `console <vm>` flow can pick whichever transport is convenient.
 //
-// Authentication is the gRPC stream interceptor's job — by the
-// time the caller reaches this RPC the host_id has been bound via
-// mTLS client cert (preferred) or the metadata header.
+// A console token opens a VM's screen and keyboard, so only a certified host
+// gets one, and only for its own VMs. Users go through the HTTP endpoint,
+// which checks their vm.console permission.
 func (s *agentGRPCServer) OpenConsoleSession(ctx context.Context, req *agentpb.ConsoleRequest) (*agentpb.ConsoleResponse, error) {
 	if req == nil || req.GetHostId() == "" || req.GetVmName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "host_id + vm_name required")
+	}
+	if caller := agentCallerFrom(ctx); !caller.certified || !sameAgentHost(caller.hostID, req.GetHostId()) {
+		return nil, status.Error(codes.PermissionDenied, "console sessions need the enrolment certificate of the VM's own host")
 	}
 	token, exp, nonce, err := s.store.SignConsoleToken(req.GetHostId(), req.GetVmName())
 	if err != nil {

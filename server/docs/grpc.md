@@ -29,8 +29,8 @@ run `protoc` to build from source.
 ```proto
 service AgentService {
   rpc StreamMigrationProgress(stream MigrationProgress) returns (Ack);
-  rpc StreamVMMetrics(stream VMMetricSample) returns (Ack);        // stub
-  rpc OpenConsoleSession(ConsoleRequest) returns (ConsoleResponse); // stub
+  rpc StreamVMMetrics(stream VMMetricSample) returns (Ack);
+  rpc OpenConsoleSession(ConsoleRequest) returns (ConsoleResponse);
 }
 ```
 
@@ -57,19 +57,27 @@ Caveats the boot reconciler still covers:
   through `finalizeMigration`, same as the synchronous HTTP reply.
   Double-finalisation is safe: the second call is a no-op.
 
-## StreamVMMetrics / OpenConsoleSession (stubs)
+## StreamVMMetrics
 
-Defined in the proto so the schema grows compatibly, but the server
-currently returns `Unimplemented`. Wiring is tracked on the roadmap
-under "Hybrid gRPC for agent hot paths".
+Agents stream CPU and memory samples for their running VMs. Samples for
+another host's VMs are ignored and reported in `Ack.last_error`.
+
+## OpenConsoleSession
+
+Issues a short-lived console token. Only a host that presents its enrolment
+certificate gets one, and only for its own VMs. Users open consoles through
+the web UI, which checks their `vm.console` permission.
 
 ## Security
 
-The v5.27 foundation binds plaintext by default and is restricted
-to the management VLAN. A follow-up will front the gRPC listener
-with the same TLS cert the HTTPS endpoint uses and validate the
-caller's client cert against the hypervisor cert list so a stolen
-cert can't impersonate a different host.
+Agents present the certificate they received at enrolment. The server accepts
+only the certificate currently on record for the host: a revoked or replaced
+one is refused, and revoking it also ends streams that are already open.
+
+Agents that predate certificates may name their host in the
+`x-kvmc-agent-host` metadata instead, if `grpc_require_client_cert` is off. It
+is on by default for new installations. The name alone is refused for a host
+that has reported with its certificate since the server started.
 
 ## Auditing
 
