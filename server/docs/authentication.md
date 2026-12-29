@@ -192,12 +192,12 @@ protected by a **defence-in-depth stack**, not a single gate.
    anyone on the management network who could type a URL had full
    console access. The HMAC plugs that hole even if an agent is
    accidentally exposed beyond the control plane's subnet.
-5. **Audit trail.** Every console open writes a `vm.console` audit
-   event with the acting user, VM name, and host ID. The
-   WebSocket upgrade that follows isn't double-counted — one click,
-   one event. Admins can review at **Settings → Audit** or ship
-   the stream to an external aggregator via Settings → Audit
-   shipping.
+5. **Audit trail.** Every opened console connection writes a
+   `vm.console` audit event with the acting user, VM name, and host
+   ID, also when a script opens it without the page. A token from
+   `/api/vms/console-token` is recorded with `route: agent`. Admins can
+   review at **Settings → Audit** or ship the stream to an external
+   aggregator via Settings → Audit shipping.
 
 ### Networking posture
 
