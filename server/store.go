@@ -178,6 +178,9 @@ type Store struct {
 	// snapshotPolicies is keyed by policy ID. The scheduler in
 	// snapshot_scheduler.go iterates this map once a minute.
 	snapshotPolicies map[string]*models.SnapshotPolicy
+	// snapshotPolicyFailing holds "<policy>|<VM UUID>" for what was already
+	// reported by a notification. In memory only.
+	snapshotPolicyFailing map[string]bool
 	// auditShipping is the config for the external log aggregator
 	// worker (see audit_shipping.go). Nil means shipping is disabled.
 	auditShipping *models.AuditShipping
