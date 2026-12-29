@@ -16,6 +16,7 @@ import (
 )
 
 func TestHistoryAcceptanceResourceAlarmLifecycle(t *testing.T) {
+	t.Parallel() // the two alarm tests mostly wait for the 30-second worker
 	binary := os.Getenv("KVMC_HISTORY_BINARY")
 	if binary == "" {
 		t.Fatal("current artifact required")

@@ -18,6 +18,7 @@ import (
 )
 
 func TestHistoryAcceptanceRemainingAlarmMetrics(t *testing.T) {
+	t.Parallel() // the two alarm tests mostly wait for the 30-second worker
 	binary := os.Getenv("KVMC_HISTORY_BINARY")
 	if binary == "" {
 		t.Fatal("current artifact required")
@@ -64,17 +65,15 @@ func TestHistoryAcceptanceRemainingAlarmMetrics(t *testing.T) {
 	}
 	telemetry := func(breached bool) {
 		t.Helper()
-		stamp := time.Now()
 		agent := " v" + strings.TrimPrefix(strings.TrimSpace(version.Version), "v") + " "
 		available := float64(25)
 		state := models.VMRunning
 		if breached {
-			stamp = stamp.Add(-61 * time.Second)
 			agent = "synthetic-different-version"
 			available = 10
 			state = models.VMStopped
 		}
-		payload := models.TelemetryPayload{HostID: "fixture-host", Timestamp: stamp, AgentVersion: agent, VMs: []models.VM{{UUID: "fixture-uuid", Name: "fixture-vm", Autostart: true, State: state}}, Storage: []models.StoragePool{{Name: "pool", CapacityGB: 100, AvailableGB: available}}}
+		payload := models.TelemetryPayload{HostID: "fixture-host", AgentVersion: agent, VMs: []models.VM{{UUID: "fixture-uuid", Name: "fixture-vm", Autostart: true, State: state}}, Storage: []models.StoragePool{{Name: "pool", CapacityGB: 100, AvailableGB: available}}}
 		raw, _ := json.Marshal(payload)
 		p.request(t, "POST", "/api/telemetry", raw, 200)
 	}
@@ -104,7 +103,8 @@ func TestHistoryAcceptanceRemainingAlarmMetrics(t *testing.T) {
 	}
 	waitStatus := func(want bool) {
 		t.Helper()
-		deadline := time.Now().Add(40 * time.Second)
+		// The host has to be silent for a minute, and the worker looks every 30 seconds.
+		deadline := time.Now().Add(110 * time.Second)
 		for time.Now().Before(deadline) {
 			if assertStatus(want) {
 				return
