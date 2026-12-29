@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"net/smtp"
 	"net/url"
@@ -113,7 +114,14 @@ func (s *Store) notificationsSnapshot() *models.NotificationConfig {
 		}
 	}
 	if s.notifications.Channels != nil {
-		cp.Channels = append([]*models.NotificationChannel(nil), s.notifications.Channels...)
+		// Copy the channels, not the pointers: the settings handler masks the
+		// secrets in its copy, and the dispatcher updates the live ones.
+		cp.Channels = make([]*models.NotificationChannel, len(s.notifications.Channels))
+		for i, ch := range s.notifications.Channels {
+			c := *ch
+			c.EventTypes = maps.Clone(ch.EventTypes)
+			cp.Channels[i] = &c
+		}
 	}
 	return &cp
 }
