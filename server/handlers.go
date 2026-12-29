@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -1103,6 +1104,10 @@ func handleGuestTelemetry(store *Store) http.HandlerFunc {
 		}
 		originalUUID := p.VMUUID
 		canonical, err := store.ApplyGuestTelemetry(&p)
+		if errors.Is(err, errUnknownGuestVM) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusConflict, "guest report refused: incompatible retained data or unavailable persistence preflight")
 			return
