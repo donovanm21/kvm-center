@@ -69,6 +69,7 @@ func main() {
 		log.Fatalf("-%s requires -validation; production paths are unchanged", validationFlag)
 	}
 	log.Printf("kvm-center-agent starting, version=%s", Version)
+	applyAgentEnvFile(agentEnvFile, flag.CommandLine, serverURL, cmdPort)
 
 	// The agent reads what virsh and other tools print. They translate it to
 	// the language of the host, which systemd passes on to services.
@@ -220,7 +221,9 @@ func initHTTPClient(serverURL string) {
 		Transport: &http.Transport{TLSClientConfig: tlsCfg},
 	}
 	if !tlsCfg.InsecureSkipVerify {
-		if caPath := os.Getenv("KVM_CENTER_SERVER_CA"); caPath != "" {
+		if caPath := os.Getenv("KVM_CENTER_SERVER_CA"); tlsTrustFault != nil {
+			log.Printf("⚠ kvm-center-agent: %v: the agent trusts no server until this is corrected and it is restarted", tlsTrustFault)
+		} else if caPath != "" {
 			log.Printf("kvm-center-agent: TLS verification ENABLED for %s (CA: %s)", serverURL, caPath)
 		} else {
 			log.Printf("kvm-center-agent: TLS verification ENABLED for %s (system trust store)", serverURL)
