@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -42,10 +43,18 @@ type agentAuthTransport struct {
 	base   http.RoundTripper
 }
 
+// agentTransport connects to agents. Some commands take minutes, so a host that
+// is down has to be noticed by its missing connection and not by the timeout.
+var agentTransport = func() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	return t
+}()
+
 func (t *agentAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	base := t.base
 	if base == nil {
-		base = http.DefaultTransport
+		base = agentTransport
 	}
 	// Clone before mutating — RoundTrippers must not modify the caller's
 	// request.

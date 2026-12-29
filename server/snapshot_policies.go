@@ -213,7 +213,7 @@ func (s *Store) agentSnapshotCommand(ctx context.Context, host *models.Host, vm 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := s.newAgentClient(host.ID, 2*time.Minute)
+	client := s.newAgentClient(host.ID, commandTimeout(action, params))
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
