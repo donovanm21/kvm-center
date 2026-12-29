@@ -66,6 +66,7 @@ func samlTestKeyPair(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
 func newSAMLTestIDP(t *testing.T) *samlTestIDP {
 	t.Helper()
 	store := newTestStore(t)
+	store.SetFeatures(models.Features{PublicURL: samlTestBase + "/"})
 	key, cert := samlTestKeyPair(t)
 	p := &models.IdentityProvider{
 		Kind: "saml", Name: "Test SSO", Enabled: true,
@@ -144,10 +145,15 @@ func (f *samlTestIDP) response(req *saml.IdpAuthnRequest) []byte {
 }
 
 func (f *samlTestIDP) post(response []byte) *httptest.ResponseRecorder {
+	return f.postAs(response, func(*http.Request) {})
+}
+
+func (f *samlTestIDP) postAs(response []byte, change func(*http.Request)) *httptest.ResponseRecorder {
 	form := url.Values{"SAMLResponse": {base64.StdEncoding.EncodeToString(response)}}
 	r := httptest.NewRequest(http.MethodPost,
 		samlTestBase+"/api/auth/saml/acs?provider="+f.provider, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	change(r)
 	rec := httptest.NewRecorder()
 	handleSAMLACS(f.store)(rec, r)
 	return rec
@@ -271,5 +277,55 @@ func TestSAMLLoginRefused(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Another service of the same identity provider holds an assertion that its
+// user gave it, and sends it here under that service's own address.
+func TestSAMLAssertionForAnotherServiceIsRefusedUnderItsAddress(t *testing.T) {
+	const other = "https://other.example.test"
+	for name, change := range map[string]func(*http.Request){
+		"Host":             func(r *http.Request) { r.Host = "other.example.test" },
+		"X-Forwarded-Host": func(r *http.Request) { r.Header.Set("X-Forwarded-Host", "other.example.test") },
+	} {
+		for _, entityID := range []string{"", "kvm-center"} {
+			t.Run(name+" entity ID "+entityID, func(t *testing.T) {
+				f := newSAMLTestIDP(t)
+				if err := f.store.UpdateIDP(f.provider, func(p *models.IdentityProvider) error { p.SAML.SPEntityID = entityID; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				req := f.authnRequest()
+				acs := other + "/api/auth/saml/acs?provider=" + f.provider
+				req.ACSEndpoint.Location, req.Request.AssertionConsumerServiceURL = acs, acs
+				f.assert(req)
+				req.Assertion.Conditions.AudienceRestrictions[0].Audience.Value = other + "/api/auth/saml/metadata?provider=" + f.provider
+				rec := f.postAs(f.response(req), change)
+				if samlSessionCookie(rec) != "" {
+					t.Fatal("a session was issued")
+				}
+				if loc := rec.Header().Get("Location"); !strings.Contains(loc, "oidc_error=") {
+					t.Errorf("Location %q", loc)
+				}
+			})
+		}
+	}
+}
+
+func TestSAMLNeedsItsOwnAddress(t *testing.T) {
+	f := newSAMLTestIDP(t)
+	f.store.SetFeatures(models.Features{})
+	start := func() string {
+		rec := httptest.NewRecorder()
+		handleSAMLStart(f.store)(rec, httptest.NewRequest(http.MethodGet, samlTestBase+"/api/auth/saml/start?provider="+f.provider, nil))
+		return rec.Header().Get("Location")
+	}
+	if loc := start(); !strings.Contains(loc, "Public+URL") {
+		t.Errorf("without an address: %q", loc)
+	}
+	if err := f.store.UpdateIDP(f.provider, func(p *models.IdentityProvider) error { p.SAML.SPEntityID = "kvm-center"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if loc := start(); !strings.HasPrefix(loc, samlTestSSO+"?") {
+		t.Errorf("with an entity ID: %q", loc)
 	}
 }
