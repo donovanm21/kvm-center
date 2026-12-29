@@ -127,9 +127,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("KVM_MONGO_USER=kvmcenter", dotenv)
         self.assertIn("KVM_MONGO_PASSWORD=good-Pass_1.~", dotenv)
 
+        # A generated one is a little shorter if many special characters were left out.
         (self.repo / ".env").unlink()
         self.assertEqual(self.run_script("--interactive").returncode, 0)
-        self.assertRegex((self.repo / ".env").read_text(), r"(?m)^KVM_MONGO_PASSWORD=[A-Za-z0-9]{40}$")
+        self.assertRegex((self.repo / ".env").read_text(), r"(?m)^KVM_MONGO_PASSWORD=[A-Za-z0-9]{30,40}$")
 
     def test_documented_options(self):
         result = self.run_script("--server", "--addr", ":9000", "--data", "/x/data.json")

@@ -168,6 +168,12 @@ test('VM form keeps cross-field errors, recovers on corrected values and clears 
     if (write.path === '/api/vm-create' && write.method === 'POST') return { success: true };
     return undefined;
   });
+  // The hosts of the fixture are offline.
+  await page.route('**/api/hosts', async route => {
+    const hosts = await (await route.fetch()).json();
+    await route.fulfill({ json: hosts.map((host: object) => ({ ...host, status: 'online' })) });
+  });
+  await page.reload();
   await gotoSidebar(page, /virtual machines/i);
   await page.getByRole('button', { name: /\+ create vm/i }).click();
   const dialog = page.getByRole('dialog');
