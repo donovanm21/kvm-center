@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { qk } from '@/queryKeys';
+import { Field } from '@/components/FormBits';
 
 interface BackendInfo {
   type: 'json' | 'mongo';
@@ -204,15 +205,6 @@ function KV({ label, value, mono, wrap }: { label: string; value?: string; mono?
       <div style={{ fontSize: 12, color: 'var(--text-body)', fontFamily: mono ? "'SF Mono', monospace" : 'inherit', wordBreak: wrap ? 'break-all' : 'normal', flex: 1 }}>
         {value || '—'}
       </div>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>{label}</div>
-      {children}
     </div>
   );
 }

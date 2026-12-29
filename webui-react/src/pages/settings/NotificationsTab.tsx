@@ -179,12 +179,14 @@ export function NotificationsTab() {
                   checked={ch.enabled}
                   onChange={(e) => updateChannel(idx, { enabled: e.target.checked })}
                   title="Enable / disable"
+                  aria-label={`Enable ${ch.name || `channel ${idx + 1}`}`}
                 />
                 <input
                   type="text"
                   value={ch.name}
                   onChange={(e) => updateChannel(idx, { name: e.target.value })}
                   placeholder="Channel name"
+                  aria-label={`Name of channel ${idx + 1}`}
                   style={{ ...inputStyle, flex: 1, fontWeight: 500 }}
                 />
                 <span className="tone-pill" style={{ fontSize: 10 }}>{ch.kind}</span>

@@ -1606,10 +1606,11 @@ export function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boole
         </>
       }
     >
-      <label style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+      <label htmlFor="snapshot-name" style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
         Name
       </label>
       <input
+        id="snapshot-name"
         autoFocus
         type="text"
         {...form.register('name')}

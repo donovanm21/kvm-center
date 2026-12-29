@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { qk } from '@/queryKeys';
 import { z } from 'zod';
+import { Field } from '@/components/FormBits';
 
 // Policy-name schema: human-readable, but server stores it as-is so
 // we lock against script-injection-shaped strings + long titles. The
@@ -278,6 +279,8 @@ function PolicyEditor({
               <>
                 <input
                   type="text"
+                  aria-label="Name"
+                  aria-invalid={!!err}
                   value={form.name}
                   onChange={(e) => update({ name: e.target.value })}
                   style={{ ...input, border: '1px solid ' + (err ? '#F85149' : 'var(--border)') }}
@@ -308,7 +311,7 @@ function PolicyEditor({
           </div>
           <div style={{ marginTop: 8 }}>
             Every&nbsp;
-            <input type="number" min={1} value={form.every_minutes} onChange={(e) => update({ every_minutes: parseInt(e.target.value, 10) || 60 })} style={{ ...input, width: 90, display: 'inline-block' }} />
+            <input type="number" aria-label="Interval in minutes" min={1} value={form.every_minutes} onChange={(e) => update({ every_minutes: parseInt(e.target.value, 10) || 60 })} style={{ ...input, width: 90, display: 'inline-block' }} />
             &nbsp;minutes
             <span style={{ marginLeft: 10, color: 'var(--text-faded)', fontSize: 11 }}>({humanInterval(form.every_minutes)})</span>
           </div>
@@ -319,7 +322,7 @@ function PolicyEditor({
         </Field>
 
         <Field label={`VMs (${form.vm_uuids.length} selected)`}>
-          <input type="search" placeholder="Filter VMs…" value={filter} onChange={(e) => setFilter(e.target.value)} style={input} />
+          <input type="search" aria-label="Filter VMs" placeholder="Filter VMs…" value={filter} onChange={(e) => setFilter(e.target.value)} style={input} />
           <div style={{
             marginTop: 6,
             maxHeight: 220, overflowY: 'auto',
@@ -360,15 +363,6 @@ function PolicyEditor({
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ fontSize: 11, color: 'var(--text-faded)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>{label}</div>
-      {children}
     </div>
   );
 }

@@ -207,8 +207,8 @@ export function BackupTab() {
             Enable scheduled backups
           </label>
           <span />
-          <label>Cadence</label>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <span id="backup-cadence">Cadence</span>
+          <div role="radiogroup" aria-labelledby="backup-cadence" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <input
                 type="radio"
@@ -228,8 +228,9 @@ export function BackupTab() {
           </div>
           {schedMode === 'every' ? (
             <>
-              <label>Every (hours)</label>
+              <label htmlFor="backup-every">Every (hours)</label>
               <input
+                id="backup-every"
                 type="number"
                 min={1}
                 max={720}
@@ -241,8 +242,9 @@ export function BackupTab() {
             </>
           ) : (
             <>
-              <label>Cron (5 fields)</label>
+              <label htmlFor="backup-cron">Cron (5 fields)</label>
               <input
+                id="backup-cron"
                 type="text"
                 placeholder="0 3 * * *  (daily 03:00)"
                 value={schedDraft.cron_expr}
@@ -252,8 +254,9 @@ export function BackupTab() {
               />
             </>
           )}
-          <label>Destination path</label>
+          <label htmlFor="backup-path">Destination path</label>
           <input
+            id="backup-path"
             type="text"
             value={schedDraft.dest_path}
             onChange={(e) => setSchedDraft({ ...schedDraft, dest_path: e.target.value })}
@@ -261,8 +264,9 @@ export function BackupTab() {
             placeholder="/var/lib/kvm-center/backups"
             style={schedInputStyle}
           />
-          <label>Retain count</label>
+          <label htmlFor="backup-retain">Retain count</label>
           <input
+            id="backup-retain"
             type="number"
             min={0}
             max={365}
@@ -271,8 +275,9 @@ export function BackupTab() {
             disabled={!canManage || !schedDraft.enabled}
             style={schedInputStyle}
           />
-          <label>Encryption passphrase</label>
+          <label htmlFor="backup-passphrase">Encryption passphrase</label>
           <input
+            id="backup-passphrase"
             type="password"
             placeholder={schedQ.data?.has_passphrase ? '(configured — leave blank to keep)' : '(optional — set to encrypt tarballs with AES-GCM)'}
             value={schedDraft.encryption_passphrase}

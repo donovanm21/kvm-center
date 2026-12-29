@@ -369,6 +369,7 @@ function HypervisorPKI({ canManage }: { canManage: boolean }) {
       <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
         <input
           type="text"
+          aria-label="Host ID"
           placeholder="Host ID (e.g. hostD)"
           value={hostID}
           onChange={(e) => setHostID(e.target.value)}
@@ -484,7 +485,7 @@ function FilePicker({ label, inputRef, accept }: { label: string; inputRef: Reac
   return (
     <div style={{ marginBottom: 10 }}>
       <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>{label}</div>
-      <input type="file" ref={inputRef} accept={accept} style={{ fontSize: 12 }} />
+      <input type="file" aria-label={label} ref={inputRef} accept={accept} style={{ fontSize: 12 }} />
     </div>
   );
 }

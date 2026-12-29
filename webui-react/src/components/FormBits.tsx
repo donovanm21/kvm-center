@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode, InputHTMLAttributes, TextareaHTMLAttributes, SelectHTMLAttributes } from 'react';
+import { Children, cloneElement, isValidElement, useId } from 'react';
+import type { CSSProperties, ReactElement, ReactNode, InputHTMLAttributes, TextareaHTMLAttributes, SelectHTMLAttributes } from 'react';
 
 /**
  * Tiny form primitives used across the Settings modals. Extracted to
@@ -6,12 +7,25 @@ import type { CSSProperties, ReactNode, InputHTMLAttributes, TextareaHTMLAttribu
  * drowning them in inline style props.
  */
 
+/**
+ * A labelled field. A single input, select or textarea is tied to the label
+ * and the hint. Anything else (a check list, buttons, several inputs) becomes
+ * a group with that name; its inputs need a name of their own.
+ */
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const id = useId();
+  const labelID = `${id}-label`, hintID = hint ? `${id}-hint` : undefined;
+  const items = Children.toArray(children);
+  const control = items.length === 1 && isValidElement(items[0]) && CONTROLS.includes(items[0].type)
+    ? items[0] as ReactElement<{ id?: string; 'aria-describedby'?: string }>
+    : null;
   return (
-    <div style={{ marginTop: 10 }}>
-      <label style={labelStyle}>{label}</label>
-      {children}
-      {hint && <div style={{ fontSize: 11, color: 'var(--text-faded)', marginTop: 4 }}>{hint}</div>}
+    <div style={{ marginTop: 10 }} {...(control ? {} : { role: 'group', 'aria-labelledby': labelID, 'aria-describedby': hintID })}>
+      {control
+        ? <label htmlFor={id} style={labelStyle}>{label}</label>
+        : <div id={labelID} style={labelStyle}>{label}</div>}
+      {control ? cloneElement(control, { id, 'aria-describedby': hintID }) : children}
+      {hint && <div id={hintID} style={{ fontSize: 11, color: 'var(--text-faded)', marginTop: 4 }}>{hint}</div>}
     </div>
   );
 }
@@ -27,6 +41,8 @@ export const TextArea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => 
 export const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => (
   <select {...props} style={{ ...inputStyle, ...(props.style ?? {}) }} />
 );
+
+const CONTROLS: unknown[] = ['input', 'select', 'textarea', TextInput, TextArea, Select];
 
 /**
  * Text for a CheckList without items. "None exist" is only true after a

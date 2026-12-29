@@ -414,13 +414,14 @@ function HostPicker({
 
   if (hosts.length === 0) {
     return (
-      <TextInput value="" disabled placeholder="No online hosts available" />
+      <TextInput aria-label="Host" value="" disabled placeholder="No online hosts available" />
     );
   }
 
   return (
     <div style={{ position: 'relative' }}>
       <TextInput
+        aria-label="Host"
         value={open ? query : (selected ? `${selected.id} (${selected.ip}) — ${(selected.mem_free_mb / 1024).toFixed(1)} GB free` : '')}
         onFocus={() => { setOpen(true); setQuery(''); }}
         onBlur={() => {

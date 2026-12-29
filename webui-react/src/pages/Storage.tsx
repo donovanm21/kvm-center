@@ -50,6 +50,7 @@ export function Storage() {
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
         <input
           type="search"
+          aria-label="Search storage pools"
           placeholder="Search storage pools…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

@@ -65,6 +65,7 @@ export function SnapshotsOverview() {
         <div style={{ padding: 8 }}>
           <input
             type="search"
+            aria-label="Filter"
             placeholder="Filter…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
