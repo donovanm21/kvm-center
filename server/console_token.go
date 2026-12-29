@@ -123,9 +123,8 @@ func handleConsoleToken(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		// (vm.console audit lives on handleConsolePage now — see
-		// console_proxy.go. Keeping that call avoids double events
-		// when the SPA still hits this legacy token endpoint.)
+		// The token opens the console at the agent, past the server.
+		audit(store, r, AuditConsoleOpen, "vm/"+vmName, map[string]string{"host_id": hostID, "route": "agent"}, true, "")
 
 		consoleURL := fmt.Sprintf("http://%s:%d/console/%s?token=%s&exp=%d&nonce=%s",
 			h.IP, port, url.PathEscape(vmName),

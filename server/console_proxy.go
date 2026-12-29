@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // Server-proxied VM console (v5.0.4). Prior to this release the SPA
@@ -34,6 +36,9 @@ import (
 //   Browser  ── WSS:   /api/console-ws/<host>/<vm>       ──► Server (auth)
 //   Server   ── WS:    ws://<agent>:8081/ws/<vm>?token=… ──► Agent (HMAC)
 //   Server   splices bytes between the two websockets.
+
+// consoleRecheck is how often an open console is checked again.
+var consoleRecheck = 5 * time.Second
 
 const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -75,12 +80,6 @@ func handleConsolePage(_store *Store) http.HandlerFunc {
 			http.Error(w, "path must be /api/console/<host>/<vm>", http.StatusBadRequest)
 			return
 		}
-		// Audit on the page open — captures intent. The WebSocket
-		// upgrade that follows isn't audited separately because a
-		// single Launch Console click produces both, and double-
-		// counting clutters the operator's view of "who opened
-		// what console".
-		audit(_store, r, AuditConsoleOpen, "vm/"+vmName, map[string]string{"host_id": hostID}, true, "")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = serverConsoleTmpl.Execute(w, map[string]any{
 			"VMName": vmName,
@@ -130,6 +129,26 @@ func handleConsoleWSProxy(store *Store) http.HandlerFunc {
 		defer browserConn.Close()
 		stopBrowser := context.AfterFunc(r.Context(), func() { _ = browserConn.Close() })
 		defer stopBrowser()
+		// The connection can outlive the session or token it was opened with,
+		// and the permission of its user. It is no activity by itself, so the
+		// check must not extend the session. Closing the browser's side ends
+		// the splice, and with it the agent's side.
+		go func() {
+			ticker := time.NewTicker(consoleRecheck)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-ticker.C:
+					if !consoleStillAllowed(store, r) {
+						log.Printf("console-proxy: access ended, closing vm=%s host=%s", vmName, hostID)
+						_ = browserConn.Close()
+						return
+					}
+				}
+			}
+		}()
 
 		// Step 2: dial the agent's /ws/<vm> endpoint as a WS client,
 		// carrying the token that proves this call came from the server.
@@ -147,10 +166,18 @@ func handleConsoleWSProxy(store *Store) http.HandlerFunc {
 		stopAgent := context.AfterFunc(r.Context(), func() { _ = agentConn.Close() })
 		defer stopAgent()
 
+		// The opened connection is the access, with or without the page.
+		audit(store, r, AuditConsoleOpen, "vm/"+vmName, map[string]string{"host_id": hostID}, true, "")
 		log.Printf("console-proxy: session start vm=%s host=%s", vmName, hostID)
 		spliceWS(browserConn, browserRW, agentConn, agentRW)
 		log.Printf("console-proxy: session end   vm=%s host=%s", vmName, hostID)
 	}
+}
+
+// consoleStillAllowed repeats the checks a console was opened with.
+func consoleStillAllowed(store *Store, opened *http.Request) bool {
+	current, _, refusal := authenticate(store, opened, store.GetSession)
+	return refusal == "" && requestAllows(store, current, models.PermVMConsole) && !store.GetFeatures().DisableConsole
 }
 
 // serverWSUpgrade accepts an inbound WebSocket from the browser. It's
