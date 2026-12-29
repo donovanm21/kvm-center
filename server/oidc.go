@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -158,6 +159,8 @@ func fetchUserinfo(userinfoURL, accessToken string) (map[string]any, error) {
 
 // claimString pulls a string-ish value out of the userinfo claims map.
 // Numbers (GitHub's `id` is numeric) are coerced to string.
+// Anything else is as good as missing. GitHub sends null for an address that is
+// not public, and two people without one must not look like the same person.
 func claimString(claims map[string]any, key string) string {
 	if key == "" {
 		return ""
@@ -177,7 +180,49 @@ func claimString(claims map[string]any, key string) string {
 		}
 		return "false"
 	}
-	return fmt.Sprintf("%v", v)
+	return ""
+}
+
+// noAddress is what earlier versions stored as the address of someone whose
+// provider sent null. Everybody after the first was let into the account of
+// the first, because the address was the same.
+const noAddress = "<nil>"
+
+// splitSharedAccounts undoes that: the account stays with the identity it was
+// created for, the others get their own at their next sign-in, and all have to
+// sign in again. The caller holds s.mu or is alone.
+func (s *Store) splitSharedAccounts() {
+	for _, u := range s.users {
+		if u == nil {
+			continue
+		}
+		if u.Email == noAddress {
+			u.Email = ""
+		}
+		var kept []models.ExternalIdentity
+		removed := 0
+		for i, ext := range u.ExternalIDs {
+			if ext.Email == noAddress {
+				if i > 0 {
+					removed++
+					continue
+				}
+				ext.Email = ""
+			}
+			kept = append(kept, ext)
+		}
+		u.ExternalIDs = kept
+		if removed == 0 {
+			continue
+		}
+		for token, sess := range s.sessions {
+			if sess != nil && sess.UserID == u.ID {
+				delete(s.sessions, token)
+			}
+		}
+		log.Printf("store: account %q was also open to %d other identities of its sign-in provider, because none of them has a public address. They are removed from it and its sessions are ended. "+
+			"Check its password, API tokens and audit entries", u.Username, removed)
+	}
 }
 
 // newOIDCState returns a random URL-safe nonce for the state cookie.

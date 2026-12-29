@@ -353,6 +353,7 @@ func (s *Store) load() {
 		}
 		s.sessions = d.Sessions
 	}
+	s.splitSharedAccounts()
 	if d.IDPs != nil {
 		s.idps = d.IDPs
 	}
