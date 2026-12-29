@@ -29,6 +29,13 @@ you control every account there, turn on **Trust email addresses from
 this provider** in Settings → Providers. For Microsoft, first replace
 `common` in the issuer URL with your tenant ID.
 
+SAML needs to know this server's own address, to tell sign-ins meant
+for it from those meant for another service of the same identity
+provider. Set the **Public URL** in Settings → General (or
+`KVM_CENTER_PUBLIC_URL`) to the address the identity provider has on
+record, or enter an **SP entity ID** in the provider's settings.
+Without either, SAML sign-in is refused.
+
 Session cookies are `HttpOnly`, `SameSite=Strict`, scoped to `/`.
 Expiry defaults to 24 h and slides on activity. The store prunes
 expired sessions every 10 minutes.

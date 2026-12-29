@@ -27,8 +27,24 @@ import (
 
 var samlHTTPClient = &http.Client{Timeout: 15 * time.Second}
 
+// samlServiceProvider describes this server to the SAML library, which accepts
+// an assertion only when it is addressed to that description. The address must
+// not come from the request alone: whoever sends an assertion also chooses the
+// Host header, and could present one that was issued to another service.
+func samlServiceProvider(store *Store, r *http.Request, p *models.IdentityProvider) (*saml.ServiceProvider, error) {
+	base := strings.TrimRight(strings.TrimSpace(store.GetFeatures().PublicURL), "/")
+	if p.SAML != nil && p.SAML.SPEntityID != "" {
+		// The entity ID says who an assertion is for.
+		base = absoluteURL(r, "")
+	}
+	if base == "" {
+		return nil, errors.New("SAML sign-in needs this server's Public URL (Settings → General, or KVM_CENTER_PUBLIC_URL) or an SP entity ID in the provider's settings")
+	}
+	return buildServiceProvider(p.SAML, base, p.ID)
+}
+
 // buildServiceProvider constructs a crewjam/saml ServiceProvider from
-// our config + the current request's public URL.
+// our config + the public URL of this server.
 func buildServiceProvider(cfg *models.SAMLConfig, baseURL, providerID string) (*saml.ServiceProvider, error) {
 	if cfg == nil {
 		return nil, errors.New("no saml config")

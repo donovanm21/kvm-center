@@ -19,8 +19,7 @@ func handleSAMLStart(store *Store) http.HandlerFunc {
 			http.Error(w, "unknown or disabled provider", http.StatusNotFound)
 			return
 		}
-		base := absoluteURL(r, "")
-		sp, err := buildServiceProvider(p.SAML, base, p.ID)
+		sp, err := samlServiceProvider(store, r, p)
 		if err != nil {
 			oidcFail(w, r, err.Error())
 			return
@@ -52,8 +51,7 @@ func handleSAMLACS(store *Store) http.HandlerFunc {
 			oidcFail(w, r, "unknown or disabled provider")
 			return
 		}
-		base := absoluteURL(r, "")
-		sp, err := buildServiceProvider(p.SAML, base, p.ID)
+		sp, err := samlServiceProvider(store, r, p)
 		if err != nil {
 			oidcFail(w, r, err.Error())
 			return
@@ -169,8 +167,7 @@ func handleSAMLMetadata(store *Store) http.HandlerFunc {
 			http.Error(w, "unknown provider", http.StatusNotFound)
 			return
 		}
-		base := absoluteURL(r, "")
-		sp, err := buildServiceProvider(p.SAML, base, p.ID)
+		sp, err := samlServiceProvider(store, r, p)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { ErrorBanner, Field, Select, TextArea, TextInput } from '@/components/FormBits';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useFeatures } from '@/hooks/useInventory';
 import {
   useCreateIDP,
   useDeleteIDP,
@@ -392,12 +393,21 @@ function LDAPFields({
 function SAMLFields({
   saml, setSAML, providerID,
 }: { saml: SAMLConfig; setSAML: (p: Partial<SAMLConfig>) => void; providerID?: string }) {
-  const spMetadataURL = `${location.protocol}//${location.host}/api/auth/saml/metadata?provider=${providerID ?? '<after-save>'}`;
+  // The server goes by its Public URL unless an SP entity ID is set.
+  const features = useFeatures();
+  const publicURL = features.data?.public_url?.replace(/\/+$/, '');
+  const base = (!saml.sp_entity_id && publicURL) || location.origin;
+  const spMetadataURL = `${base}/api/auth/saml/metadata?provider=${providerID ?? '<after-save>'}`;
   return (
     <>
       <div style={{ ...banner, marginTop: 10 }}>
         <strong style={{ color: 'var(--text-strong)' }}>SP metadata URL</strong> (import this at your IdP):
         <code style={codeBlockStyle}>{spMetadataURL}</code>
+        {features.data && !publicURL && !saml.sp_entity_id && (
+          <div role="alert" style={{ marginTop: 6 }}>
+            Sign-in with this provider needs the server's Public URL. Set it in Settings → General, or enter an SP entity ID below.
+          </div>
+        )}
       </div>
       <Field label="IdP metadata URL" hint="Easiest — we fetch & refresh on demand">
         <TextInput
