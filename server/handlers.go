@@ -1335,18 +1335,44 @@ func handleStorageUpload(store *Store) http.HandlerFunc {
 			return
 		}
 		url := fmt.Sprintf("http://%s/storage-upload?path=%s", agentAddr, url.QueryEscape(path))
-		client := store.newAgentClient(hostID, 30*time.Minute)
-		resp, err := client.Post(url, r.Header.Get("Content-Type"), r.Body)
+		req, err := http.NewRequest(http.MethodPost, url, r.Body)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
+			writeError(w, http.StatusInternalServerError, "build agent request: "+err.Error())
 			return
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
-		w.Write(body)
+		req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
+		proxyStorageChange(store, w, r, req, hostID, path, AuditStorageUpload, 30*time.Minute)
 	}
+}
+
+// proxyStorageChange sends a file change to the agent, relays the answer and
+// records the attempt. path is the file, or for an upload its directory: the
+// name is inside the streamed form, so the agent's answer supplies the file.
+func proxyStorageChange(store *Store, w http.ResponseWriter, r, req *http.Request, hostID, path, action string, timeout time.Duration) {
+	detail := map[string]string{"path": path}
+	resp, err := store.newAgentClient(hostID, timeout).Do(req)
+	if err != nil {
+		audit(store, r, action, "host/"+hostID, detail, false, "agent unreachable: "+err.Error())
+		writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	ok, errMsg := resp.StatusCode < 400, ""
+	if ok {
+		var result struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(body, &result) == nil && result.Path != "" {
+			detail["path"] = result.Path
+		}
+	} else {
+		errMsg = strings.TrimSpace(string(body))
+	}
+	audit(store, r, action, "host/"+hostID, detail, ok, errMsg)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	w.Write(body)
 }
 
 // DELETE /api/storage/file?host=<id>&path=<file> — proxy file delete to agent.
@@ -1371,18 +1397,12 @@ func handleStorageDelete(store *Store) http.HandlerFunc {
 			return
 		}
 		url := fmt.Sprintf("http://%s/storage-file?path=%s", agentAddr, url.QueryEscape(path))
-		req, _ := http.NewRequest(http.MethodDelete, url, nil)
-		client := store.newAgentClient(hostID, 15*time.Second)
-		resp, err := client.Do(req)
+		req, err := http.NewRequest(http.MethodDelete, url, nil)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "agent unreachable")
+			writeError(w, http.StatusInternalServerError, "build agent request: "+err.Error())
 			return
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
-		w.Write(body)
+		proxyStorageChange(store, w, r, req, hostID, path, AuditStorageDelete, 15*time.Second)
 	}
 }
 
