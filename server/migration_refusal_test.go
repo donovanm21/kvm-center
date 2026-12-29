@@ -137,3 +137,30 @@ func TestMigrationPollerKnowsOldAgents(t *testing.T) {
 		t.Errorf("record is %s, %q", m.Status, m.Error)
 	}
 }
+
+// The record of a live migration has the agent's own words, not its JSON.
+func TestLiveMigrationRecordHasTheAgentsMessage(t *testing.T) {
+	for name, c := range map[string]struct {
+		status               int
+		answer, want, detail string
+	}{
+		"failed":           {500, `{"success":false,"message":"The destination has no storage pool"}`, "failed", "The destination has no storage pool"},
+		"failed, with 200": {200, `{"success":false,"message":"no space left"}`, "failed", "no space left"},
+		"complete":         {200, `{"success":true,"message":"live migration completed; the old disk files are still on the source host"}`, "complete", "live migration completed; the old disk files are still on the source host"},
+	} {
+		for _, way := range []string{"request", "drain"} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				s, u, _ := affinityStore(t)
+				refusingAgent(t, s, c.status, c.answer, `{"active":false}`)
+				if way == "request" {
+					migrationRequest(s, u, affinityRequest(s.hosts["target"].IP))
+				} else {
+					_ = drainOneVM(context.Background(), s, "source", s.vms["source"][0], s.hosts["target"], "live")
+				}
+				if m := theMigration(t, s); m.Status != c.want || m.Detail != c.detail {
+					t.Errorf("record is %s, %q", m.Status, m.Detail)
+				}
+			})
+		}
+	}
+}

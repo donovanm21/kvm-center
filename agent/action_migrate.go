@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -99,7 +100,7 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		log.Printf("command failed: MIGRATE: %v — %s", err, msg)
-		respond(w, false, msg)
+		respond(w, false, explainLiveFailure(msg))
 		return
 	}
 	// virsh --verbose's combined output is a flood of `Migration:
@@ -171,6 +172,20 @@ func readLiveMigrationState(ctx context.Context, target string) (string, error) 
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
+}
+
+var missingPoolPath = regexp.MustCompile(`no storage pool with matching target path '([^']*)'`)
+
+// explainLiveFailure puts what to do before the libvirt errors that users meet
+// with a working setup.
+func explainLiveFailure(msg string) string {
+	if m := missingPoolPath.FindStringSubmatch(msg); m != nil {
+		return "The destination has no storage pool for " + m[1] + ". Create one there for this folder, then try again. (" + msg + ")"
+	}
+	if strings.Contains(msg, "Migration without shared storage is unsafe") {
+		return "The VM's disks are on its own host. Turn on copying the storage (copy_storage=true, in kvmctl --copy-storage). (" + msg + ")"
+	}
+	return msg
 }
 
 func rejectLiveMigration(w http.ResponseWriter, message string) {

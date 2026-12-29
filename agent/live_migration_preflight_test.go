@@ -102,3 +102,16 @@ func TestLiveMigrationRechecksAfterDispatchWaitAndCachesRejection(t *testing.T) 
 		t.Fatal("queued rejection not preserved")
 	}
 }
+
+// The errors are those of libvirt 11.10.
+func TestLiveMigrationFailureSaysWhatToDo(t *testing.T) {
+	for msg, want := range map[string]string{
+		"error: Storage pool not found: no storage pool with matching target path '/srv/vms'": "The destination has no storage pool for /srv/vms. Create one",
+		"error: Unsafe migration: Migration without shared storage is unsafe":                 "Turn on copying the storage",
+		"error: something else": "error: something else",
+	} {
+		if got := explainLiveFailure(msg); !strings.Contains(got, want) || !strings.Contains(got, msg) {
+			t.Errorf("%q became %q", msg, got)
+		}
+	}
+}

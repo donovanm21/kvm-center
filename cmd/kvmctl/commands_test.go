@@ -60,6 +60,8 @@ func TestMigrateDoesNotGuessTheMode(t *testing.T) {
 	for _, args := range [][]string{
 		{"migrate", "u1", "--to", "hv2", "--mode", "ofline"},
 		{"migrate", "u1", "--to", "hv2", "offline"},
+		{"migrate", "u1", "--to", "hv2", "--mode", "offline", "--copy-storage"},
+		{"migrate", "u1", "--to", "hv2", "--discard-snapshots"},
 	} {
 		if code := cmdVM(args); code == 0 || len(*commands) != 0 {
 			t.Errorf("%v: exit %d, sent %v", args, code, *commands)
