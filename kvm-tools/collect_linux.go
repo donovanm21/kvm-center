@@ -82,6 +82,9 @@ func readMem() (totalMB, usedMB uint64) {
 	return total / 1024, 0
 }
 
+// mountPath undoes the way the kernel writes special characters in /proc/mounts.
+var mountPath = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+
 func readFilesystems() []GuestFS {
 	f, err := os.Open("/proc/mounts")
 	if err != nil {
@@ -102,7 +105,7 @@ func readFilesystems() []GuestFS {
 		if len(fields) < 3 {
 			continue
 		}
-		mount := fields[1]
+		mount := mountPath.Replace(fields[1])
 		fsType := fields[2]
 		if !realFS[fsType] {
 			continue
