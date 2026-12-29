@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -225,7 +227,7 @@ func (s *Store) agentListSnapshots(ctx context.Context, host *models.Host, vm *m
 	if addr == "" {
 		return nil, fmt.Errorf("agent address unknown")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/snapshots/"+vm.Name, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/snapshots/"+url.PathEscape(vm.Name), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +237,10 @@ func (s *Store) agentListSnapshots(ctx context.Context, host *models.Host, vm *m
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("listing snapshots: agent returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
 	// Agent ships {"snapshots":[...]} (see agent/snapshots.go), not a
 	// bare array — same wrapper the v4 SPA already unwraps.
 	var wrapper struct {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os/exec"
@@ -13,8 +14,9 @@ import (
 
 // snapLineRE matches one row of `virsh snapshot-list <vm> --parent` output.
 // Columns: Name  Creation Time (YYYY-MM-DD HH:MM:SS ±ZZZZ)  State  [Parent]
+// The name may contain spaces, so it is everything before the time.
 var snapLineRE = regexp.MustCompile(
-	`^\s*(\S+)\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+[+\-]\d{4})\s+(\S+)(?:\s+(\S+))?\s*$`,
+	`^\s*(\S.*?)\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+[+\-]\d{4})\s+(\S+)(?:\s+(\S.*?))?\s*$`,
 )
 
 // handleSnapshotList serves GET /snapshots/{vmName} with the VM's snapshot list.
@@ -24,17 +26,25 @@ func handleSnapshotList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "vm name required", http.StatusBadRequest)
 		return
 	}
-	snaps := listSnapshots(vmName)
+	snaps, err := listSnapshots(vmName)
 	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		log.Printf("snapshots: list %s: %v", vmName, err)
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "cannot list snapshots: " + err.Error()})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"snapshots": snaps})
 }
 
 // listSnapshots returns all snapshots for the given VM, including the current-snapshot mark.
-func listSnapshots(vmName string) []models.Snapshot {
+func listSnapshots(vmName string) ([]models.Snapshot, error) {
 	out, err := exec.Command("virsh", "snapshot-list", "--parent", "--", vmName).CombinedOutput()
 	if err != nil {
-		log.Printf("snapshots: list %s: %v", vmName, err)
-		return []models.Snapshot{}
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			err = errors.New(msg)
+		}
+		return nil, err
 	}
 
 	current := currentSnapshotName(vmName)
@@ -57,7 +67,7 @@ func listSnapshots(vmName string) []models.Snapshot {
 	if snaps == nil {
 		snaps = []models.Snapshot{}
 	}
-	return snaps
+	return snaps, nil
 }
 
 // currentSnapshotName returns the name of the VM's current snapshot, or "" if none.
