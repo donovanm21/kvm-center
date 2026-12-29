@@ -141,6 +141,10 @@ func (s *Store) auditShippingSnapshot() *models.AuditShipping {
 // handler; this path just persists. Pass nil to disable.
 func (s *Store) SetAuditShipping(cfg *models.AuditShipping) {
 	s.mu.Lock()
+	if old := s.auditShipping; old != nil && cfg != nil && cfg.LastShipAt == "" {
+		// The result of the last delivery is not part of the settings.
+		cfg.LastShipAt, cfg.LastShipError, cfg.LastShipCount = old.LastShipAt, old.LastShipError, old.LastShipCount
+	}
 	s.auditShipping = cfg
 	s.mu.Unlock()
 	s.AsyncSave()

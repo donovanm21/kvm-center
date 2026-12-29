@@ -547,9 +547,12 @@ func apiCall(cfg Config, method, path string, body any) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	out, _ := io.ReadAll(resp.Body)
+	out, readErr := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("%s %s → %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(out)))
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("%s %s: the answer is incomplete: %w", method, path, readErr)
 	}
 	return out, nil
 }

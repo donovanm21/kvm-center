@@ -86,6 +86,8 @@ history for per-commit detail.
 - In the documentation, **Back to top** appears on long pages, a page starts at its top, and links to a section open that section.
 - Settings → TLS shows when an enrolment was approved or rejected. It showed the year 1.
 - When mTLS is chosen for a migration and then a target without a certificate, the migration uses SSH, as the dialog says. It tried mTLS all the same.
+- `kvmctl` ends with an error when the server's answer is cut off. It printed the part that arrived and ended with 0.
+- Removed hypervisors are listed newest first, and no certificate warnings are sent for them. Saving the audit shipping settings keeps the result of the last delivery. The redirect from plain HTTP works with IPv6 addresses.
 - A storage pool with less than 1 MB left is shown as full. It was shown with hundreds of GB free, and the alarm for full storage ended. Upgrade agents to get this.
 - System Health and `overall` of `/health` are no longer green while a problem is listed. A failed scheduled backup, or a hypervisor certificate that has expired, did not count.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.
