@@ -63,6 +63,7 @@ func (g *gwStub) wire(t *testing.T, store *Store) *models.DiscordGateway {
 		VerifyTLS: false, // stub uses self-signed
 	}
 	store.SetDiscordGateway(cfg)
+	store.saveWG.Wait() // the save reads what tests write to cfg
 	return cfg
 }
 
@@ -325,6 +326,11 @@ func TestDG_PutHandler_FlipsToSavingAndKicksPair(t *testing.T) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+
+	// The worker starts its save after it has set the ID.
+	if err := store.work.seal(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 
 	got := store.discordGatewaySnapshot()
