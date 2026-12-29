@@ -54,9 +54,10 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 		// self-reported IP is unauthenticated and could be spoofed to
 		// poison inventory entries.
 		payload.IP = clientIP(r)
-		if payload.Timestamp.IsZero() {
-			payload.Timestamp = time.Now()
-		}
+		// The same goes for the time: whether a host is online is a matter of
+		// when the report arrived. By a clock that is behind, a working host
+		// would be offline; by one that is ahead, a dead host would be online.
+		payload.Timestamp = time.Now()
 		if payload.AgentPort == 0 {
 			payload.AgentPort = 8081
 		}

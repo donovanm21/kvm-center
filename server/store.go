@@ -215,6 +215,8 @@ type Store struct {
 	// hostOnlinePrev mirrors the same idea for hosts so we only fire
 	// host.offline once per outage.
 	hostOnlinePrev map[string]bool
+	// startedAt is when this server began to listen for reports.
+	startedAt time.Time
 	// migrationNotified keys terminal-state notifications by migration
 	// ID so we never fan out the same "complete"/"failed" twice when
 	// the record is mutated in place by handleCommand → finalize.
@@ -299,6 +301,7 @@ func NewStoreWithBackend(backend Backend, dataFile string) *Store {
 		snapshotPolicies: make(map[string]*models.SnapshotPolicy),
 		vmStatePrev:      make(map[string]models.VMState),
 		hostOnlinePrev:   make(map[string]bool),
+		startedAt:        time.Now(),
 		apiTokens:        make(map[string]*models.APIToken),
 		hypervisorCerts:  make(map[string]*models.HypervisorCert),
 		caEnrollTokens:   make(map[string]*caEnrollEntry),

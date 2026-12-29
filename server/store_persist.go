@@ -15,7 +15,10 @@ import (
 	"hash/fnv"
 	"log"
 	"runtime/debug"
+	"strings"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // snapshotHashes fingerprints the exact serialized state, including fields
@@ -303,9 +306,21 @@ func (s *Store) load() {
 	}
 	if d.Hosts != nil {
 		s.hosts = d.Hosts
+		// Go on from the last known state, so that what changed while the
+		// server was down is noticed.
+		for id, h := range s.hosts {
+			s.hostOnlinePrev[id] = h.Status == models.HostOnline
+		}
 	}
 	if d.VMs != nil {
 		s.vms = d.VMs
+		for _, vms := range s.vms {
+			for _, v := range vms {
+				if v.UUID != "" {
+					s.vmStatePrev[strings.ToLower(v.UUID)] = v.State
+				}
+			}
+		}
 	}
 	if d.Storage != nil {
 		s.storage = d.Storage

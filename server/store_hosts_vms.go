@@ -355,7 +355,9 @@ func (s *Store) MarkOfflineHosts() {
 	changed := false
 	var nowOffline []string
 	for id, h := range s.hosts {
-		if time.Since(h.LastSeen) > 2*time.Minute && h.Status != models.HostOffline {
+		// After a start of the server, every host has two minutes to report.
+		// GetHost and GetHosts say offline from the start.
+		if time.Since(h.LastSeen) > 2*time.Minute && time.Since(s.startedAt) > 2*time.Minute && h.Status != models.HostOffline {
 			h.Status = models.HostOffline
 			changed = true
 			if s.hostOnlinePrev[id] && !h.ExpectedDown {
