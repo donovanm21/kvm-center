@@ -115,17 +115,38 @@ func handleTLSUpload(certPath, keyPath string) http.HandlerFunc {
 	}
 }
 
-// auditTLSUpload / auditTLSRegenerate wrap the base handlers above with
-// an audit-event side-effect so the Settings → TLS actions show up in
-// the audit log. Kept as separate wrappers rather than inlined because
-// the base handlers predate v5.2 and are still used in tests.
+// auditTLSHandler records what next did, with the reason if it refused.
 func auditTLSHandler(store *Store, action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Record BEFORE calling to avoid losing the event if the write
-		// process crashes mid-handshake.
-		audit(store, r, action, "tls/server", nil, true, "")
-		next(w, r)
+		answer := &answerRecorder{ResponseWriter: w}
+		next(answer, r)
+		audit(store, r, action, "tls/server", nil, answer.refusal == "", answer.refusal)
 	}
+}
+
+// answerRecorder keeps the text of an answer that is an error.
+type answerRecorder struct {
+	http.ResponseWriter
+	refusal string
+}
+
+func (a *answerRecorder) WriteHeader(status int) {
+	if status >= 400 {
+		a.refusal = http.StatusText(status)
+	}
+	a.ResponseWriter.WriteHeader(status)
+}
+
+func (a *answerRecorder) Write(body []byte) (int, error) {
+	if a.refusal != "" {
+		var reply struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &reply) == nil && reply.Error != "" {
+			a.refusal = reply.Error
+		}
+	}
+	return a.ResponseWriter.Write(body)
 }
 
 func handleTLSRegenerate(certPath, keyPath string) http.HandlerFunc {
