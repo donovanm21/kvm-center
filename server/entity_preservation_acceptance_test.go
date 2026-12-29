@@ -34,9 +34,9 @@ func TestHistoryAcceptanceEntityOpaqueLifecycle(t *testing.T) {
 	root := t.TempDir()
 	s, _ := acceptanceSeed(t, b, filepath.Join(root, "state.json"), false)
 	s.mu.Lock()
-	s.roles["fixture-role"].Permissions = append(s.roles["fixture-role"].Permissions, "vm.view", "vm.edit", "host.manage")
+	s.roles["fixture-role"].Permissions = append(s.roles["fixture-role"].Permissions, "vm.view", "vm.edit", "host.manage", "storage.view")
 	s.mu.Unlock()
-	token, _, err := s.CreateAPIToken("entity acceptance", "fixture-reader", "user", time.Time{}, []string{"host.view", "user.manage", "vm.view", "vm.edit", "host.manage"})
+	token, _, err := s.CreateAPIToken("entity acceptance", "fixture-reader", "user", time.Time{}, []string{"host.view", "user.manage", "vm.view", "vm.edit", "host.manage", "storage.view"})
 	if err != nil {
 		t.Fatal(err)
 	}

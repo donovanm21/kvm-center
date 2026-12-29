@@ -59,7 +59,7 @@ func TestHistoryAcceptanceTokenLifecycle(t *testing.T) {
 				}
 			}
 		case "owner-denied":
-			doc = append(doc, bson.E{Key: "scopes", Value: bson.A{"vm.view"}})
+			doc = append(doc, bson.E{Key: "scopes", Value: bson.A{"storage.view"}})
 		case "scoped":
 			doc = append(doc, bson.E{Key: "scopes", Value: bson.A{"host.view"}})
 		}
@@ -80,7 +80,7 @@ func TestHistoryAcceptanceTokenLifecycle(t *testing.T) {
 		requestAs(legacy, "/api/tokens", 200)
 		requestAs(inactive["scoped"], "/api/hosts", 200)
 		requestAs(inactive["scoped"], "/api/tokens", 403)
-		requestAs(inactive["owner-denied"], "/api/tags", 403)
+		requestAs(inactive["owner-denied"], "/api/storage", 403)
 		for _, kind := range []string{"expired", "revoked", "orphan", "disabled"} {
 			requestAs(inactive[kind], "/api/hosts", 401)
 		}

@@ -1243,9 +1243,9 @@ func handleVMSnapshots(store *Store) http.HandlerFunc {
 			return
 		}
 
-		url := fmt.Sprintf("http://%s/snapshots/%s", agentAddr, vmName)
+		upstream := fmt.Sprintf("http://%s/snapshots/%s", agentAddr, url.PathEscape(vmName))
 		client := store.newAgentClient(hostID, 10*time.Second)
-		resp, err := client.Get(url)
+		resp, err := client.Get(upstream)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
 			return

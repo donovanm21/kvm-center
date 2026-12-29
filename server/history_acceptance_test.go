@@ -56,7 +56,7 @@ func acceptanceSeed(t *testing.T, b Backend, path string, cap bool) (*Store, str
 	s.saveWG.Wait()
 	s.mu.Lock()
 	s.users["fixture-reader"] = &models.User{ID: "fixture-reader", Username: "fixture-reader", Enabled: true, RoleIDs: []string{"fixture-role"}}
-	s.roles["fixture-role"] = &models.Role{ID: "fixture-role", Permissions: []string{"host.view", "user.manage"}}
+	s.roles["fixture-role"] = &models.Role{ID: "fixture-role", Permissions: []string{"host.view", "vm.view", "user.manage"}}
 	if cap {
 		s.history = acceptanceCap()
 		for id := range s.history.Hosts {
@@ -64,7 +64,7 @@ func acceptanceSeed(t *testing.T, b Backend, path string, cap bool) (*Store, str
 		}
 	}
 	s.mu.Unlock()
-	token, _, err := s.CreateAPIToken("acceptance", "fixture-reader", "user", time.Time{}, []string{"host.view", "user.manage"})
+	token, _, err := s.CreateAPIToken("acceptance", "fixture-reader", "user", time.Time{}, []string{"host.view", "vm.view", "user.manage"})
 	if err != nil {
 		t.Fatal(err)
 	}
