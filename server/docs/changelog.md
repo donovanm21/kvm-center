@@ -39,7 +39,7 @@ history for per-commit detail.
 - Agent self-update verifies an Ed25519 signature on the downloaded binary before installing it, and only updates from the configured server — closing an unsigned-binary code-execution path.
 - SSH host-key checking defaults to `accept-new` (trust-on-first-use) rather than accepting any key; full strict checking stays available via Settings.
 - VM names are validated and shell-quoted on the migration path, closing a command-injection surface.
-- The storage browser is confined to real storage-pool paths.
+- The storage browser, file uploads and file deletions are confined to storage-pool directories. New pools cannot be placed on system directories such as `/etc`, `/usr`, `/root` or most of `/var`; if you need one there, define it on the host with `virsh`. A pool directory that is itself a symbolic link can be browsed again. Upgrade agents to get this.
 - Documentation is rendered without raw-HTML passthrough (defense-in-depth XSS hardening).
 - `kvmctl` and kvm-tools gain a TLS-verification opt-in (`KVMCTL_VERIFY_TLS=1`, `KVM_TOOLS_VERIFY_TLS=1`).
 - SAML sign-in refuses assertions that do not name KVM Center as their audience or carry no bearer subject confirmation; one issued without an audience was previously accepted. Identity providers that omit the audience must be configured to send the SP entity ID.
