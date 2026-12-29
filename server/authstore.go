@@ -72,6 +72,21 @@ func (s *Store) ListUsers() []*models.User {
 func (s *Store) CreateUser(u *models.User) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createUserLocked(u)
+}
+
+// CreateFirstUser reports false, and creates nothing, when a user exists. Two
+// first registrations at the same time must not both become administrator.
+func (s *Store) CreateFirstUser(u *models.User) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.users) > 0 {
+		return false, nil
+	}
+	return true, s.createUserLocked(u)
+}
+
+func (s *Store) createUserLocked(u *models.User) error {
 	if u.Username == "" {
 		return errors.New("username required")
 	}
