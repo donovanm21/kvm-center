@@ -32,7 +32,7 @@ const strandedTimeout = 90 * time.Minute
 // its hosts refuse other migrations.
 func reconcileStrandedMigrations(store *Store) {
 	var stranded []*models.MigrationRecord
-	for _, rec := range store.GetMigrations() {
+	for _, rec := range store.followedMigrations() {
 		if rec != nil && store.migrationRunning(rec) {
 			stranded = append(stranded, rec)
 		}

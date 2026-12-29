@@ -185,6 +185,9 @@ func explainLiveFailure(msg string) string {
 	if strings.Contains(msg, "Migration without shared storage is unsafe") {
 		return "The VM's disks are on its own host. Turn on copying the storage (copy_storage=true, in kvmctl --copy-storage). (" + msg + ")"
 	}
+	if strings.Contains(msg, "canceled by client") {
+		return "Cancelled. The VM stays on its host. (" + msg + ")"
+	}
 	return msg
 }
 

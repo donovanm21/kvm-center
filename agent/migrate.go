@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,52 +152,55 @@ func handleMigrateStatus(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(getMigStatus())
 }
 
-// handleCancelMigrate aborts the currently in-flight migration. The
-// offlineMigrate goroutine observes the cancelled context, breaks out of
-// whatever step it's on, and falls into rollback() which restores the
-// source VM. For live (virsh-driven) migrations the agent runs them
-// synchronously inside handleCommand; we use `virsh domjobabort` to ask
-// libvirt to abort the in-flight migration on the source.
+// handleCancelMigrate aborts the migration of ?vm=, or the one in flight.
+//
+// An offline migration observes its cancelled context, breaks out of whatever
+// step it is on and rolls back, which restores the source VM. A live one runs
+// in virsh and libvirt has to abort it; the VM never stopped running here.
 func handleCancelMigrate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
 	migStatusMu.Lock()
-	active := migStatus.Active
-	vmName := migStatus.VMName
-	cancel := migCancel
+	m, cancel := migStatus, migCancel
 	migStatusMu.Unlock()
-
-	if !active {
-		// Nothing offline is in flight. Best-effort live abort: works
-		// when a `virsh migrate` is running synchronously elsewhere on
-		// this agent. domjobabort is a no-op if no job is active.
-		if vm := r.URL.Query().Get("vm"); vm != "" {
-			out, _ := exec.Command("virsh", "domjobabort", vm).CombinedOutput()
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{
-				"status":  "best-effort live cancel issued",
-				"detail":  strings.TrimSpace(string(out)),
-				"vm":      vm,
-				"offline": false,
-			})
-			return
-		}
-		http.Error(w, "no migration in flight", http.StatusNotFound)
+	vm := r.URL.Query().Get("vm")
+	if vm == "" && m.Active {
+		vm = m.VMName
+	}
+	refuse := func(code int, msg string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	}
+	if vm == "" {
+		refuse(http.StatusNotFound, "no migration in flight")
 		return
 	}
 
-	if cancel != nil {
+	offline := m.Active && m.VMName == vm && cancel != nil
+	if offline {
+		if m.Phase == "cleanup" {
+			refuse(http.StatusConflict, "too late to cancel: "+vm+" is on "+m.Dest+" already")
+			return
+		}
 		cancel()
+	} else {
+		if err := validVMName(vm); err != nil {
+			refuse(http.StatusBadRequest, err.Error())
+			return
+		}
+		ctx, stop := context.WithTimeout(r.Context(), 8*time.Second)
+		defer stop()
+		if out, err := exec.CommandContext(ctx, "virsh", "domjobabort", vm).CombinedOutput(); err != nil {
+			refuse(http.StatusConflict, "the migration was not cancelled: "+cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+			return
+		}
 	}
-	log.Printf("cancel-migrate: signalled cancellation for %s", vmName)
+	log.Printf("cancel-migrate: signalled cancellation for %s (offline=%v)", vm, offline)
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"status":  "cancelling",
-		"vm":      vmName,
-		"offline": true,
-	})
+	json.NewEncoder(w).Encode(map[string]any{"status": "cancelling", "vm": vm, "offline": offline})
 }
 
 // MTLSOptions carries v5.11.7 advanced-modal selections through to

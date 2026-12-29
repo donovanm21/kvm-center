@@ -19,6 +19,7 @@ package main
 // from HTTP/2 multiplex for simpler ops + easier firewall rules.
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"log"
@@ -34,7 +35,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	agentpb "kvm-center/gen/agentpb"
-	"kvm-center/internal/models"
 )
 
 // agentGRPCServer implements agentpb.AgentServiceServer. Holds a
@@ -88,13 +88,7 @@ func (s *agentGRPCServer) applyProgressFrame(f *agentpb.MigrationProgress, calle
 	}
 	// Find the record by ID. MigrationRecord store is small (usually
 	// <100 entries), linear scan is fine.
-	var rec *models.MigrationRecord
-	for _, m := range s.store.GetMigrations() {
-		if m != nil && m.ID == f.GetMigrationId() {
-			rec = m
-			break
-		}
-	}
+	rec := s.store.migrationByID(f.GetMigrationId())
 	if rec == nil {
 		log.Printf("grpc: migration progress frame for unknown id=%q — agent ahead of server state, dropping",
 			f.GetMigrationId())
@@ -121,24 +115,13 @@ func (s *agentGRPCServer) applyProgressFrame(f *agentpb.MigrationProgress, calle
 		}
 		finalizeMigration(s.store, rec, "failed", detail)
 	default:
-		rec.Phase = phase
+		s.store.mu.RLock()
+		progress, detail := rec.Progress, rec.Detail
+		s.store.mu.RUnlock()
 		if p := f.GetProgressPct(); p > 0 {
-			rec.Progress = int(p)
+			progress = int(p)
 		}
-		if d := f.GetDetail(); d != "" {
-			rec.Detail = d
-		}
-		s.store.AddMigration(rec)
-		// v5.28: fan out via SSE so open browser sessions see the
-		// progress bar move without waiting for their next poll.
-		if s.store.hub != nil {
-			s.store.hub.Publish(EventMigration, map[string]any{
-				"id":       rec.ID,
-				"phase":    rec.Phase,
-				"progress": rec.Progress,
-				"status":   rec.Status,
-			})
-		}
+		s.store.UpdateMigrationProgress(rec, phase, progress, cmp.Or(f.GetDetail(), detail))
 		return nil
 	}
 	// Terminal finalize path already publishes via AddMigration's SSE hook.
