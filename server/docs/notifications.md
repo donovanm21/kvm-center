@@ -53,11 +53,17 @@ Optional **HMAC secret**: if set, kvm-center signs the body with
 HMAC-SHA256 and ships the digest in the `X-KVMCenter-Signature`
 header. Recipients can verify integrity + origin.
 
+Enter the final address. A redirect that would drop the content
+(301, 302, 303) is an error, not a delivery.
+
 ### Email
 
 SMTP delivery. Per-channel `to` + `from` overrides; falls back to
-the global SMTP defaults (host, port, user, password, STARTTLS) if
-left blank.
+the global SMTP defaults (host, port, user, password) if left
+blank. On port 465 the connection uses TLS from the start; on any
+other port STARTTLS is used when the server offers it. An e-mail
+that is not accepted within 30 seconds fails, and the channel shows
+the error.
 
 ### Discord Gateway *(v5.52.0+)*
 
