@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // secret_box.go — envelope encryption for secrets that need to live
@@ -54,7 +55,7 @@ var (
 
 // loadSecretBox initialises the package-level encryption key.
 // Called once from main() after the CA dir is known. Returns an
-// error only on misconfiguration (malformed env, unwritable disk);
+// error only on misconfiguration (malformed env or key file, unwritable disk);
 // otherwise sets secretBoxKey and returns nil.
 func loadSecretBox(caDir string) error {
 	if raw := os.Getenv("KVM_CENTER_DATA_KEY"); raw != "" {
@@ -82,16 +83,23 @@ func loadSecretBox(caDir string) error {
 		return fmt.Errorf("secret_box: cannot ensure CA dir: %w", err)
 	}
 	path := filepath.Join(caDir, secretKeyFileName)
-	if b, err := os.ReadFile(path); err == nil {
+	b, err := os.ReadFile(path)
+	if err == nil {
 		// Stored as base64 so a curious operator can copy it into the
 		// env if they want to migrate to KMS later.
-		key, decErr := base64.StdEncoding.DecodeString(string(b))
+		key, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
 		if decErr == nil && len(key) == secretKeySize {
 			secretBoxKey = key
 			log.Printf("secret_box: loaded key from %s", path)
 			return nil
 		}
-		log.Printf("secret_box: %s exists but is malformed (%v / len=%d) — regenerating", path, decErr, len(key))
+		// Never replace it: the secrets sealed with it would be lost for
+		// good, and the file may still be recoverable.
+		return fmt.Errorf("secret_box: %s is not a valid key (want base64 of %d bytes). It decrypts the stored directory passwords, so it is not replaced automatically. "+
+			"Restore it from a backup. If it is lost, move it away so a new key is created, then enter those passwords again in Settings → Providers", path, secretKeySize)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("secret_box: read %s: %w", path, err)
 	}
 	// Fresh key.
 	key := make([]byte, secretKeySize)
@@ -99,12 +107,33 @@ func loadSecretBox(caDir string) error {
 		return fmt.Errorf("secret_box: rand: %w", err)
 	}
 	enc := []byte(base64.StdEncoding.EncodeToString(key))
-	if err := os.WriteFile(path, enc, 0o600); err != nil {
+	if err := writeKeyFile(path, enc); err != nil {
 		return fmt.Errorf("secret_box: write %s: %w", path, err)
 	}
 	secretBoxKey = key
 	log.Printf("secret_box: generated new key at %s", path)
 	return nil
+}
+
+// writeKeyFile puts the complete key in place or nothing at all, so a crash or
+// a full disk can't leave a truncated file that stops the next start.
+func writeKeyFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*") // mode 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // EncryptSecret wraps a plaintext secret in the envelope format.

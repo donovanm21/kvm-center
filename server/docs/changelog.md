@@ -27,6 +27,7 @@ history for per-commit detail.
 - Server Compose services use an init process and a bounded in-process TLS health probe, avoiding external TLS helper processes. Health status alone does not automatically restart an unhealthy container.
 - MongoDB saves replace retained records without clearing the collection first. Obsolete users relinquish usernames needed by recreated identities; retained IDs are never deleted by that cleanup. Saves remain nontransactional across records and collections.
 - Backups and JSON persistence retain all control-plane state, including pairing and enrolment credentials, without exposing private fields through API model JSON. Configured security material must be readable before a backup succeeds.
+- A damaged or unreadable `data.key` stops the server with recovery instructions. It was silently replaced, which made stored LDAP bind passwords permanently unreadable.
 - Failed persistence writes retain their pending changes for retry; taking a backup no longer consumes pending database updates.
 - Online restore is temporarily disabled to protect live state until a backend-aware transactional restore workflow is available. Offline recovery requires a stopped service and a verified backend-specific plan.
 - SAML providers can be added in Settings → Providers again. The server demanded a client ID, which SAML does not have and the form does not offer.
