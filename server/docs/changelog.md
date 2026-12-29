@@ -42,6 +42,8 @@ history for per-commit detail.
 - The newest snapshot can be reverted to. The button was disabled for it, so with one snapshot there was no way back. Revert now asks first, and so does Delete on the VM page.
 - Creating a storage pool again with the same name and path starts it if it is stopped, instead of failing.
 - With an "Autostart VM is not running" alarm, a hypervisor no longer looks offline while a VM migrates to it. System Health says when reports of a hypervisor are refused, and why: with this alarm, two VMs cannot have the same name.
+- A drain ends when the host leaves maintenance; it went on moving VMs off a host that was back in service. It waits for a migration that is already running on the host. Stopping the server no longer records failed migrations for the VMs it had not moved yet.
+- A live migration that takes longer than 30 minutes, or whose connection to the agent breaks, is no longer recorded as failed while the agent goes on with it.
 - Agents on hosts without `pciutils` write one log line about it instead of two every 15 seconds.
 - Saving the JSON state takes about half as long. Every save read and validated the whole previous file again, which took more than a second with full performance history.
 - Migrations to a host whose agent was installed with another `--port` than 8081 work. On such hosts, change the port in `/etc/libvirt/hooks/qemu` by hand: the hook asked port 8081 and refused nothing.

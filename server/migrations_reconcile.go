@@ -2,10 +2,12 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +22,8 @@ var (
 	strandedArrivalGrace = time.Minute
 )
 
+const arrivedDetail = "The VM is on the destination host. The agent's own answer was lost."
+
 const strandedTimeout = 90 * time.Minute
 
 // reconcileStrandedMigrations follows the migrations that were running when
@@ -33,10 +37,23 @@ func reconcileStrandedMigrations(store *Store) {
 			stranded = append(stranded, rec)
 		}
 	}
+	followMigrations(serverContext(), store, stranded...)
+}
+
+// neverSent reports whether a request failed before the agent could get it.
+// After any other error the agent may be at work on it.
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// followMigrations asks the agents until each migration has ended, or the
+// server stops (ctx): then the records stay as they are for the next start.
+func followMigrations(ctx context.Context, store *Store, stranded ...*models.MigrationRecord) {
 	begun, idleSince := time.Now(), map[string]time.Time{}
 	for len(stranded) > 0 {
 		select {
-		case <-serverContext().Done():
+		case <-ctx.Done():
 			return
 		case <-time.After(strandedPollInterval):
 		}
@@ -57,12 +74,12 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun ti
 	s, err := readMigrationStatus(store, rec.SourceHost)
 	if err != nil {
 		if vmHasArrived(store, rec.VMName, rec.DestHost) {
-			return end("complete", "Reconciled after a server restart — VM confirmed on destination host")
+			return end("complete", arrivedDetail)
 		}
 		// Right after a start the hosts have not reported their VMs yet, also
 		// when the migration is long past its limit.
 		if time.Since(time.Unix(rec.StartedAt, 0)) > strandedTimeout && time.Since(begun) >= strandedArrivalGrace {
-			return end("failed", "Stranded by server restart — the source agent cannot be reached; check on which host the VM is")
+			return end("failed", "The source agent cannot be reached; check on which host the VM is")
 		}
 		return false
 	}
@@ -85,7 +102,7 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun ti
 	// The agent is done with it but no longer knows the outcome: it forgets a
 	// live migration at its end, and every migration when it restarts.
 	if vmHasArrived(store, rec.VMName, rec.DestHost) {
-		return end("complete", "Reconciled after a server restart — VM confirmed on destination host")
+		return end("complete", arrivedDetail)
 	}
 	if idleSince[rec.ID].IsZero() {
 		idleSince[rec.ID] = time.Now()

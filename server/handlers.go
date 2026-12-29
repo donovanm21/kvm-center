@@ -825,15 +825,19 @@ func handleCommand(store *Store) http.HandlerFunc {
 		if err != nil {
 			// Transport / deadline failures don't tell us whether the
 			// agent applied the command — we just lost the response.
-			// Migration records still flip to failed (their separate
-			// /migrate-status feed is the authoritative signal), but
-			// the command-log entry stays "pending" with InflightUntil
+			// A migration goes on without us, so its record follows the
+			// agent's /migrate-status (offline ones have their poller).
+			// The command-log entry stays "pending" with InflightUntil
 			// set so the v5.47.2+ reconciler can resolve it from the
 			// agent's outcome cache. Pre-5.47.2 agents respond 404 on
 			// /command-outcome → we fall back to the existing 45-min
 			// stranded sweep.
 			if migRec != nil {
-				finalizeMigration(store, migRec, "failed", "agent unreachable: "+err.Error())
+				if neverSent(err) {
+					finalizeMigration(store, migRec, "failed", "agent unreachable: "+err.Error())
+				} else if action == "MIGRATE" {
+					store.goWork("migration-follow", func() { followMigrations(serverContext(), store, migRec) })
+				}
 			}
 			deadline := time.Now().Add(outcomeReconcileWindow)
 			auditOutcome, auditMessage = "pending", "agent response unavailable; outcome pending"
