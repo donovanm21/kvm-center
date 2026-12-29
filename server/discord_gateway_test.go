@@ -11,6 +11,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -410,3 +411,131 @@ func httptestPut(path, body string) *http.Request {
 }
 
 func httptestRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
+
+// The operator learns why pairing failed, and a gateway without a pairing
+// never looks healthy.
+func TestDG_FailedPairingSaysWhy(t *testing.T) {
+	for name, answer := range map[string]struct {
+		code int
+		body string
+	}{
+		"refused":       {http.StatusTooManyRequests, "too many pending pairings"},
+		"not a gateway": {http.StatusCreated, "<html>"},
+		"no id":         {http.StatusCreated, "{}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := newGwStub()
+			defer stub.Close()
+			stub.mux.HandleFunc("/pair/request", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(answer.code)
+				_, _ = w.Write([]byte(answer.body))
+			})
+			stub.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"ok":true,"discord_ready":true}`))
+			})
+			store := newTestStore(t)
+			cfg := stub.wire(t, store)
+			cfg.Status = dgStatusSaving
+			c := newGatewayClient(store)
+			if err := c.pairRequest(context.Background(), nil); err == nil {
+				t.Fatal("no error")
+			}
+			got := store.discordGatewaySnapshot()
+			if got.Status != dgStatusUnreachable || !strings.Contains(got.LastHealthError, "Re-pair") {
+				t.Fatalf("status %q, reason %q", got.Status, got.LastHealthError)
+			}
+			if answer.code != http.StatusCreated && !strings.Contains(got.LastHealthError, answer.body) {
+				t.Errorf("reason %q does not have the gateway's text", got.LastHealthError)
+			}
+			c.checkHealth(context.Background(), got, 0)
+			if now := store.discordGatewaySnapshot(); now.Status != dgStatusUnreachable || now.LastHealthError != got.LastHealthError {
+				t.Fatalf("after a health check: status %q, reason %q", now.Status, now.LastHealthError)
+			}
+		})
+	}
+}
+
+// An answer belongs to the gateway that was asked.
+func TestDG_LateAnswerDoesNotTouchAnotherGateway(t *testing.T) {
+	stub := newGwStub()
+	defer stub.Close()
+	store := newTestStore(t)
+	next := models.DiscordGateway{Enabled: true, Host: "192.0.2.9", Port: 8090, TLS: true, Status: dgStatusPending, RegistrationID: "reg_new"}
+	answer := func(code int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			cp := next
+			store.SetDiscordGateway(&cp) // the operator saves meanwhile
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	stub.mux.HandleFunc("/pair/request", answer(http.StatusCreated, `{"id":"reg_old"}`))
+	stub.mux.HandleFunc("/pair/status/reg_old", answer(http.StatusOK, `{"status":"approved","webhook_id":"w","token":"old-token"}`))
+	stub.mux.HandleFunc("/healthz", answer(http.StatusOK, `{"ok":true,"discord_ready":true}`))
+	stub.mux.HandleFunc("/webhook/w", answer(http.StatusUnauthorized, ""))
+	c, ctx := newGatewayClient(store), context.Background()
+	for name, step := range map[string]struct {
+		set func(*models.DiscordGateway)
+		run func()
+	}{
+		"pair":   {func(g *models.DiscordGateway) { g.Status = dgStatusSaving }, func() { _ = c.pairRequest(ctx, nil) }},
+		"poll":   {func(g *models.DiscordGateway) { g.Status, g.RegistrationID = dgStatusPending, "reg_old" }, func() { _, _ = c.pollStatus(ctx) }},
+		"health": {func(g *models.DiscordGateway) { g.Status, g.Token = dgStatusHealthy, "t" }, func() { c.checkHealth(ctx, store.discordGatewaySnapshot(), 0) }},
+		"send":   {func(g *models.DiscordGateway) { g.Status, g.Token, g.WebhookID = dgStatusHealthy, "t", "w" }, func() { _, _ = c.sendCard(ctx, dgCard{}) }},
+	} {
+		stub.wire(t, store)
+		store.patchDiscordGateway(step.set)
+		step.run()
+		if got := store.discordGatewaySnapshot(); *got != next {
+			t.Errorf("%s: the new gateway became %+v", name, *got)
+		}
+	}
+}
+
+func TestDG_ApprovedWithoutTokenIsNotPaired(t *testing.T) {
+	stub := newGwStub()
+	defer stub.Close()
+	stub.mux.HandleFunc("/pair/status/r", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"approved"}`))
+	})
+	store := newTestStore(t)
+	cfg := stub.wire(t, store)
+	cfg.Status, cfg.RegistrationID = dgStatusPending, "r"
+	if _, err := newGatewayClient(store).pollStatus(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.discordGatewaySnapshot(); got.Status != dgStatusRevoked || got.LastHealthError == "" {
+		t.Fatalf("status %q, reason %q", got.Status, got.LastHealthError)
+	}
+}
+
+func TestDG_ConnectionsAreClosed(t *testing.T) {
+	var open atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"ok":true}`)) })
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	srv.StartTLS()
+	defer srv.Close()
+	store := newTestStore(t)
+	(&gwStub{Server: srv}).wire(t, store)
+	for range 5 {
+		if _, _, err := newGatewayClient(store).healthz(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 100 {
+		if open.Load() == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("%d of 5 connections stay open", open.Load())
+}

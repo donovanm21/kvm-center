@@ -65,7 +65,7 @@ Three workers run inside kvm-center while the gateway is enabled:
 |-----------------|---------|--------------|
 | Pairing poller  | 5 s for 2 min, then 30 s | Polls `/pair/status` while *Pending*; gives up after 1 h. |
 | Health monitor  | 30 s    | Polls `/healthz`; two consecutive failures flip to *Unreachable*. |
-| Send queue      | drains as fast as the gateway accepts | Bounded at 1024 events; oldest dropped on overflow. |
+| Send queue      | drains as fast as the gateway accepts | Bounded at 1024 events; new ones are dropped while it is full, and while the badge is not *Healthy*. |
 
 ## Setup, in this UI
 
@@ -107,7 +107,7 @@ last health timestamp + error.
 | `approved`    | Token captured; first `/healthz` response not yet returned. |
 | `connecting`  | Gateway up, Discord websocket not yet ready (gateway just started, or Discord-side outage). |
 | `healthy`     | Gateway up + Discord ws ready; events flowing. |
-| `unreachable` | Two consecutive `/healthz` failures. Auto-recovers on the next success. |
+| `unreachable` | Two consecutive `/healthz` failures; recovers on the next success. Also set when pairing failed: the reason is shown below the buttons, and **Re-pair** tries again. |
 | `revoked`     | Gateway returned 401/404 on a webhook send — operator must re-pair. |
 | `timeout`     | Pending > 1 h with no approval. Re-toggle to retry. |
 
