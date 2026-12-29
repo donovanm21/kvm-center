@@ -1,8 +1,17 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
+import { apiGet } from '@/api/client';
 import { BrandLogo } from '@/components/Brand';
 import { ErrorBanner } from '@/components/FormBits';
 import { useAuth } from '@/hooks/useAuth';
+
+interface LoginProvider { id: string; name: string; kind: string }
+
+/** The reason a sign-in at an identity provider failed; the server puts it in the address. */
+function providerError(): string | null {
+  const reason = new URLSearchParams(location.search).get('oidc_error');
+  return reason && `Sign-in at the identity provider failed: ${reason.slice(0, 500)}`;
+}
 
 export function Login() {
   const { login, register, firstRun } = useAuth();
@@ -13,8 +22,19 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [totp, setTotp] = useState('');
   const [needsTOTP, setNeedsTOTP] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(providerError);
+  const [providers, setProviders] = useState<LoginProvider[]>([]);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.has('oidc_error')) {
+      url.searchParams.delete('oidc_error');
+      history.replaceState(history.state, '', url);
+    }
+    // Password sign-in works without the list, so a failure stays quiet.
+    apiGet<LoginProvider[]>('/api/auth/providers').then(setProviders, () => {});
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -112,6 +132,15 @@ export function Login() {
                 : needsTOTP ? 'Verify & Sign In' : 'Sign In'}
           </button>
         </form>
+        {mode === 'login' && providers.map((p) => (
+          <a
+            key={p.id}
+            className="auth-provider"
+            href={`/api/auth/${p.kind === 'saml' ? 'saml' : 'oidc'}/start?provider=${encodeURIComponent(p.id)}`}
+          >
+            Sign in with {p.name}
+          </a>
+        ))}
       </div>
     </div>
   );

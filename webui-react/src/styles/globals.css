@@ -300,6 +300,12 @@ body.light-mode .nav-item.active { background: #FFF4EC; color: #C04512; }
 }
 .auth-submit:hover:not(:disabled) { background: linear-gradient(180deg, #FF7B3C 0%, #F26419 100%); }
 .auth-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+.auth-provider {
+  display: block; margin-top: 10px; padding: 9px 12px; text-align: center;
+  border: 1px solid var(--border); border-radius: 6px;
+  font-size: 13px; color: var(--text-strong); text-decoration: none;
+}
+.auth-provider:hover, .auth-provider:focus-visible { background: var(--bg-input); }
 .auth-error {
   margin-top: 14px; padding: 8px 12px; border-radius: 5px;
   background: #3D1E1E; color: #FFB3B3; border: 1px solid #A02929;
