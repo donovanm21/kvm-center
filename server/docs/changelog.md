@@ -42,6 +42,7 @@ history for per-commit detail.
 - `kvmctl` and kvm-tools gain a TLS-verification opt-in (`KVMCTL_VERIFY_TLS=1`, `KVM_TOOLS_VERIFY_TLS=1`).
 - SAML sign-in refuses assertions that do not name KVM Center as their audience or carry no bearer subject confirmation; one issued without an audience was previously accepted. Identity providers that omit the audience must be configured to send the SP entity ID.
 - Go, SAML, XML-signature, HTTP/2 and web-router dependencies are updated to versions without known reachable vulnerabilities.
+- First sign-ins through OAuth2 / OIDC providers are linked to a local account by email only when the provider confirms the address with `email_verified`, or when you turn on **Trust email addresses from this provider** in Settings → Providers. Microsoft does not send that claim; accounts that are already linked are not affected. Disabled local accounts also stay closed to provider sign-ins.
 
 ### Changed
 - kvm-center is now open source under the Apache License 2.0, with a published container image, a `NOTICE` file, and public contributor documentation.

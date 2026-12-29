@@ -625,6 +625,9 @@ type IdentityProvider struct {
 	SubjectClaim  string `json:"subject_claim,omitempty"`  // default "sub"; GitHub uses "id"
 	EmailClaim    string `json:"email_claim,omitempty"`    // default "email"
 	UsernameClaim string `json:"username_claim,omitempty"` // default "preferred_username" then "email"
+	// TrustEmail accepts the email claim of an OAuth2 / OIDC provider that
+	// doesn't confirm addresses with email_verified. See emailIsTrusted.
+	TrustEmail bool `json:"trust_email,omitempty"`
 
 	// LDAP-specific config, only consulted when Kind == "ldap".
 	LDAP *LDAPConfig `json:"ldap,omitempty"`

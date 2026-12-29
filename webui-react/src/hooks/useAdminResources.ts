@@ -60,6 +60,7 @@ export interface AdminIDP {
   subject_claim?: string;
   email_claim?: string;
   username_claim?: string;
+  trust_email?: boolean;
   ldap?: LDAPConfig;
   saml?: SAMLConfig;
 }

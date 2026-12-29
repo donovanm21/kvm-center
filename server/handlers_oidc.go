@@ -196,16 +196,31 @@ func federatedLogin(store *Store, p *models.IdentityProvider, claims map[string]
 	}
 
 	// 2. Match by email to an existing local account (admins can pre-provision).
+	//    The account and its roles go to whoever holds the address, so the
+	//    provider must vouch for it.
+	trusted := emailIsTrusted(p, claims)
 	if email != "" {
+		disabled := false
 		for _, u := range store.ListUsers() {
-			if strings.EqualFold(u.Email, email) && u.Enabled {
-				if err := store.LinkExternalIdentity(u.ID, models.ExternalIdentity{
-					ProviderID: p.ID, Subject: subject, Email: email,
-				}); err != nil {
-					return nil, err
-				}
-				return store.GetUserByID(u.ID), nil
+			if !strings.EqualFold(u.Email, email) {
+				continue
 			}
+			if !trusted {
+				return nil, errors.New("the provider did not confirm your email address; ask an administrator to verify it at the provider, or to review this provider's email setting")
+			}
+			if !u.Enabled {
+				disabled = true
+				continue
+			}
+			if err := store.LinkExternalIdentity(u.ID, models.ExternalIdentity{
+				ProviderID: p.ID, Subject: subject, Email: email,
+			}); err != nil {
+				return nil, err
+			}
+			return store.GetUserByID(u.ID), nil
+		}
+		if disabled {
+			return nil, errors.New("account is disabled")
 		}
 	}
 
@@ -213,9 +228,15 @@ func federatedLogin(store *Store, p *models.IdentityProvider, claims map[string]
 	//    disabled; the account is reachable only through this IdP until an
 	//    admin sets one.
 	username = uniqueUsername(store, username)
+	accountEmail := email
+	if !trusted {
+		// Other providers' sign-ins match on this field, so an unconfirmed
+		// address must not claim it. It stays visible on the linked identity.
+		accountEmail = ""
+	}
 	u := &models.User{
 		Username:  username,
-		Email:     email,
+		Email:     accountEmail,
 		Enabled:   true,
 		CreatedAt: time.Now(),
 	}
@@ -229,6 +250,23 @@ func federatedLogin(store *Store, p *models.IdentityProvider, claims map[string]
 		return nil, err
 	}
 	return u, nil
+}
+
+// emailIsTrusted reports whether the email in claims proves who the user is.
+// Directories the operator connected (LDAP, SAML) do. With OAuth2 / OIDC the
+// user may be able to enter any address, so it counts only when the provider
+// says it verified it or the operator set TrustEmail. GitHub has no such
+// claim, but github.com only lets users publish an address they verified.
+func emailIsTrusted(p *models.IdentityProvider, claims map[string]any) bool {
+	switch {
+	case p.Kind == "ldap", p.Kind == "saml", p.TrustEmail:
+		return true
+	case p.EmailClaim != "" && p.EmailClaim != "email":
+		return false // email_verified says nothing about another claim
+	case p.Kind == "github" && p.UserinfoURL == "https://api.github.com/user":
+		return true
+	}
+	return strings.EqualFold(claimString(claims, "email_verified"), "true")
 }
 
 func uniqueUsername(store *Store, base string) string {
@@ -320,6 +358,7 @@ func handleIDPUpdate(store *Store) http.Handler {
 				SubjectClaim  *string            `json:"subject_claim"`
 				EmailClaim    *string            `json:"email_claim"`
 				UsernameClaim *string            `json:"username_claim"`
+				TrustEmail    *bool              `json:"trust_email"`
 				LDAP          *models.LDAPConfig `json:"ldap"`
 				SAML          *models.SAMLConfig `json:"saml"`
 			}
@@ -371,6 +410,9 @@ func handleIDPUpdate(store *Store) http.Handler {
 				}
 				if req.UsernameClaim != nil {
 					p.UsernameClaim = *req.UsernameClaim
+				}
+				if req.TrustEmail != nil {
+					p.TrustEmail = *req.TrustEmail
 				}
 				if req.SAML != nil {
 					p.SAML = req.SAML
