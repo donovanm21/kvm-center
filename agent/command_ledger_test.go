@@ -483,3 +483,39 @@ func TestResolvedOfflineMigrationPreservesDestinationName(t *testing.T) {
 		t.Fatal("power target is not stable UUID")
 	}
 }
+
+// Real virsh resolves domuuid from a name only and domname from a UUID only.
+// A more forgiving fake hid that every UUID-addressed command failed.
+func TestTargetBindingUsesLookupsVirshSupports(t *testing.T) {
+	const uuid, name = "11111111-1111-4111-8111-111111111111", "guest-a"
+	virsh := func(verb, target string) (string, error) {
+		switch {
+		case verb == "domuuid" && target == name:
+			return uuid + "\n\n", nil
+		case verb == "domname" && strings.EqualFold(target, uuid):
+			return name + "\n\n", nil
+		}
+		return "", errors.New("failed to get domain")
+	}
+	for label, req := range map[string]models.CommandRequest{
+		"uuid":            {Action: "START", VMUUID: uuid},
+		"upper-case uuid": {Action: "START", VMUUID: strings.ToUpper(uuid)},
+		"name":            {Action: "START", VMName: name},
+		"both":            {Action: "START", VMUUID: uuid, VMName: name},
+	} {
+		got, err := resolveVMTarget(req, virsh)
+		if err != nil || got.VMUUID != uuid || got.VMName != name {
+			t.Errorf("%s: resolved %q/%q, %v", label, got.VMUUID, got.VMName, err)
+		}
+	}
+	for label, req := range map[string]models.CommandRequest{
+		"no target":     {Action: "START"},
+		"unknown uuid":  {Action: "START", VMUUID: "22222222-2222-4222-8222-222222222222"},
+		"name as uuid":  {Action: "START", VMUUID: name},
+		"renamed guest": {Action: "START", VMUUID: uuid, VMName: "guest-b"},
+	} {
+		if got, err := resolveVMTarget(req, virsh); err == nil {
+			t.Errorf("%s accepted as %q/%q", label, got.VMUUID, got.VMName)
+		}
+	}
+}
