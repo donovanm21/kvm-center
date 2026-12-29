@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -572,6 +574,49 @@ func (b *MongoBackend) Load(ctx context.Context) (_ *persistData, err error) {
 	return pd, nil
 }
 
+// vmDocuments returns the documents of all VMs. Their ID is the UUID, or
+// host|name without one (pre-v4 data). Two hosts report the same VM during a
+// live migration, and after one that left a definition behind, but only one
+// document can hold it. The copy that runs is kept, otherwise the one of the
+// first host by name. The other holds nothing of its own: notes and tags are kept
+// by UUID, and its host repeats the rest with its next report. So it is no reason
+// to refuse everything else in the snapshot. One host that lists a VM twice is
+// corrupt; both stay in, and the caller's check for duplicates refuses them.
+func vmDocuments(d *persistData) []any {
+	type copyOn struct {
+		host    string
+		running bool
+	}
+	id := func(host string, v *models.VM) string {
+		if v.UUID == "" {
+			return host + "|" + v.Name
+		}
+		return strings.ToLower(v.UUID)
+	}
+	hosts := slices.Sorted(maps.Keys(d.VMs))
+	kept := map[string]copyOn{}
+	for _, host := range hosts {
+		for _, v := range d.VMs[host] {
+			running := v.State == models.VMRunning
+			if have, ok := kept[id(host, v)]; !ok || running && !have.running {
+				kept[id(host, v)] = copyOn{host, running}
+			}
+		}
+	}
+	var out []any
+	for _, host := range hosts {
+		for _, v := range d.VMs[host] {
+			if kept[id(host, v)].host == host {
+				out = append(out, struct {
+					ID         string `bson:"_id"`
+					*models.VM `bson:",inline"`
+				}{id(host, v), v})
+			}
+		}
+	}
+	return out
+}
+
 // Save replaces every collection's contents with the provided
 // persistData snapshot. Ordered replacement and dirty hints do not provide
 // a crash-atomic checkpoint across records or collections.
@@ -644,30 +689,7 @@ func (b *MongoBackend) Save(ctx context.Context, d *persistData) (err error) {
 		}{h.ID, h}
 	})
 
-	// VMs — flatten nested map. Fall back to host|name for the _id when
-	// the UUID field is empty (pre-v4 data) so docs don't collide.
-	//
-	// Refuse duplicate identities before writes. Picking an arbitrary host
-	// entry could discard conflicting state or attach opaque fields to the
-	// wrong VM during migration.
-	var vmDocs []any
-	seenVM := map[string]bool{}
-	for hostID, vms := range d.VMs {
-		for _, v := range vms {
-			id := strings.ToLower(v.UUID)
-			if id == "" {
-				id = hostID + "|" + v.Name
-			}
-			if seenVM[id] {
-				return errors.New("duplicate VM identity in persistence snapshot")
-			}
-			seenVM[id] = true
-			vmDocs = append(vmDocs, struct {
-				ID string     `bson:"_id"`
-				VM *models.VM `bson:",inline"`
-			}{id, v})
-		}
-	}
+	vmDocs := vmDocuments(d)
 	// Validate all supported entity plans before any replacement or deletion,
 	// including username-owner retirement.
 	hostDocs, err = prepareEntityDocumentsFrom(ctx, db, mcoHosts, hostDocs, restoreEntityRecords(d, mcoHosts))

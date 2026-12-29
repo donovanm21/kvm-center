@@ -143,18 +143,7 @@ func overlayCandidates(d *persistData) map[string][]any {
 			*models.Host `bson:",inline"`
 		}{v.ID, v}
 	})
-	for host, vs := range d.VMs {
-		for _, v := range vs {
-			id := strings.ToLower(v.UUID)
-			if id == "" {
-				id = host + "|" + v.Name
-			}
-			out[mcoVMs] = append(out[mcoVMs], struct {
-				ID         string `bson:"_id"`
-				*models.VM `bson:",inline"`
-			}{id, v})
-		}
-	}
+	out[mcoVMs] = vmDocuments(d)
 	out[mcoUsers] = mapToDocs(d.Users, func(v *models.User) any {
 		return struct {
 			ID           string `bson:"_id"`
