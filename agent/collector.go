@@ -212,13 +212,18 @@ func cpuUsage() float64 {
 		prevCPU = snap
 		return 0
 	}
-	totalDelta := snap.total - prevCPU.total
-	idleDelta := snap.idle - prevCPU.idle
+	usage := cpuUsageBetween(prevCPU, snap)
 	prevCPU = snap
-	if totalDelta == 0 {
+	return usage
+}
+
+func cpuUsageBetween(before, after cpuSnapshot) float64 {
+	total, idle := float64(after.total)-float64(before.total), float64(after.idle)-float64(before.idle)
+	if total <= 0 {
 		return 0
 	}
-	return math.Round((float64(totalDelta-idleDelta)/float64(totalDelta))*10000) / 100
+	// The kernel may count the wait for disks backwards.
+	return math.Round(min(max(1-idle/total, 0), 1)*10000) / 100
 }
 
 func readCPUStat() cpuSnapshot {
@@ -226,26 +231,30 @@ func readCPUStat() cpuSnapshot {
 	if err != nil {
 		return cpuSnapshot{}
 	}
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := scanner.Text()
+	return parseCPUStat(string(data))
+}
+
+// parseCPUStat reads the line for all CPUs together:
+// cpu user nice system idle iowait irq softirq steal guest guest_nice
+func parseCPUStat(stat string) cpuSnapshot {
+	for _, line := range strings.Split(stat, "\n") {
 		if !strings.HasPrefix(line, "cpu ") {
 			continue
 		}
 		fields := strings.Fields(line)
-		// cpu user nice system idle iowait irq softirq steal ...
 		if len(fields) < 5 {
 			break
 		}
-		vals := make([]uint64, len(fields)-1)
-		for i, f := range fields[1:] {
-			vals[i], _ = strconv.ParseUint(f, 10, 64)
+		var snap cpuSnapshot
+		// The time of VMs, in the last two fields, is part of user and nice.
+		for i, f := range fields[1:min(len(fields), 9)] {
+			n, _ := strconv.ParseUint(f, 10, 64)
+			snap.total += n
+			if i == 3 || i == 4 { // a CPU that waits for a disk is idle too
+				snap.idle += n
+			}
 		}
-		var total uint64
-		for _, v := range vals {
-			total += v
-		}
-		return cpuSnapshot{total: total, idle: vals[3]}
+		return snap
 	}
 	return cpuSnapshot{}
 }
