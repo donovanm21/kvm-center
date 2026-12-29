@@ -90,11 +90,11 @@ For MongoDB, see the backend-specific requirements below; copying
      -v "$PWD:/src" alpine \
      cp /src/store.json /target/data.json
    ```
-   (Replace `kvm-center_kvm-center-data` with `$(docker compose -f
-   /opt/kvm-center/docker-compose.yml config --volumes | grep data)`
-   if the compose project name differs.)
-4. If restoring TLS + CA material, copy `tls/` and `ca/` into their
-   respective volumes the same way.
+   (If the compose project has another name, look the volume up with
+   `docker volume ls`.)
+4. If restoring TLS + CA material, copy `ca/` to `/target/ca` in the same
+   volume, and the files of `tls/` into the volume
+   `kvm-center_kvm-center-tls`.
 5. Restart: `docker compose -f /opt/kvm-center/docker-compose.yml start kvm-center-server`
 6. Confirm: `/api/version` returns, login works, the Hosts page
    shows the expected inventory.
@@ -117,9 +117,10 @@ For a Mongo-level point-in-time backup (e.g. against a
 filesystem-corruption scenario), use mongodump:
 
 ```sh
-docker compose -f /opt/kvm-center/docker-compose.yml exec kvm-center-mongo \
-  mongodump --uri "mongodb://kvmc:$KVM_MONGO_PASSWORD@localhost:27017/kvm-center" \
-  --archive=/tmp/kvmc.archive --gzip
+docker compose -f /opt/kvm-center/docker-compose.yml exec kvm-center-mongo sh -c '
+  mongodump -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" \
+    --authenticationDatabase admin --db kvm-center \
+    --archive=/tmp/kvmc.archive --gzip'
 docker compose -f /opt/kvm-center/docker-compose.yml cp \
   kvm-center-mongo:/tmp/kvmc.archive ./kvmc-mongo-$(date +%Y%m%d).archive
 ```
