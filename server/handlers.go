@@ -416,12 +416,10 @@ func handleCommand(store *Store) http.HandlerFunc {
 			case "MIGRATE", "OFFLINE_MIGRATE":
 				// Carry the chosen transport into the audit detail so
 				// the trail makes the SSH-vs-mTLS choice explicit.
-				// Tier 2 #8, v5.37.1: `transport` is set from the
-				// Migrate modal (auto / mtls / ssh); when SSH is used
-				// the agent dials with `StrictHostKeyChecking=no`,
-				// which is fine on a trusted management VLAN but
-				// worth surfacing on the audit trail.
-				if t := strings.TrimSpace(req.Params["transport"]); t != "" {
+				// When SSH is used the agent dials with
+				// `StrictHostKeyChecking=no`, which is fine on a trusted
+				// management VLAN but worth surfacing on the audit trail.
+				if t := strings.TrimSpace(req.Params["migration_transport"]); t != "" {
 					detail["transport"] = t
 				}
 				if action == "OFFLINE_MIGRATE" {
@@ -557,12 +555,8 @@ func handleCommand(store *Store) http.HandlerFunc {
 			}
 			// Auto-select unless the operator pinned a transport in
 			// the UI (v5.11.4 toggle).
-			if _, already := req.Params["migration_transport"]; !already {
-				if destHostID != "" && store.HostMTLSReady(req.HostID) && store.HostMTLSReady(destHostID) {
-					req.Params["migration_transport"] = "tls"
-				} else {
-					req.Params["migration_transport"] = "ssh"
-				}
+			if req.Params["migration_transport"] == "" {
+				req.Params["migration_transport"] = migrationTransport(store, req.HostID, destHostID)
 			}
 			// v5.44.0: thread the operator's StrictHostKeyChecking
 			// preference through to the agent. The agent reads the
@@ -995,6 +989,15 @@ func resolveHostByIP(store *Store, ip string) string {
 		}
 	}
 	return ip
+}
+
+// migrationTransport is the way a migration takes when nobody chose one: mTLS
+// if both hosts have a certificate, else SSH.
+func migrationTransport(store *Store, source, destination string) string {
+	if destination != "" && store.HostMTLSReady(source) && store.HostMTLSReady(destination) {
+		return "tls"
+	}
+	return "ssh"
 }
 
 // finalizeMigration stamps a record as complete or failed and
