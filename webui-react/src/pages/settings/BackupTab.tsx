@@ -295,7 +295,14 @@ export function BackupTab() {
             type="button"
             className="btn-primary-sm"
             disabled={!canManage || saveSched.isPending}
-            onClick={() => saveSched.mutate(schedDraft)}
+            onClick={() => {
+              // Without an expression the server would use the hours, which are not on screen.
+              if (schedDraft.enabled && schedMode === 'cron' && !schedDraft.cron_expr?.trim()) {
+                toast('error', 'Enter a cron expression, or choose "Every N hours".');
+                return;
+              }
+              saveSched.mutate(schedDraft);
+            }}
           >
             {saveSched.isPending ? 'Saving…' : 'Save schedule'}
           </button>

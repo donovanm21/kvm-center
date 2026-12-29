@@ -185,7 +185,8 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
       return [
         { ok: target.status === 'online', label: 'Target host is online', detail: target.status },
         { ok: maintOk, label: 'Target host is NOT in maintenance', detail: maintOk ? 'available' : 'refusing placements (drain mode)' },
-        { ok: memOk, label: 'Sufficient free memory', detail: memDetail },
+        // A VM that is off stays off, so it needs the memory only when it is started.
+        { ok: memOk, warn: vm.state === 'stopped', label: 'Sufficient free memory', detail: memDetail },
         { ok: true, label: 'CPU compatibility', detail: 'Not required for offline migration' },
         { ok: true, label: 'PCI passthrough', detail: 'OK — the VM is off during the migration' },
         { ok: true, label: 'Disk format', detail: 'qemu-img convert handles all formats including raw' },
