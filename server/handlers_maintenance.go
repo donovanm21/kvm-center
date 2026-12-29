@@ -365,11 +365,13 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	client := store.newAgentClient(sourceID, 0)
 	req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://"+agentAddr+"/command", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	if err := store.recheckAffinity(q); err != nil {
-		return err
+	err = store.recheckAffinity(q)
+	if err == nil && store.affinityActive() && store.GetHostAgentAddr(sourceID) != agentAddr {
+		err = errors.New("affinity source address changed before dispatch")
 	}
-	if store.affinityActive() && store.GetHostAgentAddr(sourceID) != agentAddr {
-		return errors.New("affinity source address changed before dispatch")
+	if err != nil {
+		finalizeMigration(store, rec, "failed", err.Error())
+		return err
 	}
 	resp, err := client.Do(req)
 	if err != nil {

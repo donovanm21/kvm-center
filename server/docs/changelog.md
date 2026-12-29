@@ -125,6 +125,7 @@ history for per-commit detail.
 - InfluxDB metrics: organisations and buckets with characters such as `#` or `+` work, and one value or batch that InfluxDB refuses no longer stops the metrics of all hosts.
 - Cancelling a live migration on the Migrations page stops it. Nothing was stopped, and the migration was shown as cancelled while the VM moved on. The migration is shown as running until it has really ended. Upgrade agents to get this; with an older agent, the server says that it cannot cancel.
 - MongoDB: a live migration, or a VM that two hosts report, no longer keeps the server from saving. Users, tokens, settings and everything else changed in that time was lost at the next restart, and backups failed.
+- A drain that is refused by a placement rule at the last moment no longer waits for ever, and its hosts accept other migrations again.
 - Whether a hypervisor is online no longer depends on its clock. One with a wrong clock was shown as offline, stayed online after it failed, or was removed from the inventory.
 - After a restart, the server notifies about hosts that failed or returned and VMs that crashed while it was down. A host that returned in that time kept its "expected down" mark, which hid its next outage.
 - The task list offers to cancel live migrations only. For power cycles and deletions it said that they were cancelled, although nothing stopped them, and a command that had succeeded was then shown as failed. Upgrade agents to get this. The audit log says who asked to cancel a command.
