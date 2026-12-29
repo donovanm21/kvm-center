@@ -23,6 +23,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -107,10 +108,11 @@ func handleReconcileHost(store *Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, rep)
 			return
 		}
+		reason, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			rep.AgentStatus = "unreachable"
-			rep.AgentError = fmt.Sprintf("agent returned %d", resp.StatusCode)
+			rep.AgentError = strings.TrimSpace(fmt.Sprintf("agent returned %d: %s", resp.StatusCode, reason))
 			writeJSON(w, http.StatusOK, rep)
 			return
 		}

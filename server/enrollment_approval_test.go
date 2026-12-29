@@ -360,3 +360,20 @@ func TestEnrolment_RequestsDoNotPileUp(t *testing.T) {
 		t.Errorf("the last request is %+v, want it pending", p)
 	}
 }
+
+// An installer that gave up never collects its certificate.
+func TestEnrolment_SweeperRemovesUncollected(t *testing.T) {
+	store := newTestStore(t)
+	now := time.Now()
+	for id, approved := range map[string]time.Time{"old": now.Add(-25 * time.Hour), "new": now.Add(-time.Hour)} {
+		store.storePendingEnrollment(&models.PendingEnrollment{ID: id, HostID: id, Status: enrollStatusApproved,
+			SubmittedAt: now.Add(-48 * time.Hour), ApprovedAt: approved})
+	}
+	store.sweepEnrolments()
+	if store.getPendingEnrollment("old") != nil {
+		t.Error("a certificate nobody collected for a day is still there")
+	}
+	if store.getPendingEnrollment("new") == nil {
+		t.Error("a certificate that may still be collected was removed")
+	}
+}

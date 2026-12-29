@@ -50,6 +50,9 @@ history for per-commit detail.
 - The Migrations page says in plain words why a live migration failed, and what to do when the destination has no storage pool for the disk. It showed cut-off JSON. `kvmctl vm migrate --copy-storage` copies local disks; without it such migrations could not work. Upgrade agents to get this.
 - VMs and storage pools with a space in their name are reported with their whole name, so they can be managed. The type of a storage pool is shown. Upgrade agents to get this.
 - SAML sign-in no longer fails when the provider's metadata address is down for a moment: the metadata is kept for five minutes.
+- When a directory (LDAP or Active Directory) cannot be asked at sign-in, the audit log says why. It said "invalid credentials".
+- Reconciling a host says when the host's report was refused. It answered "refreshed" with no differences. Upgrade agents to get this, and live metrics with an IPv6 server address.
+- When only one of the server's HTTPS certificate and key is missing, the other one is kept as `.old` instead of being overwritten by the new self-signed pair.
 - The storage browser says when a folder is not allowed. It blamed the connection to the agent.
 - VM commands no longer fail now and then with "durable completion is unconfirmed" when the agent stores two things at once. Upgrade agents to get this.
 - Create VM works without an OS variant for PXE, imported disks and ISOs that are not recognised, and offers bridges that nothing is connected to yet. Upgrade agents to get this.

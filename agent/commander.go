@@ -223,7 +223,10 @@ func handleRefreshTelemetry(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent has no server URL configured", http.StatusPreconditionFailed)
 		return
 	}
-	sendTelemetry(telemetryServerURL, agentCommandPort)
+	if err := sendTelemetry(telemetryServerURL, agentCommandPort); err != nil {
+		http.Error(w, "telemetry was not accepted: "+err.Error(), http.StatusBadGateway)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true,"refreshed":true}`))
 }

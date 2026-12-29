@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net"
 	"os"
@@ -129,7 +130,9 @@ func statSnap(path string) (fileSnap, error) {
 // EnsureSelfSigned guarantees both cert and key files exist at the
 // given paths. If either is missing, generates an ECDSA P-256
 // self-signed cert valid for 10 years with CN=<hostname> and SANs for
-// localhost / 127.0.0.1. Idempotent — no-op when the pair is present.
+// localhost / 127.0.0.1. Idempotent — no-op when the pair is present. A file
+// that is left alone is kept as <name>.old: it may be the certificate or key of
+// the operator, whose other half was lost.
 func EnsureSelfSigned(certPath, keyPath string) error {
 	_, cerr := os.Stat(certPath)
 	_, kerr := os.Stat(keyPath)
@@ -139,11 +142,21 @@ func EnsureSelfSigned(certPath, keyPath string) error {
 	if err := os.MkdirAll(filepath.Dir(certPath), 0o755); err != nil {
 		return fmt.Errorf("mkdir tls dir: %w", err)
 	}
+	for path, err := range map[string]error{certPath: cerr, keyPath: kerr} {
+		if err == nil {
+			log.Printf("tls: the other file of %s is missing; keeping it as %s.old and making a new self-signed pair", path, path)
+			if err := os.Rename(path, path+".old"); err != nil {
+				return fmt.Errorf("keep %s: %w", path, err)
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	return GenerateSelfSigned(certPath, keyPath)
 }
 
 // GenerateSelfSigned writes a fresh self-signed cert+key pair to disk,
-// overwriting any existing files. Used by first-boot bootstrap and by
+// replacing any existing files. Used by first-boot bootstrap and by
 // the "Regenerate self-signed" button in Settings → TLS.
 func GenerateSelfSigned(certPath, keyPath string) error {
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -177,17 +190,13 @@ func GenerateSelfSigned(certPath, keyPath string) error {
 	if err != nil {
 		return fmt.Errorf("create cert: %w", err)
 	}
-	if err := writePEM(certPath, "CERTIFICATE", der, 0o644); err != nil {
-		return fmt.Errorf("write cert: %w", err)
-	}
 	keyDER, err := x509.MarshalECPrivateKey(priv)
 	if err != nil {
 		return fmt.Errorf("marshal key: %w", err)
 	}
-	if err := writePEM(keyPath, "EC PRIVATE KEY", keyDER, 0o600); err != nil {
-		return fmt.Errorf("write key: %w", err)
-	}
-	return nil
+	return AtomicWritePair(certPath, keyPath,
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
 }
 
 // ValidateKeyPair confirms the given PEM cert and key parse and match —

@@ -96,7 +96,7 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 		return
 	}
 	if len(res.Entries) == 0 {
-		err = errors.New("user not found in directory")
+		err = errLDAPRefused
 		return
 	}
 	entry := res.Entries[0]
@@ -104,7 +104,10 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 	// 3. Bind as the user with the submitted password — this is the actual
 	//    authentication. If it succeeds, the password is correct.
 	if e := conn.Bind(entry.DN, password); e != nil {
-		err = errors.New("invalid credentials")
+		err = errLDAPRefused
+		if !ldap.IsErrorWithCode(e, ldap.LDAPResultInvalidCredentials) {
+			err = fmt.Errorf("ldap user bind: %w", e)
+		}
 		return
 	}
 
@@ -127,6 +130,9 @@ func ldapAuthenticate(p *models.IdentityProvider, username, password string) (su
 	return
 }
 
+// errLDAPRefused is a directory's own answer: no such user, or a wrong password.
+var errLDAPRefused = errors.New("invalid credentials")
+
 // ldapFilter puts the name into every placeholder. A filter often names it more
 // than once: (|(uid=%s)(mail=%s)).
 func ldapFilter(filter, username string) string {
@@ -137,8 +143,10 @@ func ldapFilter(filter, username string) string {
 // tryLDAPLogin walks every enabled LDAP provider and returns the local
 // user matching the first successful bind, provisioning the account if
 // needed. Returns (nil, nil) when no provider matches so callers can map
-// it to a generic "invalid credentials" response.
+// it to a generic "invalid credentials" response, and an error for the audit
+// log when none matched and a directory could not be asked.
 func tryLDAPLogin(store *Store, r *http.Request, username, password string) (*models.User, error) {
+	var failed error
 	for _, p := range store.ListIDPs() {
 		if !p.Enabled || p.Kind != "ldap" || p.LDAP == nil {
 			continue
@@ -149,6 +157,9 @@ func tryLDAPLogin(store *Store, r *http.Request, username, password string) (*mo
 		}
 		subject, rawGUID, email, uname, err := ldapAuthenticate(full, username, password)
 		if err != nil {
+			if !errors.Is(err, errLDAPRefused) {
+				failed = errors.Join(failed, fmt.Errorf("%s: %w", full.Name, err))
+			}
 			continue // try the next provider
 		}
 		if rawGUID != "" {
@@ -165,5 +176,5 @@ func tryLDAPLogin(store *Store, r *http.Request, username, password string) (*mo
 		}
 		return u, nil
 	}
-	return nil, nil
+	return nil, failed
 }

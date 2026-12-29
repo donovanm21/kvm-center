@@ -239,7 +239,8 @@ func initHTTPClient(serverURL string) {
 // state changes both send them.
 var sendTelemetryMu sync.Mutex
 
-func sendTelemetry(serverURL string, agentPort int) {
+// sendTelemetry logs its failures; only an on-demand refresh needs the error.
+func sendTelemetry(serverURL string, agentPort int) error {
 	sendTelemetryMu.Lock()
 	defer sendTelemetryMu.Unlock()
 	payload := CollectTelemetry(agentPort)
@@ -247,21 +248,22 @@ func sendTelemetry(serverURL string, agentPort int) {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		log.Printf("telemetry: marshal error: %v", err)
-		return
+		return err
 	}
 
 	url := serverURL + "/api/telemetry"
 	resp, err := postTelemetry(url, data)
 	if err != nil {
 		log.Printf("telemetry: send failed: %v", err)
-		return
+		return err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		log.Printf("telemetry: server returned %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
-		return
+		err := fmt.Errorf("server returned %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
+		log.Printf("telemetry: %v", err)
+		return err
 	}
 	// Server ships the console-token secret on every reply so a key
 	// rotation propagates within one telemetry tick. Safe to ignore
@@ -269,6 +271,7 @@ func sendTelemetry(serverURL string, agentPort int) {
 	if body, err := io.ReadAll(resp.Body); err == nil {
 		ParseTelemetryReply(body)
 	}
+	return nil
 }
 
 func envOrDefault(key, def string) string {
