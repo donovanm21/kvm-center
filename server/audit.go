@@ -373,14 +373,7 @@ func auditAuthDenied(store *Store, r *http.Request, actorID, perm, reason string
 		"method": r.Method,
 		"ip":     clientIP(r),
 	}
-	ev := &models.AuditEvent{
-		Action:   action,
-		Resource: r.URL.Path,
-		ActorID:  actorID,
-		Success:  false,
-		Detail:   detail,
-	}
-	store.AddAuditEvent(ev)
+	audit(store, r, action, r.URL.Path, detail, false, reason)
 }
 
 // recordOperatorTask (v5.60.10+) writes an entry into commandLog so
