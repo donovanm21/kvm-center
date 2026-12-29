@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // First-boot /setup wizard (v5.20). State piggybacks on the Features
@@ -44,11 +46,11 @@ func handleSetupComplete(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "POST only")
 			return
 		}
-		f := store.GetFeatures()
-		if !f.SetupComplete {
-			f.SetupComplete = true
-			f.SetupCompletedAt = time.Now().UTC()
-			store.SetFeatures(f)
+		if !store.GetFeatures().SetupComplete {
+			_ = store.UpdateFeatures(func(f *models.Features) error {
+				f.SetupComplete, f.SetupCompletedAt = true, time.Now().UTC()
+				return nil
+			})
 			audit(store, r, AuditFeatures, "setup", map[string]string{"complete": "true"}, true, "")
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"complete": true})
@@ -79,9 +81,7 @@ func handlePublicURL(store *Store) http.Handler {
 			writeError(w, http.StatusBadRequest, "public_url must start with http:// or https://")
 			return
 		}
-		f := store.GetFeatures()
-		f.PublicURL = u
-		store.SetFeatures(f)
+		_ = store.UpdateFeatures(func(f *models.Features) error { f.PublicURL = u; return nil })
 		audit(store, r, AuditFeatures, "public_url", map[string]string{"public_url": u}, true, "")
 		writeJSON(w, http.StatusOK, map[string]any{"public_url": u})
 	})

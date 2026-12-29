@@ -140,9 +140,9 @@ interface AuditShippingCfg {
 /**
  * ShippingPanel sits above the audit event list. Configures where the
  * server-side shipper sends new events. Secrets (bearer / basic) are
- * never returned by the API — the form shows "(configured)" as a
- * placeholder and blanking either field leaves the stored value
- * unchanged. Explicit "Test" button fires a single synthetic event
+ * never returned by the API — the form shows "(configured)"
+ * instead. Left like that the stored value stays, and an emptied field
+ * removes it. Explicit "Test" button fires a single synthetic event
  * at the endpoint so operators can sanity-check wiring.
  */
 function ShippingPanel() {
@@ -230,11 +230,11 @@ function ShippingPanel() {
           <>
             <FormField label="Bearer token (optional)">
               <input type="text" value={form.bearer_token ?? ''} onChange={(e) => update({ bearer_token: e.target.value })} style={input} disabled={!form.enabled}
-                placeholder="(leave blank to keep existing)" />
+                placeholder="none" />
             </FormField>
             <FormField label="Basic auth (user:pass, optional)">
               <input type="text" value={form.basic_auth ?? ''} onChange={(e) => update({ basic_auth: e.target.value })} style={input} disabled={!form.enabled}
-                placeholder="(leave blank to keep existing)" />
+                placeholder="none" />
             </FormField>
           </>
         )}

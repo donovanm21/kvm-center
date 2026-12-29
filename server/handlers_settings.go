@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"io"
 	"net/http"
 
 	"kvm-center/internal/models"
@@ -24,34 +26,40 @@ func handleFeaturesUpdate(store *Store) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "POST / PUT only")
 			return
 		}
-		var f models.Features
-		if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		// This endpoint only manages the Disable* toggles. SetupComplete /
-		// SetupCompletedAt are owned by /api/setup/complete and must not
-		// round-trip through here — a stale SPA tab that loaded before
-		// v5.20 would send a payload without those fields and we'd
-		// clobber them to zero, re-triggering the wizard. Preserve.
-		cur := store.GetFeatures()
-		f.SetupComplete = cur.SetupComplete
-		f.SetupCompletedAt = cur.SetupCompletedAt
-		// Preserve PublicURL too: legacy SPA tabs don't send it and
-		// we don't want to wipe the operator's configured URL on a
-		// Disable* toggle save. /api/settings/public-url owns writes.
-		if f.PublicURL == "" {
-			f.PublicURL = cur.PublicURL
+		var f models.Features
+		if err := store.UpdateFeatures(func(cur *models.Features) error {
+			// Only what the request names is changed. A script that sets one
+			// switch must not turn off the others, some of which protect the
+			// channel between server and agents.
+			f = *cur
+			if err := json.Unmarshal(body, &f); err != nil {
+				return err
+			}
+			// First-run bookkeeping has its own endpoint; so has clearing
+			// the public URL.
+			f.SetupComplete, f.SetupCompletedAt = cur.SetupComplete, cur.SetupCompletedAt
+			f.PublicURL = cmp.Or(f.PublicURL, cur.PublicURL)
+			*cur = f
+			return nil
+		}); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
 		}
-		store.SetFeatures(f)
 		audit(store, r, AuditFeatures, "features", map[string]string{
-			"disable_vm_create":      boolToStr(f.DisableVMCreate),
-			"disable_vm_delete":      boolToStr(f.DisableVMDelete),
-			"disable_snapshots":      boolToStr(f.DisableSnapshots),
-			"disable_console":        boolToStr(f.DisableConsole),
-			"disable_migrations":     boolToStr(f.DisableMigrations),
-			"disable_storage_upload": boolToStr(f.DisableStorageUpload),
-			"disable_storage_delete": boolToStr(f.DisableStorageDelete),
+			"disable_vm_create":            boolToStr(f.DisableVMCreate),
+			"disable_vm_delete":            boolToStr(f.DisableVMDelete),
+			"disable_snapshots":            boolToStr(f.DisableSnapshots),
+			"disable_console":              boolToStr(f.DisableConsole),
+			"disable_migrations":           boolToStr(f.DisableMigrations),
+			"disable_storage_upload":       boolToStr(f.DisableStorageUpload),
+			"disable_storage_delete":       boolToStr(f.DisableStorageDelete),
+			"grpc_require_client_cert":     boolToStr(f.GRPCRequireClientCert),
+			"ssh_strict_host_key_checking": boolToStr(f.SSHStrictHostKeyChecking),
 		}, true, "")
 		writeJSON(w, http.StatusOK, f)
 	})
