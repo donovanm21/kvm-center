@@ -355,7 +355,7 @@ function HypervisorPKI({ canManage }: { canManage: boolean }) {
     <div className="panel">
       <h2 style={{ margin: 0, marginBottom: 4 }}>Hypervisor PKI</h2>
       <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
-        Issue and revoke hypervisor identity certificates. Used by the upcoming mTLS migration channel and signed migration grants.
+        Issue and revoke hypervisor identity certificates. Agents report with them, and migrations between hosts use them.
         Enrollment tokens are one-time and valid for 10 minutes — redeem them from the agent host with{' '}
         <code>install-agent.sh --enroll-token &lt;token&gt; --server https://kvm-center</code>.
       </p>

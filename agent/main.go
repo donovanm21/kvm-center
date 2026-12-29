@@ -158,6 +158,8 @@ func main() {
 	// trusted across the fleet within the hour.
 	loadMigratorPubkey()
 	startMigratorKeysSync(*serverURL)
+	// Within a minute of a revocation, this host refuses the revoked one.
+	startRevocationSync(*serverURL)
 	// v5.56.1: read this host's SSH server pubkeys once so every
 	// telemetry payload can carry them. The existing
 	// startKnownHostsSync above already polls the server for the

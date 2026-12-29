@@ -115,7 +115,7 @@ func handleAgentSSHKnownHosts(store *Store) http.HandlerFunc {
 				if h == nil || len(h.SSHHostKeys) == 0 {
 					continue
 				}
-				if store.IsHostRemoved(h.ID) {
+				if store.IsHostRemoved(h.ID) || store.hostRevoked(h.ID) {
 					continue
 				}
 				// Standard known_hosts format. Include host id +

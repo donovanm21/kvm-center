@@ -197,6 +197,16 @@ func TestTelemetry_CertificateMustMatchHostAndRecord(t *testing.T) {
 	if _, out := h.post(current, report("hv01")); out["console_secret"] != nil {
 		t.Fatal("revoked certificate still obtains the secret")
 	}
+	// Neither the certificate nor leaving it out helps, also after a restart.
+	h.s.telemetryIdentity = nil
+	for _, cert := range []*tls.Certificate{current, nil} {
+		if st, _ := h.post(cert, report("hv01")); st != http.StatusForbidden {
+			t.Errorf("a revoked host still reports: status=%d", st)
+		}
+	}
+	if st, _ := h.post(h.enrol("hv01"), report("hv01")); st != 200 {
+		t.Errorf("enrolled again: status=%d", st)
+	}
 }
 
 func TestTelemetry_OverrideNeverReleasesTrust(t *testing.T) {

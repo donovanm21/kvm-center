@@ -176,6 +176,7 @@ func main() {
 		log.Fatalf("server: cluster CA: %v", err)
 	}
 	log.Printf("ca: cluster CA loaded from %s (NotAfter=%s)", *caDir, clusterCA.Cert().NotAfter.Format(time.RFC3339))
+	store.useClusterCA(clusterCA)
 
 	// Secret-box: AES-GCM key for envelope-encrypting LDAP / OIDC /
 	// SAML credentials at rest. Lives next to the cluster CA private
@@ -362,6 +363,7 @@ func main() {
 	mux.Handle("/api/ca/enroll", requirePerm(store, "tls.manage", http.HandlerFunc(handleCAEnroll(store))))
 	mux.HandleFunc("/api/ca/sign", handleCASign(store, clusterCA))
 	mux.HandleFunc("/api/ca/bundle", handleCABundle(clusterCA))
+	mux.HandleFunc("/api/ca/crl.pem", handleCACRL(clusterCA))
 
 	// v5.55.0 — enrolment approval flow.
 	//
