@@ -148,3 +148,49 @@ func TestHealthIsComputedWhileAgentsReport(t *testing.T) {
 		t.Errorf("blocked VMs are not counted: %+v", h)
 	}
 }
+
+// A copy may take many hours. It is a problem only when nobody reports on it.
+func TestLongMigrationIsAProblemOnlyWithoutItsSourceHost(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		age      time.Duration
+		lastSeen time.Duration
+		want     string
+	}{
+		{"short", time.Hour, time.Hour, healthStatusGreen},
+		{"long, the source reports", 6 * time.Hour, 0, healthStatusGreen},
+		{"long, the source is silent", 6 * time.Hour, time.Hour, healthStatusRed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewStore(t.TempDir() + "/data.json")
+			now := time.Now()
+			s.hosts["h1"] = &models.Host{ID: "h1", Status: models.HostOnline, LastSeen: now.Add(-tc.lastSeen), AgentVersion: Version}
+			s.migrations = []*models.MigrationRecord{{ID: "m", SourceHost: "h1", DestHost: "h2", Status: "running", StartedAt: now.Add(-tc.age).Unix()}}
+			if got := checkMigrations(s); got.Status != tc.want {
+				t.Errorf("status %s (%s), want %s", got.Status, got.Headline, tc.want)
+			}
+			listed := 0
+			for _, p := range computeProblems(s, nil, nil) {
+				if p.Source == "migrations" {
+					listed++
+				}
+			}
+			if (listed > 0) != (tc.want == healthStatusRed) {
+				t.Errorf("%d problems listed", listed)
+			}
+		})
+	}
+}
+
+func TestExpiredCertificateIsCalledExpired(t *testing.T) {
+	now := time.Now()
+	for left, want := range map[time.Duration]string{
+		75 * time.Hour:  "expires in 3 days",
+		-time.Minute:    "has expired",
+		-75 * time.Hour: "has expired",
+	} {
+		if got := expiry(now.Add(left), now); got != want {
+			t.Errorf("%s left: %q, want %q", left, got, want)
+		}
+	}
+}
