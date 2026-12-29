@@ -125,17 +125,23 @@ export function KVMTools() {
   };
 
   const queueUpdate = useMutation({
-    mutationFn: (request: { request_id: string; uuids: string[] }) => apiPost<{ status: string; count: number }>('/api/kvm-tools/update', request),
-    onSuccess: (d, request) => {
-      toast('success', `Retained ${d.count} update request${d.count === 1 ? '' : 's'}; delivery and installation are unconfirmed`);
-      // Drop them from the local selection now that they're queued.
-      setSelected((cur) => {
-        const next = new Set(cur);
-        for (const u of request.uuids) next.delete(u);
-        return next;
-      });
-      qc.invalidateQueries({ queryKey: qk.vms() });
+    mutationFn: async (uuids: string[]) => {
+      // The server takes at most 32 VMs in a request.
+      for (let i = 0; i < uuids.length; i += 32) {
+        const batch = uuids.slice(i, i + 32);
+        await apiPost('/api/kvm-tools/update', { request_id: crypto.randomUUID(), uuids: batch });
+        // Drop them from the local selection now that they're queued.
+        setSelected((cur) => {
+          const next = new Set(cur);
+          for (const u of batch) next.delete(u);
+          return next;
+        });
+      }
     },
+    onSuccess: (_, uuids) => {
+      toast('success', `Retained ${uuids.length} update request${uuids.length === 1 ? '' : 's'}; delivery and installation are unconfirmed`);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.vms() }),
     onError: (err) => {
       const msg = err instanceof Error ? err.message : String(err);
       toast('error', `Queue failed: ${msg}`);
@@ -144,7 +150,7 @@ export function KVMTools() {
 
   const onUpdateSelected = () => {
     if (queueable.length === 0) return;
-    queueUpdate.mutate({ request_id: crypto.randomUUID(), uuids: queueable });
+    queueUpdate.mutate(queueable);
   };
 
   return (

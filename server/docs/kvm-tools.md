@@ -76,6 +76,10 @@ An update starts when an administrator requests it on the kvm-tools page. The
 answer to the guest's next report then names the binary, and the guest
 downloads, checks, swaps and relaunches it.
 
+The server offers each of its versions to a guest once. If that did not work, or
+if the server was restarted before the guest had fetched its update, run the
+installer in the guest, or wait for the next version of the server.
+
 The guest installs a binary only if the server signed it. At its first contact
 after installation it stores the server's public key in `server-key` beside the
 program (`/opt/kvm-tools/`, `C:\Program Files\kvm-tools\`). From then on
