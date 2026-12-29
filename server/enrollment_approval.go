@@ -23,7 +23,8 @@ package main
 //
 // KVMC_AUTO_APPROVE_CIDR env opts a trusted subnet out of the
 // approve step. Sources inside the CIDR get the cert returned
-// on the SAME response as the initial POST. Useful for homelabs
+// on the SAME response as the initial POST, except for a host that is
+// on record at another address or whose certificate was revoked. Useful for homelabs
 // behind a flat LAN; off by default.
 //
 // Coexists with the v5.5+ token flow on /api/ca/sign — operators
@@ -284,6 +285,32 @@ func shouldAutoApprove(sourceIP string) bool {
 	return cidr.Contains(ip)
 }
 
+// mayAutoApprove reports whether a request needs no administrator. A trusted
+// subnet vouches for new hosts, and for known ones at their address. Bringing
+// back a host whose certificate was revoked, or giving the identity of a host
+// to another machine, stays the decision of an administrator.
+func (s *Store) mayAutoApprove(hostID, sourceIP string) bool {
+	if !shouldAutoApprove(sourceIP) {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.certificateRevoked(hostID) {
+		return false
+	}
+	for id, h := range s.hosts {
+		if sameAgentHost(id, hostID) && h.IP != "" && h.IP != sourceIP {
+			return false
+		}
+	}
+	return true
+}
+
+// enrollmentDecisions lets one administrator at a time answer requests. Of two
+// approvals at once, the host could collect the certificate of one while the
+// server knows it by the other, and refuses its reports.
+var enrollmentDecisions sync.Mutex
+
 // ── handler: POST /api/ca/enrollment-requests ────────────────────
 
 // handleEnrolmentRequest is the new public entry point — no
@@ -356,8 +383,7 @@ func handleEnrolmentRequest(store *Store, ca *ClusterCA) http.HandlerFunc {
 		// Auto-approve path: sign immediately, return the cert in the
 		// same response so install.sh doesn't have to poll. Status
 		// jumps straight to "delivered" — there's no operator step.
-		autoApproved := shouldAutoApprove(ip)
-		if autoApproved {
+		if store.mayAutoApprove(req.HostID, ip) {
 			extraDNS, extraIPs := buildHypervisorCertSANs(req.HostID, ip)
 			certPEM, serial, fp, notBefore, notAfter, serr := ca.SignHypervisorCSR([]byte(req.CSR), req.HostID, extraDNS, extraIPs)
 			if serr != nil {
@@ -555,6 +581,8 @@ func handleEnrolmentApprove(store *Store, ca *ClusterCA) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "expected /api/ca/enrollment-requests/<id>/approve")
 			return
 		}
+		enrollmentDecisions.Lock()
+		defer enrollmentDecisions.Unlock()
 		p := store.getPendingEnrollment(id)
 		if p == nil {
 			writeError(w, http.StatusNotFound, "no such enrolment request")
@@ -634,6 +662,8 @@ func handleEnrolmentReject(store *Store) http.HandlerFunc {
 			Reason string `json:"reason,omitempty"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		enrollmentDecisions.Lock()
+		defer enrollmentDecisions.Unlock()
 		p := store.getPendingEnrollment(id)
 		if p == nil {
 			writeError(w, http.StatusNotFound, "no such enrolment request")
