@@ -55,6 +55,7 @@ history for per-commit detail.
 - Documentation is rendered without raw-HTML passthrough (defense-in-depth XSS hardening).
 - Reports from kvm-tools are stored only for VMs that a host has reported. A new VM's guest data appears with the first report after its host has listed the VM.
 - `kvmctl` and kvm-tools gain a TLS-verification opt-in (`KVMCTL_VERIFY_TLS=1`, `KVM_TOOLS_VERIFY_TLS=1`).
+- Identity-provider credentials (OIDC and OAuth client secrets, LDAP bind passwords) share one encrypted storage format, applied when the server starts. Older servers cannot use a client secret in this format: keep a backup from before the upgrade, or enter the secret again after a downgrade. If you set `KVM_CENTER_DATA_KEY`, store that key with your backups.
 - SAML sign-in refuses assertions that do not name KVM Center as their audience or carry no bearer subject confirmation; one issued without an audience was previously accepted. Identity providers that omit the audience must be configured to send the SP entity ID.
 - Go, SAML, XML-signature, HTTP/2 and web-router dependencies are updated to versions without known reachable vulnerabilities.
 - First sign-ins through OAuth2 / OIDC providers are linked to a local account by email only when the provider confirms the address with `email_verified`, or when you turn on **Trust email addresses from this provider** in Settings → Providers. Microsoft does not send that claim; accounts that are already linked are not affected. Disabled local accounts also stay closed to provider sign-ins.

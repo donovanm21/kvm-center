@@ -182,6 +182,12 @@ func main() {
 	if err := loadSecretBox(*caDir); err != nil {
 		log.Fatalf("server: secret_box: %v", err)
 	}
+	if n, err := store.SealStoredIDPSecrets(); err != nil {
+		log.Printf("secret_box: identity provider secrets left as they are: %v", err)
+	} else if n > 0 {
+		log.Printf("secret_box: encrypted the stored secrets of %d identity provider(s)", n)
+		store.AsyncSave()
+	}
 
 	// Publish on-disk paths for the backup handler (Tier S #11, v5.32.20).
 	// TLS paths are resolved below after the -cert / -key flags and the
