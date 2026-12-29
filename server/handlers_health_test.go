@@ -194,3 +194,21 @@ func TestExpiredCertificateIsCalledExpired(t *testing.T) {
 		}
 	}
 }
+
+func TestOverallCountsTheListedProblems(t *testing.T) {
+	now := time.Now()
+	s := newTestStore(t)
+	s.hosts["hv"] = &models.Host{ID: "hv", Status: models.HostOnline, LastSeen: now, AgentVersion: Version}
+	overall := func() string { return computeSystemHealth(s, nil, nil, nil).Overall }
+	if got := overall(); got != healthStatusGreen {
+		t.Fatalf("without a problem: %s", got)
+	}
+	s.hypervisorCerts["hv"] = &models.HypervisorCert{HostID: "hv", NotAfter: now.Add(20 * 24 * time.Hour)}
+	if got := overall(); got != healthStatusAmber {
+		t.Errorf("certificate that expires soon: %s", got)
+	}
+	s.backupSchedule = &models.BackupSchedule{Enabled: true, LastRunErr: "disk full", LastRunAt: now}
+	if got := overall(); got != healthStatusRed {
+		t.Errorf("failed backup: %s", got)
+	}
+}

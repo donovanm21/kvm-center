@@ -163,13 +163,18 @@ func computeSystemHealth(store *Store, ca *ClusterCA, reloader *CertReloader, si
 	h.Migrations = checkMigrations(store)
 	h.Snapshots = checkSnapshots(store)
 	h.CommandLog = checkCommandLog(store)
-	h.Overall = rollup(
-		h.ControlPlane, h.Database, h.TLS, h.Hypervisors,
-		h.GuestTools, h.Migrations, h.Snapshots, h.CommandLog,
-	)
 	h.Aggregates = computeAggregates(store)
 	h.HostBreakdown = computeHostBreakdown(store)
 	h.Problems = computeProblems(store, ca, reloader)
+	states := []SubsystemHealth{
+		h.ControlPlane, h.Database, h.TLS, h.Hypervisors,
+		h.GuestTools, h.Migrations, h.Snapshots, h.CommandLog,
+	}
+	// Some problems belong to none of these, such as a failed backup.
+	for _, p := range h.Problems {
+		states = append(states, SubsystemHealth{Status: p.Severity})
+	}
+	h.Overall = rollup(states...)
 	return h
 }
 
