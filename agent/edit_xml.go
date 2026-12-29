@@ -34,6 +34,9 @@ import (
 func patchDomainXML(in string, edits map[string]string) (string, error) {
 	out := in
 	for key, val := range edits {
+		if err := checkPlainName(key, val); err != nil {
+			return "", err
+		}
 		switch key {
 		case "cpu_mode":
 			// Swap the <cpu mode='...'> opening tag to the new mode AND

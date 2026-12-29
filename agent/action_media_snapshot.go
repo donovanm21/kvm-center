@@ -26,6 +26,10 @@ func handleChangeMedia(w http.ResponseWriter, req models.CommandRequest, vmTarge
 		respond(w, false, "CHANGE_MEDIA requires params.target (CDROM device name)")
 		return
 	}
+	if err := checkPlainName("target", target); err != nil {
+		respond(w, false, err.Error())
+		return
+	}
 	var out []byte
 	var err error
 	switch action {
@@ -35,6 +39,10 @@ func handleChangeMedia(w http.ResponseWriter, req models.CommandRequest, vmTarge
 		path := strings.TrimSpace(req.Params["path"])
 		if path == "" {
 			respond(w, false, "CHANGE_MEDIA insert requires params.path")
+			return
+		}
+		if err := checkPoolFile(path, storageBrowseAllowedRoots()); err != nil {
+			respond(w, false, err.Error())
 			return
 		}
 		out, err = exec.Command("virsh", "change-media", vmTarget, target, path, "--insert", "--live", "--config").CombinedOutput()
