@@ -126,6 +126,8 @@ test('a VM that a failed host still lists is counted and offered once', async ({
   await expect(page.getByText('Total VMs').locator('..')).toContainText(/Total VMs\s*1\s*across/i);
   await page.goto('/snapshots');
   await expect(page.getByRole('link', { name: /fixture-vm/ })).toHaveCount(1);
+  await page.goto('/m/vms');
+  await expect(page.getByText('1 virtual machines')).toBeVisible();
   await page.goto('/snapshots/policies');
   await page.getByRole('button', { name: /New policy/ }).click();
   await expect(page.getByRole('dialog').getByText('fixture-vm')).toHaveCount(1);

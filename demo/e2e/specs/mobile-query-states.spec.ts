@@ -66,3 +66,10 @@ test('/m: counts are unknown until they are loaded', async ({ page }) => {
   await expect(page.locator('.m-stat-value')).toHaveText(['1/1', '0/1', '0', '1']);
   await expect(page.getByText('No migrations yet.')).toBeVisible();
 });
+
+test('/m: a page that stops rendering says so', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', { synthetic: 'not a list' });
+  await page.goto('/m/vms');
+  await expect(page.getByRole('alert')).toContainText('Something went wrong on this page.');
+});

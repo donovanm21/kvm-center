@@ -2,15 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
+import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { qk } from '@/queryKeys';
-import type { Host, VM, MigrationRecord } from '@/types';
+import type { Host, MigrationRecord } from '@/types';
 
 // Read-only overview: stat tiles + most-recent activity. The same
 // queries the desktop Dashboard uses, so the React Query cache is
 // shared if the operator flips between mobile and desktop.
 export function MobileDashboard() {
   const hosts = useQuery({ queryKey: qk.hosts(), queryFn: () => apiGet<Host[]>('/api/hosts') });
-  const vms = useQuery({ queryKey: qk.vms(), queryFn: () => apiGet<VM[]>('/api/vms') });
+  const vms = useDedupedVMs();
   const migrations = useQuery({ queryKey: qk.migrations(), queryFn: () => apiGet<MigrationRecord[]>('/api/migrations') });
 
   const hostList = hosts.data ?? [];
