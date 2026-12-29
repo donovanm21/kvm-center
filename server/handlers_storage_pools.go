@@ -23,9 +23,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -108,12 +108,12 @@ func handleStoragePools(store *Store) http.HandlerFunc {
 				return
 			}
 			method = http.MethodPost
-			agentPath = "/pool/" + parts[0] + "/" + parts[1]
+			agentPath = "/pool/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
 			auditDetail["pool"] = parts[0]
 			auditDetail["action"] = parts[1]
 		case r.Method == http.MethodDelete && rest != "" && !strings.Contains(rest, "/"):
 			method = http.MethodDelete
-			agentPath = "/pool/" + rest
+			agentPath = "/pool/" + url.PathEscape(rest)
 			auditDetail["pool"] = rest
 			auditDetail["action"] = "delete"
 		default:
@@ -123,8 +123,7 @@ func handleStoragePools(store *Store) http.HandlerFunc {
 		auditDetail["host_id"] = hostID
 		auditDetail["actor"] = actor
 
-		url := fmt.Sprintf("http://%s%s", agentAddr, agentPath)
-		req, err := http.NewRequest(method, url, bytes.NewReader(body))
+		req, err := http.NewRequest(method, "http://"+agentAddr+agentPath, bytes.NewReader(body))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "build agent request: "+err.Error())
 			return

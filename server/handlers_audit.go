@@ -31,7 +31,7 @@ func handleAuditList(store *Store) http.HandlerFunc {
 			ActorID:  q.Get("actor"),
 			Action:   q.Get("action"),
 			Resource: q.Get("resource"),
-			Offset:   parseIntDefault(q.Get("offset"), 0),
+			Offset:   max(0, parseIntDefault(q.Get("offset"), 0)),
 			Limit:    parseIntDefault(q.Get("limit"), 100),
 		}
 		if filter.Limit > 500 {
