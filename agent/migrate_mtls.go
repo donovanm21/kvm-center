@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -283,23 +284,17 @@ func sourceVirtualSize(path, format string) (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("qemu-img info: %w", err)
 	}
-	// We only need virtual-size. Parse the line cheaply instead of
-	// pulling encoding/json into the migration path — qemu-img's
-	// output format is stable and this saves an import.
-	const key = `"virtual-size":`
-	idx := strings.Index(string(out), key)
-	if idx < 0 {
+	// Decode it properly: since qemu 8 the output also lists the image's
+	// "children", ahead of the image's own fields, and the first
+	// "virtual-size" in the text is then the length of the file.
+	var info struct {
+		VirtualSize uint64 `json:"virtual-size"`
+	}
+	if err := json.Unmarshal(out, &info); err != nil {
+		return 0, fmt.Errorf("parse qemu-img info: %w", err)
+	}
+	if info.VirtualSize == 0 {
 		return 0, errors.New("virtual-size not in qemu-img info output")
 	}
-	tail := string(out[idx+len(key):])
-	end := strings.IndexAny(tail, ",}\n")
-	if end < 0 {
-		return 0, errors.New("virtual-size value unterminated")
-	}
-	num := strings.TrimSpace(tail[:end])
-	var v uint64
-	if _, err := fmt.Sscanf(num, "%d", &v); err != nil {
-		return 0, fmt.Errorf("parse virtual-size %q: %w", num, err)
-	}
-	return v, nil
+	return info.VirtualSize, nil
 }

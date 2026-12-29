@@ -71,6 +71,7 @@ history for per-commit detail.
 - Edit resources keeps what was entered when the host refuses the change, a backup schedule by cron needs an expression, and a VM that is off can be moved to a host that is short of memory.
 - A command for a VM that is no longer on its host says so instead of "exit status 1". Upgrade agents to get this.
 - The newest snapshot can be reverted to. The button was disabled for it, so with one snapshot there was no way back. Revert now asks first, and so does Delete on the VM page.
+- An offline migration creates the destination volume with the disk's real size. With a current qemu-img the agent took the length of the image file instead, which did no harm in folder pools but is too small for a pool with fixed-size volumes.
 - Creating a storage pool again with the same name and path starts it if it is stopped, instead of failing.
 - With an "Autostart VM is not running" alarm, a hypervisor no longer looks offline while a VM migrates to it. System Health says when reports of a hypervisor are refused, and why: with this alarm, two VMs cannot have the same name.
 - Draining a host follows the rules of a migration: it is refused, and stops, when VM migrations are turned off in Settings → General.
