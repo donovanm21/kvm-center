@@ -14,7 +14,9 @@ const minutes = (uptime = '') => {
   const parts = [...uptime.matchAll(/(\d+)([dhm])/g)];
   return parts.length ? parts.reduce((sum, [, n, unit]) => sum + Number(n) * { d: 1440, h: 60, m: 1 }[unit as 'd' | 'h' | 'm'], 0) : undefined;
 };
-const sortValue = (h: Host, key: HostSortKey) => (key === 'uptime' ? minutes(h.uptime) : h[key]);
+// 10.0.0.9 comes before 10.0.0.10.
+const byNumber = (ip = '') => (ip.includes(':') ? ip : ip.replace(/\d+/g, (n) => n.padStart(3, '0')));
+const sortValue = (h: Host, key: HostSortKey) => (key === 'uptime' ? minutes(h.uptime) : key === 'ip' ? byNumber(h.ip) : h[key]);
 
 export function Hosts() {
   const hosts = useHosts();

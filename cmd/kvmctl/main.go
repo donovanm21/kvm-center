@@ -119,6 +119,8 @@ func usage() {
 	row("vm restart   <uuid>", "reboot")
 	row("vm forcestop <uuid>", "power off (destroy domain)")
 	row("vm migrate   <uuid> --to <host> [--mode live|offline]", "move to another host")
+	row("             [--copy-storage]", "live: copy the disks too, without shared storage")
+	row("             [--discard-snapshots]", "offline: go on although the VM's snapshots are lost")
 
 	section("\n  SNAPSHOTS")
 	row("snapshot list   <uuid>", "list snapshots for a VM")
@@ -144,11 +146,23 @@ func usage() {
 
 // ── Commands ──────────────────────────────────────────────────────
 
+// surplus refuses arguments that the command would ignore: "vm stop <a> <b>"
+// stopped only the first VM and reported success.
+func surplus(args []string) bool {
+	if len(args) > 0 {
+		fmt.Fprintln(os.Stderr, "too many arguments, nothing was done:", strings.Join(args, " "))
+	}
+	return len(args) > 0
+}
+
 func cmdLogin(args []string) int {
 	fs := flag.NewFlagSet("login", flag.ExitOnError)
 	server := fs.String("server", "", "https://kvm-center URL")
 	token := fs.String("token", "", "API token (kvmc_…)")
 	_ = fs.Parse(args)
+	if surplus(fs.Args()) {
+		return 1
+	}
 	if *server == "" || *token == "" {
 		fmt.Fprintln(os.Stderr, "--server and --token required")
 		return 1
@@ -171,6 +185,9 @@ func cmdHosts(args []string) int {
 	fs := flag.NewFlagSet("hosts", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "emit JSON")
 	_ = fs.Parse(args)
+	if surplus(fs.Args()) {
+		return 1
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -214,6 +231,9 @@ func cmdVMs(args []string) int {
 	host := fs.String("host", "", "filter by host id")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	_ = fs.Parse(args)
+	if surplus(fs.Args()) {
+		return 1
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -257,6 +277,9 @@ func cmdVM(args []string) int {
 		return 1
 	}
 	action, uuid, rest := args[0], args[1], args[2:]
+	if action != "migrate" && surplus(rest) {
+		return 1
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -324,6 +347,9 @@ func cmdSnapshot(args []string) int {
 		return 1
 	}
 	action, uuid, rest := args[0], args[1], args[2:]
+	if action != "create" && surplus(rest) {
+		return 1
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -348,6 +374,9 @@ func cmdSnapshot(args []string) int {
 		fs := flag.NewFlagSet("create", flag.ExitOnError)
 		snapName := fs.String("name", "", "snapshot name")
 		_ = fs.Parse(rest)
+		if surplus(fs.Args()) {
+			return 1
+		}
 		if *snapName == "" {
 			*snapName = "kvmctl-" + time.Now().UTC().Format("20060102-150405")
 		}
@@ -365,6 +394,9 @@ func cmdWhoami(args []string) int {
 	fs := flag.NewFlagSet("whoami", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "emit JSON")
 	_ = fs.Parse(args)
+	if surplus(fs.Args()) {
+		return 1
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

@@ -142,6 +142,7 @@ history for per-commit detail.
 - The web UI says why an agent refused a command. For some refusals, among them all commands to an agent that is not upgraded yet, the message ended after "failed:".
 - Confirmation dialogs name what they do; the one for cancelling a migration offered "Cancel" and "Delete". Tokens can be copied over plain HTTP. The commands of the setup wizard, the Deployment page and the documentation work as shown.
 - The user menu, Recent Tasks and the sorting of tables work with the keyboard.
+- `kvmctl` refuses arguments that it would ignore. `kvmctl vm stop <a> <b>` stopped only the first VM and reported success. The host list sorts 10.0.0.9 before 10.0.0.10.
 - Numbers in snapshot policies, Settings → Audit Log and Settings → Notifications can be deleted and typed again. Typing 30 for the interval of a policy gave 6030 minutes. **Check the intervals of your snapshot policies.**
 - Hosts are sorted by the length of their uptime, and a VM that a failed host still lists is counted once in the dashboards and listed once in the snapshot pages. A mobile page that fails says so instead of staying empty.
 - When a list cannot be loaded, its page keeps showing the error instead of switching between the error and "Loading…". After the live connection was lost, pages refresh as soon as it is back instead of up to a minute later.
