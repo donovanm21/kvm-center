@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { apiGet, apiPost } from '@/api/client';
+import { apiGet, apiPost, apiPut } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { qk } from '@/queryKeys';
 
@@ -73,6 +73,12 @@ export function Setup() {
           {step === 'metrics'       && <MetricsStep onNext={next} />}
           {step === 'done'          && <DoneStep onFinish={skipAll} pending={complete.isPending} />}
         </div>
+
+        {complete.error && (
+          <div role="alert" className="tone-panel danger" style={{ margin: '0 24px 16px', padding: 10, fontSize: 12 }}>
+            Setup could not be finished: {(complete.error as Error).message}. Try again.
+          </div>
+        )}
 
         {step !== 'done' && (
           <div style={footerStyle}>
@@ -221,26 +227,55 @@ function HypervisorStep({ onNext }: { onNext: () => void }) {
   );
 }
 
+function SaveError({ error }: { error: Error | null }) {
+  if (!error) return null;
+  return (
+    <div role="alert" className="tone-panel danger" style={{ padding: 10, marginTop: 10, fontSize: 12 }}>
+      Not saved: {error.message}. Correct it and try again, or choose another step above to go on without it.
+    </div>
+  );
+}
+
 /* ── Step 3 ─────────────────────────────────────────────── */
+interface NotificationSettings {
+  config: { channels?: { webhook_url?: string }[]; event_types?: Record<string, boolean> };
+  all_types: string[];
+}
+
 function NotificationsStep({ onNext }: { onNext: () => void }) {
   const qc = useQueryClient();
   const [kind, setKind] = useState<'discord' | 'slack' | 'webhook' | 'none'>('none');
   const [webhookURL, setWebhookURL] = useState('');
   const save = useMutation({
-    mutationFn: (body: unknown) => apiPost('/api/settings/notifications', body),
+    mutationFn: async (hook: { format: string; url: string }) => {
+      // A save replaces the whole configuration, so add to what is there. A
+      // retry after an unconfirmed save must not add the channel twice.
+      const { config, all_types } = await apiGet<NotificationSettings>('/api/settings/notifications');
+      const channels = (config.channels ?? []).filter((c) => c.webhook_url !== hook.url);
+      const subscribed = Object.values(config.event_types ?? {}).some(Boolean);
+      await apiPut('/api/settings/notifications', {
+        ...config,
+        channels: [...channels, {
+          id: '', name: 'Setup webhook', kind: 'webhook', enabled: true,
+          webhook_url: hook.url, webhook_format: hook.format,
+        }],
+        // Without a subscription a channel receives nothing.
+        event_types: subscribed ? config.event_types : Object.fromEntries(all_types.map((t) => [t, true])),
+      });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.notifications() }),
   });
   const submit = () => {
     if (kind === 'none') return onNext();
-    save.mutate({ enabled: true, channels: [{ kind, webhook_url: webhookURL.trim() }] });
-    onNext();
+    // Callbacks passed to mutate() are dropped if the operator leaves the step.
+    save.mutate({ format: kind === 'webhook' ? 'generic' : kind, url: webhookURL.trim() }, { onSuccess: onNext });
   };
   return (
     <>
       <h3 style={h3}>Notifications <span style={opt}>· optional</span></h3>
       <p style={p}>
         Forward host + VM state changes to Discord, Slack, or a generic webhook.
-        Skip now if you're not sure — the full channel editor is in{' '}
+        All events are sent; you can choose them later. Skip now if you're not sure — the full channel editor is in{' '}
         <Link to="/settings/notifications" style={linkStyle}>Settings → Notifications</Link>.
       </p>
       <label style={fieldLabel}>Channel</label>
@@ -256,10 +291,12 @@ function NotificationsStep({ onNext }: { onNext: () => void }) {
           <input type="text" value={webhookURL} onChange={(e) => setWebhookURL(e.target.value)} placeholder="https://…" style={input} />
         </>
       )}
+      <SaveError error={save.error} />
       <div style={nextRow}>
         <span />
-        <button type="button" className="btn-primary-sm" onClick={submit}>
-          {kind === 'none' ? 'Skip →' : 'Save & next →'}
+        <button type="button" className="btn-primary-sm" onClick={submit}
+          disabled={save.isPending || (kind !== 'none' && !webhookURL.trim())}>
+          {save.isPending ? 'Saving…' : kind === 'none' ? 'Skip →' : 'Save & next →'}
         </button>
       </div>
     </>
@@ -274,14 +311,16 @@ function MetricsStep({ onNext }: { onNext: () => void }) {
   const [bucket, setBucket] = useState('kvm-center');
   const [token, setToken] = useState('');
   const save = useMutation({
-    mutationFn: (body: unknown) => apiPost('/api/settings/metrics', body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.metrics() }),
+    mutationFn: (body: unknown) => apiPut('/api/settings/metrics', body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.metricsSettings() }),
   });
   const hasCreds = url.trim() !== '' && org.trim() !== '' && token.trim() !== '';
   const submit = () => {
     if (!hasCreds) return onNext();
-    save.mutate({ enabled: true, url: url.trim(), org: org.trim(), bucket: bucket.trim(), token: token.trim() });
-    onNext();
+    save.mutate(
+      { enabled: true, url: url.trim(), org: org.trim(), bucket: bucket.trim(), token: token.trim() },
+      { onSuccess: onNext },
+    );
   };
   return (
     <>
@@ -306,10 +345,11 @@ function MetricsStep({ onNext }: { onNext: () => void }) {
           <input type="password" value={token} onChange={(e) => setToken(e.target.value)} style={{ ...input, marginTop: 4 }} />
         </label>
       </div>
+      <SaveError error={save.error} />
       <div style={nextRow}>
         <span />
-        <button type="button" className="btn-primary-sm" onClick={submit}>
-          {hasCreds ? 'Save & next →' : 'Skip →'}
+        <button type="button" className="btn-primary-sm" onClick={submit} disabled={save.isPending}>
+          {save.isPending ? 'Saving…' : hasCreds ? 'Save & next →' : 'Skip →'}
         </button>
       </div>
     </>
