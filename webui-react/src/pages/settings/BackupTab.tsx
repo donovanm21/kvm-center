@@ -242,11 +242,11 @@ export function BackupTab() {
             </>
           ) : (
             <>
-              <label htmlFor="backup-cron">Cron (5 fields)</label>
+              <label htmlFor="backup-cron">Cron (5 fields, UTC)</label>
               <input
                 id="backup-cron"
                 type="text"
-                placeholder="0 3 * * *  (daily 03:00)"
+                placeholder="0 3 * * *  (daily 03:00 UTC)"
                 value={schedDraft.cron_expr}
                 onChange={(e) => setSchedDraft({ ...schedDraft, cron_expr: e.target.value })}
                 disabled={!canManage || !schedDraft.enabled}
@@ -290,7 +290,8 @@ export function BackupTab() {
           When set, tarballs land as <code>kvm-center-backup-…tar.gz.enc</code> wrapped in
           AES-256-GCM under a PBKDF2-stretched key. <strong>The server stores the passphrase
           alongside the schedule</strong> — protect <code>data.json</code> on disk
-          accordingly. Restore prompts for it automatically when the magic header is detected.
+          accordingly, and keep the passphrase in another place too: without it the backups cannot be
+          opened. To open one, run <code>kvmctl backup decrypt</code>.
         </p>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <button

@@ -73,6 +73,12 @@ Subsequent commands read it automatically. `kvmctl logout` removes it.
 - `kvmctl snapshot create <uuid> [--name <name>]` — auto-generated
   timestamp name when omitted.
 
+### Backup
+
+- `kvmctl backup decrypt <file.tar.gz.enc> [--out <file>]` — opens an
+  encrypted backup. Works without a server and without a login. The
+  passphrase comes from `KVMCTL_BACKUP_PASSPHRASE` or standard input.
+
 ### Misc
 
 - `kvmctl version`

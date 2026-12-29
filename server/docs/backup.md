@@ -82,7 +82,8 @@ For MongoDB, see the backend-specific requirements below; copying
 `data.json` does not replace an existing Mongo database.
 
 1. Stop the stack: `docker compose -f /opt/kvm-center/docker-compose.yml stop kvm-center-server`
-2. Extract the backup tarball and inspect `manifest.json` to confirm
+2. If the backup is encrypted (`.enc`), [decrypt it](#encrypted-backups).
+   Extract the backup tarball and inspect `manifest.json` to confirm
    the version matches (major/minor at minimum).
 3. Copy `store.json` into the server's data volume:
    ```
@@ -151,20 +152,36 @@ an isolated recovery deployment before resuming normal operations.
 ## Scheduling
 
 **Settings → Backup → Schedule** (v5.43.0+). Tick the **Enable**
-checkbox, set how often (`every_hours`), pick a destination path
-on the docker host, and choose how many tarballs to keep
-(`retain_count`). The server runs a once-per-minute scheduler tick
-that fires when `time.Since(last_run) >= every_hours`. Tarballs
-are written atomically (`.tmp` + rename) and rotation drops the
-oldest beyond `retain_count`.
+checkbox, set how often, pick a destination path, and choose how many
+tarballs to keep (`retain_count`). *How often* is a number of hours
+(`every_hours`) or a cron expression with five fields (`cron_expr`).
+**Cron expressions are in UTC**; the page shows the last and the next
+run in the time zone of your browser. The first backup runs within a
+minute of saving a new schedule.
 
-The scheduler writes to a host directory that's mounted into the
-container — pick a path under a bind-mounted volume so backups
-survive container rebuilds. The default `/var/lib/kvm-center/backups`
-follows that pattern in the shipped compose stack.
+Tarballs are written atomically and rotation drops the oldest beyond
+`retain_count`. The scheduler writes to a directory in the container.
+Pick a path in a mounted volume, or better one that is mounted from
+another machine: the default `/var/lib/kvm-center/backups` is in the
+same volume as the data.
 
-Disabled by default — opt in when ready. Outcome (last-run
-timestamp, size, error) is exposed in the UI so a stuck scheduler
-is visible at a glance. Want a different cadence than a fixed
-`every_hours`? File an issue — we can add a real cron expression
-if there's demand.
+When a backup fails, the page and **System Health** show the error, and
+the server tries again after an hour, or at the next scheduled time if
+that is earlier.
+
+### Encrypted backups
+
+With a passphrase, tarballs are encrypted (`…tar.gz.enc`). The server
+stores the passphrase with its data, so keep a copy somewhere else:
+without it, the backups cannot be opened.
+
+`kvmctl` opens an encrypted backup on any machine, without a server:
+
+```sh
+kvmctl backup decrypt kvm-center-backup-20260101-030000.tar.gz.enc
+```
+
+It asks for the passphrase, or takes it from `KVMCTL_BACKUP_PASSPHRASE`,
+and writes the `.tar.gz` next to it (`--out` for another place). That
+file holds private keys: delete it after use. Try this once before you
+rely on it.

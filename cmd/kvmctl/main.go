@@ -53,6 +53,8 @@ func main() {
 		os.Exit(cmdVM(args))
 	case "snapshot":
 		os.Exit(cmdSnapshot(args))
+	case "backup":
+		os.Exit(cmdBackup(args))
 	case "whoami":
 		os.Exit(cmdWhoami(args))
 	case "config":
@@ -121,6 +123,9 @@ func usage() {
 	section("\n  SNAPSHOTS")
 	row("snapshot list   <uuid>", "list snapshots for a VM")
 	row("snapshot create <uuid> [--name <name>]", "create; name auto-generated when omitted")
+
+	section("\n  BACKUP")
+	row("backup decrypt <file.tar.gz.enc> [--out <file>]", "open an encrypted backup; needs no server")
 
 	section("\n  MISC")
 	row("whoami", "show the user this token authenticates as")

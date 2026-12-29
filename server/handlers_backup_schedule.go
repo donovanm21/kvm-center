@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"kvm-center/internal/models"
 )
@@ -31,14 +32,16 @@ func handleBackupScheduleGet(store *Store) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, nil)
 			return
 		}
-		// Strip the secret half — never echo the passphrase.
-		strip := *sc
-		strip.EncryptionPassphrase = ""
-		writeJSON(w, http.StatusOK, scheduleResponse{
-			BackupSchedule: &strip,
-			HasPassphrase:  sc.EncryptionPassphrase != "",
-		})
+		writeJSON(w, http.StatusOK, backupScheduleView(sc))
 	}
+}
+
+// backupScheduleView is the schedule without its passphrase, which is never
+// sent back.
+func backupScheduleView(sc *models.BackupSchedule) scheduleResponse {
+	view := *sc
+	view.EncryptionPassphrase = ""
+	return scheduleResponse{BackupSchedule: &view, HasPassphrase: sc.EncryptionPassphrase != ""}
 }
 
 func handleBackupSchedulePut(store *Store) http.HandlerFunc {
@@ -86,6 +89,10 @@ func handleBackupSchedulePut(store *Store) http.HandlerFunc {
 				sc.EncryptionPassphrase = cur.EncryptionPassphrase
 			}
 		}
+		sc.NextRunAt = time.Time{}
+		if sc.Enabled {
+			sc.NextRunAt, _ = nextBackup(&sc)
+		}
 		store.SetBackupSchedule(&sc)
 		actor := ""
 		if u := userFromRequest(r); u != nil {
@@ -96,7 +103,7 @@ func handleBackupSchedulePut(store *Store) http.HandlerFunc {
 			"enabled": boolStr(sc.Enabled),
 			"actor":   actor,
 		}, true, "")
-		writeJSON(w, http.StatusOK, store.GetBackupSchedule())
+		writeJSON(w, http.StatusOK, backupScheduleView(&sc))
 	}
 }
 
