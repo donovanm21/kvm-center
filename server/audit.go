@@ -19,11 +19,46 @@ import (
 // whatever backend the operator configured (JSON or Mongo).
 //
 // Retention: capped at auditRetentionMax events; older entries are
-// trimmed off the front when a write pushes us over. Time-based
+// trimmed when a write pushes us over (see trimAudit). Time-based
 // retention (e.g. 90 days) is a v5.3 concern — the current ring-
 // buffer approach is simpler and predictable in memory.
 
 const auditRetentionMax = 10000
+
+// auditStrangersMax is how many of these events may be about people who did not
+// sign in. Anyone who reaches the server can cause them, by failing to sign in.
+// Beyond this number they replace each other and not what users did.
+const auditStrangersMax = auditRetentionMax / 5
+
+// trimAudit removes what is over the retention, oldest first.
+func trimAudit(events []*models.AuditEvent) []*models.AuditEvent {
+	drop := len(events) - auditRetentionMax
+	if drop <= 0 {
+		return events
+	}
+	stranger := func(ev *models.AuditEvent) bool { return ev.ActorID == "" && !ev.Success }
+	strangers := 0
+	for _, ev := range events {
+		if stranger(ev) {
+			strangers++
+		}
+	}
+	// A new list: the old one may be in use for saving.
+	kept := make([]*models.AuditEvent, 0, auditRetentionMax)
+	extra := min(drop, max(0, strangers-auditStrangersMax))
+	drop -= extra
+	for _, ev := range events {
+		switch {
+		case extra > 0 && stranger(ev):
+			extra--
+		case drop > 0:
+			drop--
+		default:
+			kept = append(kept, ev)
+		}
+	}
+	return kept
+}
 
 // Common action names. Using constants rather than free-form strings
 // so the UI's filter dropdown has a canonical list and renames are
@@ -135,12 +170,7 @@ func (s *Store) AddAuditEvent(ev *models.AuditEvent) {
 		return
 	}
 	s.audit = insertAudit(s.audit, ev)
-	if len(s.audit) > auditRetentionMax {
-		// Drop the oldest entries so retention stays bounded. We trim
-		// in chunks to avoid a re-alloc storm at steady state.
-		drop := len(s.audit) - auditRetentionMax
-		s.audit = s.audit[drop:]
-	}
+	s.audit = trimAudit(s.audit)
 	s.mu.Unlock()
 	// Async persist so log-heavy requests don't block on Mongo write.
 	s.AsyncSave()
