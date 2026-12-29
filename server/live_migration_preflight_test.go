@@ -146,7 +146,7 @@ func TestLiveMigrationPendingReplayPreservesUncertainty(t *testing.T) {
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(agent.URL, "http://"))
 	s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
 	s.vms["source"][0].State = models.VMStopped
-	s.commandLog.Record(&models.CommandLogEntry{RequestID: "pending", Action: "MIGRATE", VMUUID: "fixture-uuid", HostID: "source", Outcome: "pending", SubmittedAt: time.Now()})
+	s.commandLog.Record(&models.CommandLogEntry{RequestID: "pending", Action: "MIGRATE", VMUUID: "fixture-uuid", VMName: "fixture-vm", HostID: "source", Params: map[string]string{"destination": "192.0.2.20"}, Outcome: "pending", SubmittedAt: time.Now()})
 	w := migrationRequest(s, u, models.APICommandRequest{RequestID: "pending", Action: "MIGRATE", HostID: "source", VMUUID: "fixture-uuid", VMName: "fixture-vm", Params: map[string]string{"destination": "192.0.2.20"}})
 	if w.Code != 202 || s.commandLog.List(1)[0].Outcome != "pending" {
 		t.Fatalf("uncertain outcome rewritten: %d %s", w.Code, w.Body)
