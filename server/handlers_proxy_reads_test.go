@@ -61,6 +61,9 @@ func TestProxyReadErrorsPreserveAuthenticatedSession(t *testing.T) {
 				if expected == 502 && (!strings.Contains(string(body), "agent rejected the server request") || strings.Contains(string(body), "fixture upstream rejection details")) {
 					t.Fatalf("wrong failure origin: %s", body)
 				}
+				if upstream == 403 && (!strings.Contains(string(body), "not in a storage pool") || strings.Contains(string(body), "connection")) {
+					t.Fatalf("a refused folder is blamed on the connection: %s", body)
+				}
 				if code, _ := h.do("GET", "/api/auth/me", nil); code != 200 {
 					t.Fatal("valid browser session lost")
 				}
