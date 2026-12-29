@@ -76,14 +76,29 @@ var diskDevPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 // offlineDomain returns the UUID and the disks of a domain definition. A disk
 // that cannot be copied is an error: the VM would use whatever the destination
-// has under the same path.
+// has under the same path. So is a device of the host, which the destination
+// would take away from itself.
 func offlineDomain(definition string) (uuid string, disks []migrationDisk, err error) {
 	var dom struct {
 		UUID  string       `xml:"uuid"`
 		Disks []domainDisk `xml:"devices>disk"`
+		// PCI, USB and other devices of the host, by their address on it.
+		HostDevices []struct{} `xml:"devices>hostdev"`
+		Interfaces  []struct {
+			Type string `xml:"type,attr"`
+		} `xml:"devices>interface"`
 	}
 	if err := xml.Unmarshal([]byte(definition), &dom); err != nil {
 		return "", nil, fmt.Errorf("cannot read the VM definition: %w", err)
+	}
+	fromHost := len(dom.HostDevices)
+	for _, nic := range dom.Interfaces {
+		if nic.Type == "hostdev" {
+			fromHost++
+		}
+	}
+	if fromHost > 0 {
+		return "", nil, fmt.Errorf("the VM uses %d device(s) of this host (passthrough). On the destination it would take whatever has the same address there, for example a network card; remove them with virsh edit, or move this VM by hand", fromHost)
 	}
 	for _, d := range dom.Disks {
 		if d.Device == "cdrom" || d.Device == "floppy" {

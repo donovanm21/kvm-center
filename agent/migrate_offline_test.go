@@ -356,9 +356,11 @@ func TestOfflineMigrationRollbackRestoresTheState(t *testing.T) {
 func TestOfflineMigrationRefusesWhatItCannotMove(t *testing.T) {
 	const file = "type='file' device='disk'"
 	for label, c := range map[string]struct{ state, from, to, want string }{
-		"paused VM":      {"paused", "", "", "paused"},
-		"block device":   {"running", file, "type='block' device='disk'", "not an image file"},
-		"no disk at all": {"running", file, "type='file' device='cdrom'", "no disk"},
+		"paused VM":                {"paused", "", "", "paused"},
+		"block device":             {"running", file, "type='block' device='disk'", "not an image file"},
+		"no disk at all":           {"running", file, "type='file' device='cdrom'", "no disk"},
+		"PCI device":               {"running", "</devices>", "<hostdev mode='subsystem' type='pci' managed='yes'><source><address domain='0x0000' bus='0x05' slot='0x00' function='0x0'/></source></hostdev></devices>", "passthrough"},
+		"network card of the host": {"shut off", "</devices>", "<interface type='hostdev' managed='yes'><source><address type='pci' domain='0x0000' bus='0x05' slot='0x00' function='0x1'/></source></interface></devices>", "passthrough"},
 	} {
 		t.Run(label, func(t *testing.T) {
 			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {

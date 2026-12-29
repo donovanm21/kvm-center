@@ -186,6 +186,12 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
 
   const checks: Check[] = useMemo(() => {
     if (!target) return [];
+    const pciCount = vm.pci_devices?.length ?? 0;
+    const pciCheck = {
+      ok: pciCount === 0,
+      label: 'No PCI passthrough devices',
+      detail: pciCount ? `${pciCount} device(s) of this host — remove them from the VM first` : 'None',
+    };
     const memOk = (target.mem_free_mb || 0) >= (vm.mem_total_mb || 0);
     const memDetail = `${formatMemory(target.mem_free_mb)} free, VM needs ${formatMemory(vm.mem_total_mb)}`;
     const maintOk = !target.maintenance_mode;
@@ -196,7 +202,8 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         // A VM that is off stays off, so it needs the memory only when it is started.
         { ok: memOk, warn: vm.state === 'stopped', label: 'Sufficient free memory', detail: memDetail },
         { ok: true, label: 'CPU compatibility', detail: 'Not required for offline migration' },
-        { ok: true, label: 'PCI passthrough', detail: 'OK — the VM is off during the migration' },
+        // The destination would hand over whatever has the same address there.
+        pciCheck,
         { ok: true, label: 'Disk format', detail: 'qemu-img convert handles all formats including raw' },
         // Offline migration rebuilds the VM on the destination from the
         // domain XML + disks. libvirt snapshot chains don't move with it,
@@ -226,13 +233,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
           ? 'Same CPU model'
           : 'host-passthrough requires matching CPUs on both ends',
       },
-      {
-        ok: !(vm.pci_devices && vm.pci_devices.length > 0),
-        label: 'No PCI passthrough devices',
-        detail: vm.pci_devices?.length
-          ? `${vm.pci_devices.length} device(s) block live migration`
-          : 'None',
-      },
+      pciCheck,
       {
         ok: vm.disk_type !== 'raw',
         label: 'Disk format supports migration',
