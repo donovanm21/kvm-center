@@ -377,3 +377,74 @@ func TestEnrolment_SweeperRemovesUncollected(t *testing.T) {
 		t.Error("a certificate that may still be collected was removed")
 	}
 }
+
+func submitEnrolment(t *testing.T, store *Store, ca *ClusterCA, hostID, ip string) (code int, id string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"host_id": hostID, "csr": genTestCSR(t, hostID)})
+	r := httptest.NewRequest(http.MethodPost, "/api/ca/enrollment-requests", strings.NewReader(string(body)))
+	r.RemoteAddr = ip + ":54321"
+	w := httptest.NewRecorder()
+	handleEnrolmentRequest(store, ca)(w, r)
+	var out struct{ ID string }
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out.ID
+}
+
+func TestEnrolment_AutoApproveLeavesKnownHostsToAdministrators(t *testing.T) {
+	t.Setenv("KVMC_AUTO_APPROVE_CIDR", "10.0.0.0/8")
+	store := newTestStore(t)
+	ca := newTestCA(t)
+	store.useClusterCA(ca)
+	enrol := func(hostID, ip string, want int, what string) {
+		t.Helper()
+		if code, _ := submitEnrolment(t, store, ca, hostID, ip); code != want {
+			t.Errorf("%s: status %d, want %d", what, code, want)
+		}
+	}
+	enrol("hv1.lan", "10.0.0.5", http.StatusOK, "a new host")
+	store.mu.Lock()
+	store.hosts["hv1.lan"] = &models.Host{ID: "hv1.lan", IP: "10.0.0.5"}
+	store.mu.Unlock()
+	enrol("hv1.lan", "10.0.0.5", http.StatusOK, "the same host again")
+	serial := store.listHypervisorCerts()[0].SerialHex
+	enrol("HV1.lan", "10.0.0.6", http.StatusCreated, "another machine with its name")
+	if certs := store.listHypervisorCerts(); len(certs) != 1 || certs[0].SerialHex != serial {
+		t.Error("another machine replaced the certificate of the host")
+	}
+	if err := store.revokeHypervisorCert("hv1.lan", "u1", "broken into"); err != nil {
+		t.Fatal(err)
+	}
+	enrol("hv1.lan", "10.0.0.5", http.StatusCreated, "a revoked host")
+	if !store.hostRevoked("hv1.lan") {
+		t.Error("the host revived itself")
+	}
+}
+
+// The host must end up with the certificate that the server has on record.
+func TestEnrolment_OneOfSeveralApprovalsCounts(t *testing.T) {
+	store := newTestStore(t)
+	ca := newTestCA(t)
+	_, id := submitEnrolment(t, store, ca, "hv1.lan", "203.0.113.30")
+	codes := make(chan int, 8)
+	for range cap(codes) {
+		go func() {
+			w := httptest.NewRecorder()
+			handleEnrolmentApprove(store, ca)(w, httptest.NewRequest(http.MethodPost, "/api/ca/enrollment-requests/"+id+"/approve", nil))
+			codes <- w.Code
+		}()
+	}
+	approved := 0
+	for range cap(codes) {
+		if code := <-codes; code == http.StatusOK {
+			approved++
+		} else if code != http.StatusConflict {
+			t.Errorf("status %d", code)
+		}
+	}
+	if approved != 1 {
+		t.Errorf("%d approvals counted", approved)
+	}
+	if got, want := store.getPendingEnrollment(id).IssuedSerial, store.listHypervisorCerts()[0].SerialHex; got != want {
+		t.Errorf("the host collects certificate %s, on record is %s", got, want)
+	}
+}

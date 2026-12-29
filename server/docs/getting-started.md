@@ -101,13 +101,20 @@ preserved for scripted enrolment.
    then polls for the issued cert (every 5 s, up to 30 min).
 
 2. **Approve the request** — Settings → TLS → Enrollment
-   Requests, find the pending request from `hv01.example.com`, click
-   **Approve**. The agent's poll picks up the issued cert within a
+   Requests, find the pending request from `hv01.example.com`, compare
+   its fingerprint with the one the installer shows, click **Approve**. The agent's poll picks up the issued cert within a
    few seconds, installs the libvirt TLS bundle, and comes online.
 
 The advantage over the token flow: nothing sensitive on the
 operator's terminal scroll-back; the approval gate is the operator's
 deliberate "yes, I expect this host" step.
+
+On a network where you trust every machine, set
+`KVMC_AUTO_APPROVE_CIDR` (for example `192.0.2.0/24`) on the server to
+approve requests from there without a click. **Every machine in that
+network can then make itself a hypervisor, and hypervisors have access
+to all others.** An administrator still has to approve a host that is
+known at another address, or whose certificate was revoked.
 
 ### Legacy token flow (still supported)
 
