@@ -72,6 +72,7 @@ history for per-commit detail.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.
 - Notification channels can subscribe to tasks that failed, were cancelled or have an unknown result, and to hypervisors that wait for approval. These notifications were announced before, but no channel could get them. Choose them in Settings → Notifications.
 - Editing an identity provider refuses a missing name or client ID. When the address of the provider changes, its secret has to be entered again.
+- The audit log names the user, the address and the API token of a request that was denied. It showed no name, and "WebUI" for tokens.
 - A command with the `request_id` of another command is refused. It got the answer of the other one, usually "success", and nothing was done.
 - Retiring a host no longer shuts out other hosts whose names begin alike: `hv1.b.example` after `hv1.a.example`, or a host with an IP address as its name.
 - An SMTP server that does not answer no longer stops all notifications: an e-mail is given up after 30 seconds. Port 465 (TLS from the start) works, and so does a sender with a name, such as `KVM Center <kvm@example.org>`. Titles with characters outside ASCII arrive correctly.
