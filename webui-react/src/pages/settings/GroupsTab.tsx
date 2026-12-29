@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { Modal } from '@/components/Modal';
-import { CheckList, ErrorBanner, Field, TextArea, TextInput } from '@/components/FormBits';
+import { CheckList, emptyChoices, ErrorBanner, Field, TextArea, TextInput } from '@/components/FormBits';
 import { useConfirm } from '@/hooks/useConfirm';
 import {
   useCreateGroup,
@@ -97,27 +97,20 @@ function GroupFormModal({ form, onClose }: { form: FormMode; onClose: () => void
   const update = useUpdateGroup();
   const setMembers = useSetGroupMembers();
 
-  // Seed member selection from the live user list — every user whose
-  // group_ids contains the current group is checked. New groups start empty.
-  // Tracked separately so we can compute initial-vs-final to decide whether
-  // to fire the SetGroupMembers PUT on save (skip when unchanged).
-  const [memberIDs, setMemberIDs] = useState<string[]>([]);
-  const [initialMembers, setInitialMembers] = useState<string[]>([]);
-  const seedTarget = !isNew && existing ? existing.id : null;
-  useEffect(() => {
-    if (seedTarget && users.data) {
-      const seeded = users.data.filter((u) => (u.group_ids ?? []).includes(seedTarget)).map((u) => u.id);
-      setMemberIDs(seeded);
-      setInitialMembers(seeded);
-    }
-  }, [seedTarget, users.data]);
+  // The live user list says who is a member; edits holds only the boxes the
+  // admin changed, so a list that arrives late or is refreshed does not undo
+  // them. Without edits the save skips the SetGroupMembers PUT.
+  const [edits, setEdits] = useState<Record<string, boolean>>({});
+  const isMember = (u: { id: string; group_ids?: string[] }) => !!existing && (u.group_ids ?? []).includes(existing.id);
+  const memberIDs = (users.data ?? []).filter((u) => edits[u.id] ?? isMember(u)).map((u) => u.id);
+  const membersChanged = (users.data ?? []).some((u) => (edits[u.id] ?? isMember(u)) !== isMember(u));
 
   const busy = create.isPending || update.isPending || setMembers.isPending;
 
   const toggleRole = (id: string) =>
     setRoleIDs((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const toggleMember = (id: string) =>
-    setMemberIDs((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+    setEdits((cur) => ({ ...cur, [id]: !memberIDs.includes(id) }));
 
   const submit = async () => {
     setErr(null);
@@ -138,13 +131,7 @@ function GroupFormModal({ form, onClose }: { form: FormMode; onClose: () => void
       }
       // Skip the membership PUT when nothing changed on edit (avoids the
       // "Members updated (0/0)" no-op toast).
-      const initialSet = new Set(initialMembers);
-      const finalSet = new Set(memberIDs);
-      const changed =
-        memberIDs.length !== initialMembers.length ||
-        memberIDs.some((id) => !initialSet.has(id)) ||
-        initialMembers.some((id) => !finalSet.has(id));
-      if (groupID && (isNew ? memberIDs.length > 0 : changed)) {
+      if (groupID && membersChanged) {
         await setMembers.mutateAsync({ id: groupID, userIDs: memberIDs });
       }
       onClose();
@@ -179,10 +166,10 @@ function GroupFormModal({ form, onClose }: { form: FormMode; onClose: () => void
           items={(roles.data?.roles ?? []).map((r) => ({ id: r.id, label: r.name, hint: r.description }))}
           selected={roleIDs}
           onToggle={toggleRole}
-          empty="No roles defined yet."
+          empty={emptyChoices(roles, 'roles', 'No roles defined yet.')}
         />
       </Field>
-      <Field label={`Members (${memberIDs.length})`}>
+      <Field label={users.data ? `Members (${memberIDs.length})` : 'Members'}>
         <CheckList
           items={(users.data ?? []).map((u) => ({
             id: u.id,
@@ -191,7 +178,7 @@ function GroupFormModal({ form, onClose }: { form: FormMode; onClose: () => void
           }))}
           selected={memberIDs}
           onToggle={toggleMember}
-          empty={users.isLoading ? 'Loading users…' : 'No users yet.'}
+          empty={emptyChoices(users, 'users', 'No users yet.')}
         />
       </Field>
       <ErrorBanner message={err} />
