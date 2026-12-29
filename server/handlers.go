@@ -778,23 +778,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 			body, _ = json.Marshal(agentCmd)
 		}
 
-		// Migrations with copy-storage can take many minutes.
-		// EDIT_VM with allow_shutdown=true runs a shutdown→edit→start
-		// cycle bounded by libvirt's shutdown grace window — up to a
-		// few minutes on slow / emulated qemu hosts. v5.55.5 lifted
-		// from the default 15 s to 60 s but real-world emulated runs
-		// still exceeded it (proved out on hostD dogfood); v5.55.6
-		// lifts to 10 min so the operator gets the agent's actual
-		// outcome instead of a misleading 502 ghost-failure.
-		timeout := 15 * time.Second
-		switch action {
-		case "MIGRATE", "OFFLINE_MIGRATE":
-			timeout = 30 * time.Minute
-		case "EDIT_VM":
-			if strings.EqualFold(req.Params["allow_shutdown"], "true") {
-				timeout = 10 * time.Minute
-			}
-		}
+		timeout := commandTimeout(action, req.Params)
 		client := store.newAgentClient(req.HostID, timeout)
 		if affinityReservation != nil {
 			if err := store.recheckAffinity(*affinityReservation); err != nil {
@@ -830,10 +814,19 @@ func handleCommand(store *Store) http.HandlerFunc {
 					store.goWork("migration-follow", func() { followMigrations(serverContext(), store, migRec) })
 				}
 			}
+			if neverSent(err) {
+				// Nothing has happened, so nothing keeps the VM busy.
+				auditOutcome, auditMessage = "failed", "agent unreachable: "+err.Error()
+				if store.commandLog.Update(req.RequestID, "failed", auditMessage, 0, false) {
+					notifyTaskOutcome(store, existing, "failed", auditMessage)
+				}
+				writeError(w, http.StatusBadGateway, auditMessage)
+				return
+			}
 			deadline := time.Now().Add(outcomeReconcileWindow)
 			auditOutcome, auditMessage = "pending", "agent response unavailable; outcome pending"
 			store.commandLog.MarkPending(req.RequestID, deadline, "agent call timed out: "+err.Error()+"; outcome will be reconciled")
-			writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
+			writeError(w, http.StatusBadGateway, "no answer from the agent on "+req.HostID+"; the command may still be running. Recent Tasks shows the result when it is known ("+err.Error()+")")
 			return
 		}
 		defer resp.Body.Close()
@@ -953,6 +946,26 @@ func handleCommand(store *Store) http.HandlerFunc {
 		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(respBody)
 	}
+}
+
+// commandTimeout is how long the server waits for the agent to answer a
+// command. The agent answers when the action is done. If it takes longer still,
+// the command stays pending and its result is asked for later. A host that is
+// down is noticed sooner, see agentTransport.
+func commandTimeout(action string, params map[string]string) time.Duration {
+	switch strings.ToUpper(action) {
+	case "MIGRATE", "OFFLINE_MIGRATE":
+		return 30 * time.Minute // the record follows the migration after this
+	case "EDIT_VM":
+		if strings.EqualFold(params["allow_shutdown"], "true") {
+			return 10 * time.Minute // shutdown, edit, start
+		}
+	case "SNAPSHOT", "REVERT_SNAPSHOT", "DELETE_SNAPSHOT":
+		return 6 * time.Minute // the memory of the VM is written or read, or disks are merged
+	case "POWER_CYCLE":
+		return 3 * time.Minute // a minute for the guest to shut down, start
+	}
+	return 90 * time.Second
 }
 
 // resolveHostByIP returns the host ID matching the given IP, or the IP
@@ -1563,7 +1576,12 @@ func handleVMCreate(store *Store) http.HandlerFunc {
 			fmt.Sprintf("http://%s/vm-create", agentAddr),
 			"application/json", bytes.NewReader(bodyBytes))
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
+			msg := "agent unreachable: " + err.Error()
+			if !neverSent(err) {
+				msg = "no answer from the agent; the VM may have been created (" + err.Error() + ")"
+			}
+			audit(store, r, AuditVMCreate, "vm/"+meta.Name, map[string]string{"host_id": hostID}, false, msg)
+			writeError(w, http.StatusBadGateway, msg)
 			return
 		}
 		defer resp.Body.Close()
