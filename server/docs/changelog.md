@@ -34,6 +34,7 @@ history for per-commit detail.
 - The links in the first-time setup wizard open their page. They led back to its first step.
 - With MongoDB, requests that do not need the database are answered while it is slow or away. Every guest report and sign-in stopped the whole server for several seconds.
 - Two-factor authentication works for LDAP and Active Directory accounts as for local ones: the code is asked at each sign-in with a password, and works once. **If you use such an account and turned it on earlier, have your authenticator ready.** An administrator can turn it off for a user who lost the device (Settings → Users → Edit).
+- After **Remove host** the message stays that the agent could not be reached and must be cleaned up by hand. It vanished at once.
 - An edit of a snapshot policy is checked like a new one, and VMs that no longer exist can be taken out of it.
 - **Eject** and **Insert** of an ISO work for VMs that are off. An edit of a running VM that is refused, for example because of the boot device, no longer restarts the VM or changes its vCPUs first. The filesystems of a guest keep their order in the VM's details.
 - Users of an LDAP directory or Active Directory keep their account after a restart of the server. With Active Directory each restart gave them a new account without their roles. A search filter may use its placeholder more than once.
