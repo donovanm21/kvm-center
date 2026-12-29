@@ -13,9 +13,11 @@ package main
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 )
 
@@ -57,7 +59,7 @@ func patchDomainXML(in string, edits map[string]string) (string, error) {
 			// which is historically the primary boot device.
 			newOut, err := replaceTagAttrFirst(out, "boot", "dev", val)
 			if err != nil {
-				return "", fmt.Errorf("boot_dev patch: %w", err)
+				return "", errors.New("the boot device cannot be changed here: the definition of this VM sets the boot order on its disks and network cards. Change it on the host with virsh edit")
 			}
 			out = newOut
 		case "video_model":
@@ -154,22 +156,10 @@ func replaceOneAttr(attrs, attr, val string) (string, bool) {
 // after the opening tag (CPU topology, feature flags, cache config)
 // untouched.
 func rewriteCPUMode(in, newMode string) (string, error) {
-	idx := strings.Index(in, "<cpu")
+	idx, endTag := findOpeningTag(in, "cpu")
 	if idx < 0 {
 		return in, fmt.Errorf("no <cpu> element in domain XML")
 	}
-	// Guard against matching <cputune> / <cpuidle> etc.
-	if len(in) > idx+4 {
-		next := in[idx+4]
-		if next != ' ' && next != '\t' && next != '\n' && next != '>' && next != '/' {
-			return in, fmt.Errorf("no <cpu> element in domain XML (saw <%s…>)", in[idx+1:idx+6])
-		}
-	}
-	close := strings.IndexAny(in[idx:], ">")
-	if close < 0 {
-		return in, fmt.Errorf("malformed <cpu> tag")
-	}
-	endTag := idx + close
 	// Detect self-closing <cpu/>.
 	selfClose := in[endTag-1] == '/'
 	var newTag string
@@ -177,6 +167,11 @@ func rewriteCPUMode(in, newMode string) (string, error) {
 	case "host-passthrough", "maximum":
 		newTag = fmt.Sprintf("<cpu mode='%s' check='none' migratable='on'", newMode)
 	case "custom":
+		// libvirt refuses this mode, or takes a very basic CPU, if no model is named.
+		body, _, _ := strings.Cut(in[endTag:], "</cpu>")
+		if model, _ := findOpeningTag(body, "model"); selfClose || model < 0 {
+			return in, fmt.Errorf("the mode custom needs a CPU model, and the definition of this VM names none; choose another mode, or set the model on the host with virsh edit")
+		}
 		// `check='partial'` is libvirt's default; safe for custom.
 		newTag = "<cpu mode='custom' match='exact' check='partial'"
 	default: // host-model and anything else
@@ -189,6 +184,29 @@ func rewriteCPUMode(in, newMode string) (string, error) {
 	}
 	return in[:idx] + newTag + in[endTag+1:], nil
 }
+
+// findOpeningTag returns where the first <tag ...> begins and where its '>' is,
+// or -1. It is not misled by longer names: <cputune> comes before <cpu>.
+func findOpeningTag(in, tag string) (start, end int) {
+	for from := 0; ; {
+		i := strings.Index(in[from:], "<"+tag)
+		if i < 0 {
+			return -1, -1
+		}
+		start = from + i
+		from = start + len("<"+tag)
+		if from < len(in) && strings.IndexByte(" \t\r\n/>", in[from]) >= 0 {
+			if i = strings.IndexByte(in[from:], '>'); i < 0 {
+				return -1, -1
+			}
+			return start, from + i
+		}
+	}
+}
+
+// videoMemoryAttr matches the sizes of the adapter's memory. They belong to a
+// model: libvirt refuses those of qxl for any other. It fills in the defaults.
+var videoMemoryAttr = regexp.MustCompile(`\s(?:ram|vram|vram64|vgamem)=(?:'[^']*'|"[^"]*")`)
 
 // replaceVideoModel rewrites the first <model type='...'/> found
 // inside a <video>...</video> block. This is targeted enough to
@@ -208,6 +226,9 @@ func replaceVideoModel(in, newType string) (string, error) {
 	}
 	vEnd := vOpen + vClose
 	block := in[vOpen:vEnd]
+	if start, end := findOpeningTag(block, "model"); start >= 0 {
+		block = block[:start] + videoMemoryAttr.ReplaceAllString(block[start:end], "") + block[end:]
+	}
 	patched, err := replaceTagAttrFirst(block, "model", "type", newType)
 	if err != nil {
 		return in, err

@@ -844,10 +844,10 @@ const BOOT_DEVICES = [
   { value: 'cdrom',   label: 'CD-ROM' },
   { value: 'network', label: 'Network (PXE)' },
 ];
+// A VM with the mode custom keeps it. It needs a CPU model, which this form does not ask for.
 const CPU_MODES = [
   { value: 'host-passthrough', label: 'host-passthrough' },
   { value: 'host-model',       label: 'host-model' },
-  { value: 'custom',           label: 'custom' },
 ];
 const CPU_MODE_HELP: Record<string, string> = {
   'host-passthrough': 'Best performance — blocks migration to hosts with a different CPU.',

@@ -34,6 +34,7 @@ domstate) cat "` + dir + `/state" ;;
 change-media) case "$(cat "` + dir + `/state") $*" in "shut off"*--live*) echo "error: Requested operation is not valid: domain is not running" >&2; exit 1 ;; esac; echo "virsh $*" >>"` + log + `" ;;
 dumpxml) case "$*" in *--security-info*) cat "` + dir + `/vm.xml" ;; *) sed "s/ passwd='[^']*'//" "` + dir + `/vm.xml" ;; esac ;;
 define) cp "$2" "` + dir + `/vm.xml"; echo "virsh $*" >>"` + log + `" ;;
+"$(cat "` + dir + `/refused" 2>/dev/null)") echo "error: refused" >&2; exit 1 ;;
 *) echo "virsh $*" >>"` + log + `" ;;
 esac`,
 		// As from version 4 on.
@@ -259,6 +260,37 @@ func TestEditVMRefusesBeforeItChangesAnything(t *testing.T) {
 		}
 	}
 	if got := calls(); got != "" {
+		t.Errorf("a refused edit changed the VM:\n%s", got)
+	}
+}
+
+// libvirt takes the edits of the definition as a whole, or none of them. They
+// come first, so an error there leaves the VM as it was.
+func TestEditVMSaysWhatItChangedBeforeAnError(t *testing.T) {
+	pool, _, calls := poolHost(t)
+	dir := filepath.Dir(pool)
+	edit := func(params map[string]string) string {
+		w := httptest.NewRecorder()
+		handleEditVM(w, models.CommandRequest{Params: params}, "web")
+		if !strings.Contains(w.Body.String(), `"success":false`) {
+			t.Errorf("%v: %s", params, w.Body)
+		}
+		return w.Body.String()
+	}
+	if err := os.WriteFile(filepath.Join(dir, "refused"), []byte("autostart"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := edit(map[string]string{"vcpus": "2", "video_model": "virtio", "autostart": "true"}); !strings.Contains(got, "changed before this error: video_model=virtio") || !strings.Contains(got, "vcpus=2") {
+		t.Error(got)
+	}
+	before := calls()
+	if err := os.WriteFile(filepath.Join(dir, "vm.xml"), []byte("<domain><os/><devices><disk><boot order='1'/></disk></devices></domain>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := edit(map[string]string{"vcpus": "2", "boot_dev": "cdrom"}); !strings.Contains(got, "sets the boot order on its disks") || strings.Contains(got, "changed before") {
+		t.Error(got)
+	}
+	if got := calls(); got != before {
 		t.Errorf("a refused edit changed the VM:\n%s", got)
 	}
 }

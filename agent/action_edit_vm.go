@@ -51,7 +51,8 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 	// will block a live reload. Refuse them, and a wrong number, before
 	// anything is changed or the VM is shut down.
 	xmlEdits := map[string]string{}
-	for _, key := range []string{"cpu_mode", "video_model", "boot_dev"} {
+	xmlKeys := []string{"cpu_mode", "video_model", "boot_dev"}
+	for _, key := range xmlKeys {
 		if v := strings.TrimSpace(req.Params[key]); v != "" {
 			xmlEdits[key] = v
 		}
@@ -69,6 +70,27 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 
 	var msgs []string
 	requiresReboot := false
+	// What was changed before an error stays changed: say so.
+	fail := func(message string) {
+		if len(msgs) > 0 {
+			message += " (changed before this error: " + strings.Join(msgs, ", ") + ")"
+		}
+		respond(w, false, message)
+	}
+
+	// First, because libvirt takes or refuses these edits as a whole.
+	if len(xmlEdits) > 0 {
+		if err := applyXMLEdits(vmTarget, xmlEdits); err != nil {
+			respond(w, false, err.Error())
+			return
+		}
+		for _, key := range xmlKeys {
+			if v := xmlEdits[key]; v != "" {
+				msgs = append(msgs, key+"="+v+" (config; applies on next boot)")
+			}
+		}
+	}
+
 	// v5.58.1 — single-reboot for the mem+vcpu cap-raise combo.
 	// Pre-v5.58.1 the vcpu block did its own shutdown+raise+start
 	// cycle (`allow_shutdown=true`) and then the mem block fell
@@ -88,7 +110,7 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 				if int64(mbN)*1024 > curMaxKiB {
 					// Both fields want a cap raise. Combine into one cycle.
 					if msg, err := applyVCPUAndMemDuringOneCycle(vmTarget, vReq, mReq); err != nil {
-						respond(w, false, err.Error())
+						fail(err.Error())
 						return
 					} else {
 						msgs = append(msgs, msg)
@@ -154,7 +176,7 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 					log.Printf("edit_vm: allow_shutdown=true — power-cycling %s to raise vCPU cap to %s", vmTarget, v)
 					note, pcErr := shutDownVM(vmTarget)
 					if pcErr != nil {
-						respond(w, false, "shutdown for vCPU cap raise failed: "+pcErr.Error())
+						fail("shutdown for vCPU cap raise failed: " + pcErr.Error())
 						return
 					}
 					// VM is now shut off — raise cap + apply count.
@@ -168,18 +190,18 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 						if so, se := exec.Command("virsh", "start", vmTarget).CombinedOutput(); se != nil {
 							log.Printf("edit_vm: %s left SHUT OFF after setvcpus --maximum rollback (start error: %s)", vmTarget, strings.TrimSpace(string(so)))
 						}
-						respond(w, false, "setvcpus --maximum failed: "+strings.TrimSpace(string(o)))
+						fail("setvcpus --maximum failed: " + strings.TrimSpace(string(o)))
 						return
 					}
 					if o2, e2 := exec.Command("virsh", "setvcpus", vmTarget, v, "--config").CombinedOutput(); e2 != nil {
 						if so, se := exec.Command("virsh", "start", vmTarget).CombinedOutput(); se != nil {
 							log.Printf("edit_vm: %s left SHUT OFF after setvcpus rollback (start error: %s)", vmTarget, strings.TrimSpace(string(so)))
 						}
-						respond(w, false, "setvcpus (after raising max) failed: "+strings.TrimSpace(string(o2)))
+						fail("setvcpus (after raising max) failed: " + strings.TrimSpace(string(o2)))
 						return
 					}
 					if o3, e3 := exec.Command("virsh", "start", vmTarget).CombinedOutput(); e3 != nil {
-						respond(w, false, "VM failed to restart after cap raise: "+strings.TrimSpace(string(o3)))
+						fail("VM failed to restart after cap raise: " + strings.TrimSpace(string(o3)))
 						return
 					}
 					msgs = append(msgs, "vcpus="+v+" (cap raised via shutdown+start)")
@@ -202,11 +224,11 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 				} else {
 					// Shut off — try to raise the cap + apply.
 					if o, e := exec.Command("virsh", "setvcpus", vmTarget, v, "--maximum", "--config").CombinedOutput(); e != nil {
-						respond(w, false, "setvcpus --maximum failed: "+strings.TrimSpace(string(o)))
+						fail("setvcpus --maximum failed: " + strings.TrimSpace(string(o)))
 						return
 					}
 					if o2, e2 := exec.Command("virsh", "setvcpus", vmTarget, v, "--config").CombinedOutput(); e2 != nil {
-						respond(w, false, "setvcpus (after raising max) failed: "+strings.TrimSpace(string(o2)))
+						fail("setvcpus (after raising max) failed: " + strings.TrimSpace(string(o2)))
 						return
 					}
 					msgs = append(msgs, "vcpus="+v+" (cap raised + config; applies on next boot)")
@@ -217,7 +239,7 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 				// already returned; everything else either handled
 				// the cap raise or was shut off to begin with.
 			} else {
-				respond(w, false, err.Error())
+				fail(err.Error())
 				return
 			}
 		}
@@ -231,26 +253,16 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 			args = append(args, "--disable")
 		}
 		if o, e := exec.Command("virsh", args...).CombinedOutput(); e != nil {
-			respond(w, false, "autostart failed: "+strings.TrimSpace(string(o)))
+			fail("autostart failed: " + strings.TrimSpace(string(o)))
 			return
 		}
 		msgs = append(msgs, "autostart="+as)
 	}
 
-	if len(xmlEdits) > 0 {
-		if err := applyXMLEdits(vmTarget, xmlEdits); err != nil {
-			respond(w, false, err.Error())
-			return
-		}
-		for k, v := range xmlEdits {
-			msgs = append(msgs, k+"="+v+" (config; applies on next boot)")
-		}
-	}
-
 	if m := strings.TrimSpace(req.Params["mem_mb"]); m != "" {
 		mbN, convErr := strconv.Atoi(m)
 		if convErr != nil {
-			respond(w, false, "mem_mb must be an integer: "+convErr.Error())
+			fail("mem_mb must be an integer: " + convErr.Error())
 			return
 		}
 		kib := fmt.Sprintf("%d", mbN*1024)
@@ -272,7 +284,7 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 		if targetKiB > curMaxKiB {
 			// Raising above current cap: setmaxmem first.
 			if o, e := exec.Command("virsh", "setmaxmem", vmTarget, kib, "--config").CombinedOutput(); e != nil {
-				respond(w, false, "setmaxmem failed: "+strings.TrimSpace(string(o)))
+				fail("setmaxmem failed: " + strings.TrimSpace(string(o)))
 				return
 			}
 		}
@@ -284,12 +296,12 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 			if _, e := exec.Command("virsh", "setmem", vmTarget, kib, "--config", "--live").CombinedOutput(); e == nil {
 				liveTook = true
 			} else if _, e2 := exec.Command("virsh", "setmem", vmTarget, kib, "--config").CombinedOutput(); e2 != nil {
-				respond(w, false, "setmem --config failed: "+strings.TrimSpace(e2.Error()))
+				fail("setmem --config failed: " + strings.TrimSpace(e2.Error()))
 				return
 			}
 		} else {
 			if o, e := exec.Command("virsh", "setmem", vmTarget, kib, "--config").CombinedOutput(); e != nil {
-				respond(w, false, "setmem failed: "+strings.TrimSpace(string(o)))
+				fail("setmem failed: " + strings.TrimSpace(string(o)))
 				return
 			}
 		}
@@ -297,7 +309,7 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 			// Lowering: shrink the cap now that the balloon is at
 			// or below it.
 			if o, e := exec.Command("virsh", "setmaxmem", vmTarget, kib, "--config").CombinedOutput(); e != nil {
-				respond(w, false, "setmaxmem (lower) failed: "+strings.TrimSpace(string(o)))
+				fail("setmaxmem (lower) failed: " + strings.TrimSpace(string(o)))
 				return
 			}
 		}
