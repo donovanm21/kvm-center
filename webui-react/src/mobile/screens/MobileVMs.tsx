@@ -36,7 +36,7 @@ export function MobileVMs() {
     <div className="m-screen" data-testid="mobile-vms">
       <div className="m-screen-h">
         <h1 className="m-h1">VMs</h1>
-        <p className="m-sub">{vms.data ? `${vms.data.length} virtual machines` : 'Loading…'}</p>
+        <p className="m-sub">{vms.data ? `${vms.data.length} virtual machines` : vms.error ? 'Unavailable' : 'Loading…'}</p>
       </div>
 
       <input
@@ -61,9 +61,9 @@ export function MobileVMs() {
       </div>
 
       {vms.isLoading && <div className="m-placeholder">Loading VMs…</div>}
-      {vms.error && <div className="m-error">Failed to load VMs.</div>}
-      {!vms.isLoading && list.length === 0 && (
-        <div className="m-placeholder">No VMs match.</div>
+      {vms.error && <div className="m-error">Failed to load VMs.{vms.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}
+      {vms.data && list.length === 0 && (
+        <div className="m-placeholder">{vms.data.length === 0 ? 'No VMs yet.' : 'No VMs match.'}</div>
       )}
 
       <div className="m-section">

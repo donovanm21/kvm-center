@@ -1,0 +1,68 @@
+import { test, expect } from '@playwright/test';
+import { loginAsAdmin } from './_helpers';
+import { holdAnswers, mockGet, refreshQueries } from './_queries';
+
+// The phone lists may say "none" only after a successful answer (issue #138).
+
+const host = { id: 'fixture-a', ip: '192.0.2.10', agent_port: 8081, cpu_usage: 10, cpu_count: 4, mem_usage: 25,
+  mem_total_mb: 4096, mem_free_mb: 3072, vm_count: 1, status: 'online', last_seen: '2026-01-15T12:00:00Z' };
+const vm = { uuid: '11111111-1111-4111-8111-111111111111', name: 'fixture-vm', host_id: 'fixture-a', state: 'stopped',
+  cpu_count: 1, cpu_usage: 0, mem_total_mb: 1024, mem_usage_mb: 0, disks: [], networks: [], tags: [] };
+const event = { id: 'e1', at: '2026-01-15T12:00:00Z', action: 'fixture.action', success: true };
+
+for (const list of [
+  { path: '/m/hosts', api: '**/api/hosts', full: [host] as unknown, none: [] as unknown, entry: 'fixture-a', empty: 'No hosts yet.', filter: 'No hosts match.' },
+  { path: '/m/vms', api: '**/api/vms', full: [vm], none: [], entry: 'fixture-vm', empty: 'No VMs yet.', filter: 'No VMs match.' },
+  { path: '/m/activity', api: /\/api\/audit\?/, full: { events: [event], total: 1 }, none: { events: [], total: 0 }, entry: 'fixture.action', empty: 'No audit events yet.', filter: null },
+]) {
+  const claims = /^(No (hosts|VMs|audit events) (yet|match)\.|Most recent 0 of 0 events\.)$/;
+
+  test(`${list.path}: failed, slow and empty lists differ`, async ({ page }) => {
+    await loginAsAdmin(page);
+    const api = await mockGet(page, list.api, list.none);
+    api.status = 503;
+    await page.goto(list.path);
+    await expect(page.getByText(/^Failed to load .* Refresh the page to retry\.$/)).toBeVisible();
+    await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
+    await expect(page.getByText(claims)).toHaveCount(0);
+
+    api.status = 200;
+    const release = holdAnswers(api);
+    try {
+      await page.reload();
+      await expect(page.getByText(/^Loading/).first()).toBeVisible();
+      await expect(page.getByText(claims)).toHaveCount(0);
+    } finally { release(); }
+    await expect(page.getByText(list.empty, { exact: true })).toBeVisible();
+  });
+
+  test(`${list.path}: a failed refresh keeps the last known list`, async ({ page }) => {
+    await page.clock.install();
+    await loginAsAdmin(page);
+    const api = await mockGet(page, list.api, list.full);
+    await page.goto(list.path);
+    await expect(page.getByText(list.entry, { exact: true })).toBeVisible();
+    api.status = 503;
+    await refreshQueries(page);
+    await expect(page.getByText(/^Failed to load .* Showing the last known/)).toBeVisible();
+    await expect(page.getByText(list.entry, { exact: true })).toBeVisible();
+    if (list.filter) {
+      await page.locator('.m-search').fill('nothing like it');
+      await expect(page.getByText(list.filter, { exact: true })).toBeVisible();
+    }
+  });
+}
+
+test('/m: counts are unknown until they are loaded', async ({ page }) => {
+  await loginAsAdmin(page);
+  const apis = [await mockGet(page, '**/api/hosts', [host]), await mockGet(page, '**/api/vms', [vm]), await mockGet(page, '**/api/migrations', [])];
+  for (const api of apis) api.status = 503;
+  await page.goto('/m');
+  await expect(page.getByText('unavailable', { exact: true })).toHaveCount(4);
+  await expect(page.locator('.m-stat-value')).toHaveText(['—', '—', '—', '—']);
+  await expect(page.getByText('No migrations yet.')).toHaveCount(0);
+  for (const api of apis) api.status = 200;
+  await page.reload();
+  await expect(page.locator('.m-stat-value')).toHaveText(['1/1', '0/1', '0', '1']);
+  await expect(page.getByText('No migrations yet.')).toBeVisible();
+});
