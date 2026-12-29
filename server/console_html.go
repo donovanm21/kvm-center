@@ -1,6 +1,10 @@
 package main
 
-import "html/template"
+import (
+	"html/template"
+
+	"kvm-center/internal/novnc"
+)
 
 // noVNC console HTML served by /api/console/<host>/<vm>. Mirrors the
 // agent's original page but points its WebSocket URL at the server's
@@ -36,6 +40,10 @@ const serverConsoleHTML = `<!DOCTYPE html>
   #overlay p { margin: 0; max-width: 520px; color: #8B949E; line-height: 1.55; }
   #overlay .status { margin-top: 14px; font-size: 11px; color: #6E7681; text-transform: uppercase; letter-spacing: 0.08em; }
   #overlay .err { margin-top: 14px; color: #F85149; font-family: 'SF Mono', monospace; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+  #overlay form { display: none; margin-top: 18px; gap: 8px; align-items: center; }
+  #overlay form.visible { display: flex; }
+  #overlay input { padding: 6px 10px; font: inherit; background: #161B22; color: #F0F6FC; border: 1px solid #30363D; border-radius: 4px; }
+  #overlay button { padding: 6px 12px; font: inherit; background: #E3571E; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
   #overlay .spin { display: inline-block; width: 8px; height: 8px; background: #E3571E; border-radius: 50%; margin-right: 8px; animation: p 1s ease-in-out infinite; }
   @keyframes p { 50% { opacity: 0.3; } }
 </style>
@@ -47,16 +55,19 @@ const serverConsoleHTML = `<!DOCTYPE html>
   <h1>{{.VMName}}</h1>
   <p>Connecting through the kvm-center server. If sharing this URL doesn't give someone else access, it's working: every request re-validates your session.</p>
   <div class="status"><span class="spin"></span><span id="status-text">connecting…</span></div>
-  <div class="err" id="err"></div>
+  <form id="password-form">
+    <label for="password">VNC password</label>
+    <input id="password" type="password" autocomplete="off" required>
+    <button type="submit">Connect</button>
+  </form>
+  <div class="err" id="err" role="alert"></div>
 </div>
 <script type="module">
-  // Dynamic import + try/catch so a CDN hiccup surfaces as a readable
-  // overlay error instead of a silent blank screen. core/rfb.js is the
-  // working module entry point for noVNC v1.4 — lib/rfb.js is a ghost
-  // path I chased by mistake in the first cut of this handler.
+  // Dynamic import + try/catch so a failed load surfaces as a readable
+  // overlay error instead of a silent blank screen.
   let RFB;
   try {
-    const mod = await import('https://cdn.jsdelivr.net/npm/@novnc/novnc@1.4.0/core/rfb.js');
+    const mod = await import('` + novnc.Script + `');
     RFB = mod.default;
   } catch (err) {
     document.getElementById('status-text').textContent = 'noVNC load failed';
@@ -69,6 +80,9 @@ const serverConsoleHTML = `<!DOCTYPE html>
   const status = document.getElementById('status-text');
   const overlay = document.getElementById('overlay');
   const errBox = document.getElementById('err');
+  const form = document.getElementById('password-form');
+  const passwordBox = document.getElementById('password');
+  let password; // of this VM's display, once the operator has given it
   let rfb = null;
   let attempts = 0;
   const MAX_ATTEMPTS = 5;
@@ -83,9 +97,11 @@ const serverConsoleHTML = `<!DOCTYPE html>
   function connect() {
     overlay.style.display = 'flex';
     status.textContent = attempts === 0 ? 'connecting…' : 'reconnecting (' + (attempts+1) + '/' + MAX_ATTEMPTS + ')…';
-    errBox.textContent = '';
+    if (attempts > 0) errBox.textContent = '';
     try {
-      rfb = new RFB(document.getElementById('screen'), wsURL(), { credentials: { password: '' } });
+      // An empty password would count as an answer: noVNC asks only
+      // when there is none.
+      rfb = new RFB(document.getElementById('screen'), wsURL(), password === undefined ? {} : { credentials: { password } });
     } catch (err) {
       errBox.textContent = String(err);
       return;
@@ -100,12 +116,18 @@ const serverConsoleHTML = `<!DOCTYPE html>
     rfb.scaleViewport = true;
     rfb.resizeSession = true;
     rfb.showDotCursor = true;
+    let refused = false;
     rfb.addEventListener('connect', () => {
       attempts = 0;
+      errBox.textContent = '';
       overlay.style.display = 'none';
     });
     rfb.addEventListener('disconnect', (ev) => {
-      if (attempts < MAX_ATTEMPTS) {
+      form.classList.remove('visible');
+      if (refused) {
+        attempts = 0;
+        connect(); // asks again
+      } else if (attempts < MAX_ATTEMPTS) {
         attempts++;
         setTimeout(connect, 800);
       } else {
@@ -113,21 +135,39 @@ const serverConsoleHTML = `<!DOCTYPE html>
         errBox.textContent = ev?.detail?.reason || 'session closed — check that your kvm-center session is still active, then reload.';
       }
     });
-    // Re-fit the framebuffer on window resize — scaleViewport's
-    // initial calc happens once at connect. Without this, resizing
-    // the window leaves the canvas at the original size and the
-    // guest's bottom rows can fall out of view.
-    const refit = () => {
-      if (!rfb) return;
-      rfb.scaleViewport = false;
-      rfb.scaleViewport = true;
-    };
-    window.addEventListener('resize', refit);
-    document.getElementById('fit-btn').addEventListener('click', refit);
     rfb.addEventListener('credentialsrequired', () => {
-      rfb.sendCredentials({ password: '' });
+      overlay.style.display = 'flex';
+      status.textContent = 'this VM asks for its VNC password';
+      form.classList.add('visible');
+      passwordBox.focus();
+    });
+    rfb.addEventListener('securityfailure', (ev) => {
+      // Without a password there is nothing to ask for again.
+      refused = password !== undefined;
+      password = undefined;
+      errBox.textContent = 'The VM refused the connection: ' + (ev.detail?.reason || 'wrong VNC password?');
     });
   }
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    password = passwordBox.value;
+    passwordBox.value = '';
+    form.classList.remove('visible');
+    status.textContent = 'connecting…';
+    errBox.textContent = '';
+    rfb.sendCredentials({ password });
+  });
+  // Re-fit the framebuffer on window resize — scaleViewport's
+  // initial calc happens once at connect. Without this, resizing
+  // the window leaves the canvas at the original size and the
+  // guest's bottom rows can fall out of view.
+  const refit = () => {
+    if (!rfb) return;
+    rfb.scaleViewport = false;
+    rfb.scaleViewport = true;
+  };
+  window.addEventListener('resize', refit);
+  document.getElementById('fit-btn').addEventListener('click', refit);
   connect();
 </script>
 </body>

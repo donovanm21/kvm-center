@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"kvm-center/internal/models"
+	"kvm-center/internal/novnc"
 )
 
 // runLiveMigrateWithProgress wraps `virsh migrate --verbose` and streams
@@ -313,6 +314,7 @@ func commandMux() *http.ServeMux {
 	// return their existing state.
 	mux.HandleFunc("/command/cancel", requireCommandAuth(handleCancelCommand))
 	mux.HandleFunc("/console/", handleConsolePage)
+	mux.Handle(novnc.Path, novnc.Handler())
 	mux.HandleFunc("/ws/", handleConsoleWS)
 	mux.HandleFunc("/screenshot/", requireCommandAuth(handleVMScreenshot))
 	mux.HandleFunc("/snapshots/", requireCommandAuth(handleSnapshotList))

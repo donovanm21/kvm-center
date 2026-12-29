@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"kvm-center/internal/novnc"
 )
 
 const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -307,7 +309,7 @@ func writeWSFrame(w io.Writer, opcode byte, payload []byte) error {
 	return nil
 }
 
-// consoleHTML is the noVNC console page served per-VM. noVNC is loaded from jsDelivr CDN.
+// consoleHTML is the noVNC console page served per-VM. noVNC itself comes from internal/novnc.
 // The page connects WebSocket to /ws/{vmname} on the same origin (the agent port).
 // It cannot start or stop the VM: the agent takes commands only from the server.
 const consoleHTML = `<!DOCTYPE html>
@@ -491,11 +493,11 @@ body {
 <script type="module">
 let RFB;
 try {
-  const mod = await import('https://cdn.jsdelivr.net/npm/@novnc/novnc@1.4.0/core/rfb.js');
+  const mod = await import('` + novnc.Script + `');
   RFB = mod.default;
 } catch (err) {
   showOverlay('Console library failed to load',
-    'Could not load noVNC from CDN (' + err.message + '). Check browser network access to cdn.jsdelivr.net.');
+    'Could not load noVNC from this host (' + err.message + ').');
   throw err;
 }
 
@@ -514,10 +516,10 @@ function wsURL() {
 
 function connect() {
   hideOverlay();
+  let refused = false;
   try {
-    rfb = new RFB(document.getElementById('screen'), wsURL(), {
-      credentials: { password: '' },
-    });
+    // No credentials: noVNC asks for a password only when it has none.
+    rfb = new RFB(document.getElementById('screen'), wsURL());
   } catch (err) {
     showOverlay('Cannot start console', err.message);
     return;
@@ -532,6 +534,10 @@ function connect() {
   });
 
   rfb.addEventListener('disconnect', (ev) => {
+    if (refused) {
+      setState('error');
+      return; // the overlay says why, and has the button to try again
+    }
     const clean = ev.detail && ev.detail.clean;
     if (clean) {
       showOverlay('Console Disconnected', 'The VM session ended.');
@@ -552,10 +558,17 @@ function connect() {
 
   rfb.addEventListener('credentialsrequired', () => {
     const pw = window.prompt('VNC password:');
-    if (pw !== null) rfb.sendCredentials({ password: pw });
+    if (pw !== null) {
+      rfb.sendCredentials({ password: pw });
+    } else {
+      refused = true;
+      showOverlay('VNC password needed', 'This VM asks for its VNC password.');
+      rfb.disconnect();
+    }
   });
 
   rfb.addEventListener('securityfailure', (ev) => {
+    refused = true;
     showOverlay('VNC Authentication Failed', (ev.detail && ev.detail.reason) || 'Security negotiation failed.');
   });
 }

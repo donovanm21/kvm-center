@@ -59,5 +59,7 @@ See `go-licenses report ./...` for the exhaustive, version-pinned list.
 Browser-loaded assets
 --------------------------------------------------------------------------------
 
-This product loads noVNC (https://github.com/novnc/noVNC), licensed under
-MPL-2.0, in the browser console.
+This product includes unmodified files of noVNC 1.4.0
+(https://github.com/novnc/noVNC), licensed under MPL-2.0, for the browser
+console, and of pako, licensed under MIT and part of noVNC. They are in
+internal/novnc/package, with their licences.
