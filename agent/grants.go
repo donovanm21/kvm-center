@@ -69,6 +69,8 @@ type activeGrant struct {
 const (
 	grantLogPath   = "/var/lib/kvm-center/consumed-grants.log"
 	activeGrantTTL = 10 * time.Minute // hook consultation window
+
+	maxGrantRequest = 64 << 10 // a grant has less than 2 KiB
 )
 
 // loadGrantPubKey fetches the server's Ed25519 public key and caches
@@ -354,7 +356,8 @@ func handlePrepareGrant(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Grant string `json:"grant"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Grant == "" {
+	// Anyone who reaches the port can send this.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxGrantRequest)).Decode(&req); err != nil || req.Grant == "" {
 		http.Error(w, "grant required", http.StatusBadRequest)
 		return
 	}
