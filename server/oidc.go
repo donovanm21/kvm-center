@@ -58,7 +58,10 @@ func resolveEndpoints(p *models.IdentityProvider) (authURL, tokenURL, userinfoUR
 	disco := strings.TrimRight(p.Issuer, "/") + "/.well-known/openid-configuration"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", disco, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", disco, nil)
+	if err != nil {
+		return
+	}
 	resp, derr := oidcHTTPClient.Do(req)
 	if derr != nil {
 		err = fmt.Errorf("discovery failed: %w", derr)
@@ -138,7 +141,10 @@ func exchangeCode(p *models.IdentityProvider, tokenURL, code, redirectURI string
 // fetchUserinfo calls the userinfo endpoint with the bearer token and
 // returns the raw claims map.
 func fetchUserinfo(userinfoURL, accessToken string) (map[string]any, error) {
-	req, _ := http.NewRequest("GET", userinfoURL, nil)
+	req, err := http.NewRequest("GET", userinfoURL, nil)
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
 	resp, err := oidcHTTPClient.Do(req)
