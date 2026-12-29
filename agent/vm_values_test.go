@@ -119,6 +119,34 @@ func TestVMCreateAcceptsOnlyPoolFiles(t *testing.T) {
 	}
 }
 
+// Deleting a VM keeps its disk; a new VM of that name must not be put on it.
+func TestVMCreateKeepsAnExistingDisk(t *testing.T) {
+	pool, outside, calls := poolHost(t)
+	// A dangling link counts as well: virt-install would create its target.
+	if err := os.Symlink(filepath.Join(outside, "new"), filepath.Join(pool, "linked.raw")); err != nil {
+		t.Fatal(err)
+	}
+	post := func(name, fields string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handleVMCreate(w, httptest.NewRequest(http.MethodPost, "/vm-create",
+			strings.NewReader(`{"name":"`+name+`","memory_mb":256,"vcpus":1,"disk_size_gb":1,`+fields+`}`)))
+		return w
+	}
+	for name, format := range map[string]string{"plain": "qcow2", "linked": "raw"} {
+		w := post(name, `"pool_path":"`+pool+`","disk_format":"`+format+`"`)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), pool+"/"+name+"."+format) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if got := calls(); got != "" {
+		t.Fatalf("created on an existing disk:\n%s", got)
+	}
+	// Importing the disk on purpose is still possible.
+	if w := post("plain", `"import_disk":"`+pool+`/plain.qcow2"`); w.Code != http.StatusOK {
+		t.Errorf("import: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestChangeMediaAcceptsOnlyPoolFiles(t *testing.T) {
 	pool, outside, calls := poolHost(t)
 	insert := func(target, path string) bool {
