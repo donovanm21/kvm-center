@@ -48,7 +48,10 @@ func oidcSignIn(t *testing.T, s *Store, p *models.IdentityProvider, claims map[s
 	if token == "" {
 		return nil, loc.Query().Get("oidc_error")
 	}
-	for _, u := range s.ListUsers() {
+	users := s.ListUsers()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range users {
 		for _, sess := range s.sessions {
 			if sess.UserID == u.ID {
 				return u, ""
@@ -62,7 +65,9 @@ func oidcSignIn(t *testing.T, s *Store, p *models.IdentityProvider, claims map[s
 func storeWithLocalAccount(t *testing.T, enabled bool) *Store {
 	t.Helper()
 	s := newTestStore(t)
+	s.mu.Lock()
 	s.users["u1"].Email, s.users["u1"].Enabled = localEmail, enabled
+	s.mu.Unlock()
 	return s
 }
 
@@ -135,7 +140,9 @@ func TestFederatedLoginDoesNotClaimUnconfirmedEmail(t *testing.T) {
 	if first.Email != "" || first.ExternalIDs[0].Email != localEmail {
 		t.Errorf("account email %q, linked identity email %q", first.Email, first.ExternalIDs[0].Email)
 	}
+	s.mu.Lock() // a background save may be reading them
 	clear(s.sessions)
+	s.mu.Unlock()
 	second, msg := oidcSignIn(t, s, &models.IdentityProvider{Kind: "oidc"}, map[string]any{"sub": "ext-2", "email": localEmail, "email_verified": true, "preferred_username": "alice.b"})
 	if second == nil || second.ID == first.ID {
 		t.Fatalf("owner signed in as %+v (%s)", second, msg)
