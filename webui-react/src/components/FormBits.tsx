@@ -1,4 +1,4 @@
-import { Children, cloneElement, isValidElement, useId } from 'react';
+import { Children, cloneElement, isValidElement, useId, useState } from 'react';
 import type { CSSProperties, ReactElement, ReactNode, InputHTMLAttributes, TextareaHTMLAttributes, SelectHTMLAttributes } from 'react';
 
 /**
@@ -34,6 +34,22 @@ export const TextInput = (props: InputHTMLAttributes<HTMLInputElement>) => (
   <input {...props} style={{ ...inputStyle, ...(props.style ?? {}) }} />
 );
 
+/**
+ * A whole number. What is typed stays as it is while the field is in use, so
+ * that it can be emptied; an empty field counts as the smallest value.
+ */
+export function NumberInput({ value, onValue, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'> & { value: number; onValue: (n: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <TextInput {...props} type="number" value={text ?? value}
+      onChange={(e) => { setText(e.target.value); onValue(parseInt(e.target.value) || Number(props.min ?? 0)); }}
+      onBlur={() => setText(null)} />
+  );
+}
+
+/** The digits of a one-time code; apps and mails show it as "123 456". */
+export const sixDigits = (typed: string) => typed.replace(/\D/g, '').slice(0, 6);
+
 export const TextArea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
   <textarea {...props} style={{ ...inputStyle, height: 'auto', minHeight: 80, padding: '8px 12px', ...(props.style ?? {}) }} />
 );
@@ -42,7 +58,7 @@ export const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => (
   <select {...props} style={{ ...inputStyle, ...(props.style ?? {}) }} />
 );
 
-const CONTROLS: unknown[] = ['input', 'select', 'textarea', TextInput, TextArea, Select];
+const CONTROLS: unknown[] = ['input', 'select', 'textarea', TextInput, NumberInput, TextArea, Select];
 
 /**
  * Text for a CheckList without items. "None exist" is only true after a

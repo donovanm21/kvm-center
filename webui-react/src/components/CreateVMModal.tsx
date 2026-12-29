@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useId } from 'react';
 
-import { ErrorBanner, Field, Select, TextInput } from '@/components/FormBits';
+import { ErrorBanner, Field, NumberInput, Select, TextInput } from '@/components/FormBits';
 import { Modal } from '@/components/Modal';
 import { createVMSchema } from '@/forms/schemas';
 import { useHosts } from '@/hooks/useInventory';
@@ -232,21 +232,19 @@ export function CreateVMModal({ open, onClose }: Props) {
           />
         </Field>
         <Field label="vCPUs">
-          <TextInput
-            type="number"
+          <NumberInput
             min={1}
             max={128}
             value={vcpus}
-            onChange={(e) => setVCPUs(parseInt(e.target.value) || 1)}
+            onValue={setVCPUs}
           />
         </Field>
         <Field label="Memory (MB)">
-          <TextInput
-            type="number"
+          <NumberInput
             min={128}
             step={128}
             value={memory}
-            onChange={(e) => setMemory(parseInt(e.target.value) || 128)}
+            onValue={setMemory}
           />
         </Field>
       </div>
@@ -290,11 +288,10 @@ export function CreateVMModal({ open, onClose }: Props) {
       {source !== 'import' && (
         <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 10 }}>
           <Field label="Disk size (GB)">
-            <TextInput
-              type="number"
+            <NumberInput
               min={1}
               value={diskSize}
-              onChange={(e) => setDiskSize(parseInt(e.target.value) || 1)}
+              onValue={setDiskSize}
             />
           </Field>
           <Field label="Disk format">

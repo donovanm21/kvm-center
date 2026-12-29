@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 import { randomID } from '@/utils/id';
+import { realTime } from '@/utils/time';
 
 // Settings → Backup tab. Download and schedule backups here. Online restore
 // is unavailable until a backend-aware transactional recovery flow exists.
@@ -101,6 +102,7 @@ export function BackupTab() {
     queryKey: ['backup-schedule'],
     queryFn: () => apiGet<BackupSchedule | null>('/api/admin/backup/schedule'),
   });
+  const lastRun = realTime(schedQ.data?.last_run_at), nextRun = realTime(schedQ.data?.next_run_at);
   const loadedSched = useMemo<BackupSchedule | undefined>(() => schedQ.data === undefined ? undefined : {
     enabled: schedQ.data?.enabled ?? false,
     every_hours: schedQ.data?.every_hours || 24,
@@ -308,19 +310,19 @@ export function BackupTab() {
           </button>
         </div>
         </>)}
-        {schedQ.data?.last_run_at && (
+        {schedQ.data && lastRun && (
           <div style={{ marginTop: 14, padding: 10, background: 'var(--surface-2)', borderRadius: 4, fontSize: 12 }}>
-            <div><strong>Last run</strong> — {new Date(schedQ.data.last_run_at).toLocaleString()}</div>
+            <div><strong>Last run</strong> — {lastRun.toLocaleString()}</div>
             {schedQ.data.last_run_err
               ? <div style={{ color: '#F85149', marginTop: 4 }}>error: {schedQ.data.last_run_err}</div>
               : <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
                   ok — {(schedQ.data.last_run_size_bytes || 0).toLocaleString()} bytes
                 </div>}
-            {schedQ.data.next_run_at && (
-              <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                Next run — {new Date(schedQ.data.next_run_at).toLocaleString()}
-              </div>
-            )}
+          </div>
+        )}
+        {schedQ.data?.enabled && (
+          <div style={{ marginTop: 8, padding: '0 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+            Next run — {nextRun && nextRun.getTime() > Date.now() ? nextRun.toLocaleString() : 'within a minute'}
           </div>
         )}
       </section>

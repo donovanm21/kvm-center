@@ -61,7 +61,8 @@ export function Docs() {
       const a = (e.target as HTMLElement).closest('a');
       if (!a) return;
       const href = a.getAttribute('href') || '';
-      if (href.startsWith('/docs/')) {
+      // A click for a new tab or window stays the browser's.
+      if (href.startsWith('/docs/') && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) {
         e.preventDefault();
         navigate(href);
       }

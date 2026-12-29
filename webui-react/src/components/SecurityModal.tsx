@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { Modal } from './Modal';
-import { ErrorBanner, Field, TextInput } from './FormBits';
+import { ErrorBanner, Field, TextInput, sixDigits } from './FormBits';
 import { useAuth } from '@/hooks/useAuth';
 import { useTOTPDisable, useTOTPEnable, useTOTPSetup, type TOTPSetupResponse } from '@/hooks/useTOTP';
 import { useToast } from '@/hooks/useToast';
@@ -152,9 +152,8 @@ export function SecurityModal({ open, onClose }: Props) {
             <TextInput
               autoFocus
               inputMode="numeric"
-              maxLength={6}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => setCode(sixDigits(e.target.value))}
               style={{ letterSpacing: 4, textAlign: 'center', fontSize: 16, height: 40 }}
               placeholder="000000"
             />
