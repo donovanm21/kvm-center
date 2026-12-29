@@ -42,10 +42,9 @@ func (s *Store) CreateIDP(p *models.IdentityProvider) error {
 	if p.Name == "" {
 		return errors.New("name required")
 	}
-	// client_id is only meaningful for OAuth2 / OIDC / SAML-via-OAuth
-	// providers. LDAP authenticates directly against the directory, so
-	// skip the check for that kind.
-	if p.Kind != "ldap" && p.ClientID == "" {
+	// client_id only exists in OAuth2 / OIDC. LDAP and SAML have none, and
+	// their forms don't ask for one.
+	if p.Kind != "ldap" && p.Kind != "saml" && p.ClientID == "" {
 		return errors.New("client_id required")
 	}
 	if p.ID == "" {

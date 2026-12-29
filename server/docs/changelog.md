@@ -29,6 +29,7 @@ history for per-commit detail.
 - Backups and JSON persistence retain all control-plane state, including pairing and enrolment credentials, without exposing private fields through API model JSON. Configured security material must be readable before a backup succeeds.
 - Failed persistence writes retain their pending changes for retry; taking a backup no longer consumes pending database updates.
 - Online restore is temporarily disabled to protect live state until a backend-aware transactional restore workflow is available. Offline recovery requires a stopped service and a verified backend-specific plan.
+- SAML providers can be added in Settings → Providers again. The server demanded a client ID, which SAML does not have and the form does not offer.
 - Agents load durable command history before accepting commands and stop safely when operation history is unavailable or corrupt. Competing cancellation/completion updates preserve the first terminal result.
 - Commands with the same request ID execute once while in flight and replay recorded outcomes after agent restarts. Unavailable operation storage now blocks dispatch safely.
 
