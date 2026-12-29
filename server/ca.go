@@ -222,11 +222,15 @@ func (c *ClusterCA) SignHypervisorCSR(csrPEM []byte, hostID string, dnsNames, ip
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
 		}
 	}
-	c.mu.RLock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	der, cerr := x509.CreateCertificate(rand.Reader, tmpl, c.cert, csr.PublicKey, c.key)
-	c.mu.RUnlock()
 	if cerr != nil {
 		err = fmt.Errorf("sign csr: %w", cerr)
+		return
+	}
+	if rerr := c.recordIssued(issuedCert{hostID, serial.Text(16), notAfter}); rerr != nil {
+		err = fmt.Errorf("record certificate: %w", rerr)
 		return
 	}
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
