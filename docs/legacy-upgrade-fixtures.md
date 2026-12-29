@@ -292,6 +292,9 @@ predicate; undeclared states explicitly refuse.
 
 Legacy display targets remain `hostID/poolName` and VM name. Ambiguous combined
 pool targets or case-colliding selected VM names refuse, including offline inventory.
+One VM (same nonempty UUID) that two hosts report, as during a migration, is one
+target: it counts as running when it runs on any online host. A host whose reports
+are refused is listed in System Health with the reason.
 Checks run before startup indexes, configuration replacement, telemetry mutation,
 save/export and snapshot decode. Unexpected invalid in-memory inventory blocks
 evaluation and appears as `evaluation_error` on the alarm API. No target is silently

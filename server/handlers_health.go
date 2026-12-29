@@ -345,9 +345,21 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 	probs := []HealthProblem{}
 	nowT := time.Now()
 
+	// Reports that arrive and are refused. The host looks offline and is not.
+	refused := store.recentRefusals(nowT)
+	for id, reason := range refused {
+		probs = append(probs, HealthProblem{
+			Severity: "red",
+			Source:   "hypervisors",
+			Resource: "host/" + id,
+			Summary:  "The host reports, but its reports are refused: " + reason,
+		})
+	}
+	sort.Slice(probs, func(i, j int) bool { return probs[i].Resource < probs[j].Resource })
+
 	// Offline hypervisors.
 	for _, h := range store.GetHosts() {
-		if h == nil {
+		if h == nil || refused[h.ID] != "" {
 			continue
 		}
 		if h.Status != models.HostOnline {

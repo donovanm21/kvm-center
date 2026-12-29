@@ -17,6 +17,13 @@ type alarmState struct {
 	Firing        bool
 }
 
+// alarmVM is what the online hosts report about one VM. During a migration
+// there are two reports, and the VM runs when it runs on either host.
+type alarmVM struct {
+	name                         string
+	observed, autostart, running bool
+}
+
 const resourceAlarmInterval = 30 * time.Second
 
 func (s *Store) GetResourceAlarms() []*models.Alarm {
@@ -166,6 +173,7 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 				events = append(events, &models.NotificationEvent{Type: eventType, Title: a.Name, Message: message, Resource: target, Severity: severity, At: now, Detail: map[string]string{"alarm_id": a.ID, "metric": a.Metric, "target": target, "value": fmt.Sprint(value), "threshold": fmt.Sprint(a.Threshold)}})
 			}
 		}
+		vms := map[string]*alarmVM{}
 		for id, h := range s.hosts {
 			if a.Metric != alarmVMStopped && !appliesAlarmHost(a, id) {
 				continue
@@ -197,11 +205,25 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 				}
 			case alarmVMStopped:
 				for _, v := range s.vms[id] {
-					if appliesAlarmVM(a, v) {
-						advance(v.Name, 0, v.Autostart && !strings.EqualFold(string(v.State), "running"), false, !alarmHostOnline(h, now))
+					if !appliesAlarmVM(a, v) {
+						continue
+					}
+					key := strings.ToLower(v.Name)
+					vm := vms[key]
+					if vm == nil {
+						vm = &alarmVM{name: v.Name}
+						vms[key] = vm
+					}
+					if alarmHostOnline(h, now) {
+						vm.observed = true
+						vm.autostart = vm.autostart || v.Autostart
+						vm.running = vm.running || strings.EqualFold(string(v.State), "running")
 					}
 				}
 			}
+		}
+		for _, vm := range vms {
+			advance(vm.name, 0, vm.autostart && !vm.running, false, !vm.observed)
 		}
 	}
 	for key := range s.alarmStates {

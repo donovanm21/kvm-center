@@ -207,6 +207,9 @@ type Store struct {
 	// notification trigger code can detect transitions
 	// (e.g. running→crashed) instead of firing on every telemetry tick.
 	vmStatePrev map[string]models.VMState
+	// refusedReports holds, per host, why its last report was refused although
+	// the host may send it. System Health shows it: the host looks offline.
+	refusedReports map[string]refusedReport
 	// hostOnlinePrev mirrors the same idea for hosts so we only fire
 	// host.offline once per outage.
 	hostOnlinePrev map[string]bool
@@ -367,6 +370,40 @@ func (s *Store) ensureBuiltInRoles() {
 			Permissions: r.perms, BuiltIn: true, CreatedAt: now,
 		}
 	}
+}
+
+type refusedReport struct {
+	reason string
+	at     time.Time
+}
+
+// noteReport remembers why a host's report was refused, until one is accepted.
+func (s *Store) noteReport(hostID string, refused error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if refused == nil {
+		delete(s.refusedReports, hostID)
+		return
+	}
+	if s.refusedReports == nil {
+		s.refusedReports = map[string]refusedReport{}
+	}
+	s.refusedReports[hostID] = refusedReport{refused.Error(), time.Now()}
+}
+
+// recentRefusals lists the hosts that still send reports that are refused.
+func (s *Store) recentRefusals(now time.Time) map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for id, r := range s.refusedReports {
+		if now.Sub(r.at) > 5*time.Minute {
+			delete(s.refusedReports, id)
+			continue
+		}
+		out[id] = r.reason
+	}
+	return out
 }
 
 // ApplyTelemetry upserts a host and replaces its VMs and storage pools atomically.
