@@ -29,6 +29,13 @@ func TestVMIsFoundOnTheHostThatStillReports(t *testing.T) {
 		if v, h := s.lookupVMByUUID(vm); v == nil || h.ID != "c" {
 			t.Fatalf("lookupVMByUUID: %+v on %+v", v, h)
 		}
+		var hosts []string // clients take the first entry of the list
+		for _, v := range s.GetVMs("") {
+			hosts = append(hosts, v.HostID)
+		}
+		if !slices.Equal(hosts, []string{"c", "b", "a"}) {
+			t.Fatalf("GetVMs lists the hosts %v", hosts)
+		}
 	}
 }
 
