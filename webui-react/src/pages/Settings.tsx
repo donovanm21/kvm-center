@@ -70,6 +70,7 @@ export function Settings() {
         <Route path="tokens" element={<TokensTab />} />
         <Route path="metrics" element={<MetricsTab />} />
         <Route path="backup" element={<BackupTab />} />
+        <Route path="*" element={<Navigate to="/settings/general" replace />} />
       </Routes>
     </>
   );

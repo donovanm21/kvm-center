@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 
 import { SnapshotsOverview } from './SnapshotsOverview';
 import { SnapshotPolicies } from './SnapshotPolicies';
@@ -44,6 +44,7 @@ export function Snapshots() {
         <Route index            element={<SnapshotsOverview />} />
         <Route path="policies"  element={<SnapshotPolicies />} />
         <Route path="vm/:uuid"  element={<SnapshotsOverview />} />
+        <Route path="*"         element={<Navigate to="/snapshots" replace />} />
       </Routes>
     </>
   );
