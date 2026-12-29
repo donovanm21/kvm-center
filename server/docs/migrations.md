@@ -46,6 +46,9 @@ It also refuses what it would lose:
 - a virtual TPM, whose keys cannot be sent to another host. Migrate
   such a VM live.
 
+An ISO in a CD drive is not copied. If the target has no file with the
+same path, the drive is empty there.
+
 UEFI variables (boot entries, Secure Boot keys) are copied into the
 storage pool of the disks. The autostart setting is kept, also by a
 live migration.
