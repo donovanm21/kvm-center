@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"kvm-center/internal/agentauth"
 )
 
 // Token replay semantics: a valid token may be reused for the length
@@ -171,10 +173,16 @@ func ParseTelemetryReply(body []byte) {
 	var reply struct {
 		ConsoleSecret string `json:"console_secret"`
 		CommandAuth   bool   `json:"command_auth"`
+
+		CommandAuthVersion int `json:"command_auth_version"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
 		return
 	}
 	SetConsoleSecret(reply.ConsoleSecret)
-	SetCommandAuthActive(reply.CommandAuth)
+	version := 0
+	if reply.CommandAuth {
+		version = max(1, min(reply.CommandAuthVersion, agentauth.Version))
+	}
+	SetCommandAuthVersion(version)
 }

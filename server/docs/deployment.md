@@ -413,8 +413,12 @@ secret or accepts their SSH keys.
 
 Commands flow the other direction over the agent's `:8081` listener.
 Each request is **authenticated**: the server signs it with the shared
-fleet secret (HMAC-SHA256, the same secret used for console tokens), and
-the agent rejects unsigned or forged commands on its mutating routes.
+fleet secret (HMAC-SHA256, the same secret used for console tokens). The
+signature covers the host, the method, the address with its query and the
+body, is valid for a minute and authorizes one change. The agent rejects
+everything else, also requests that only read, such as VM screens. The one
+exception is the content of an uploaded image, which is passed on while it
+arrives.
 Enforcement turns on automatically once an upgraded server advertises
 that it signs, and the agent persists that state so it keeps enforcing
 across restarts — a stale, non-signing server can never lock the fleet
@@ -429,7 +433,8 @@ one that this key introduced) before swapping — and only ever downloads from i
 caller-supplied URL.
 
 The listener is still plain HTTP, so the signature gives integrity and
-authenticity but not confidentiality. For deployments that need TLS in
+authenticity but not confidentiality. Restrict the port to the server and
+the other hypervisors. For deployments that need TLS in
 both directions, front each agent with stunnel/nginx/Caddy on the same
 hypervisor, terminate TLS, forward to `localhost:8081`, and bind the
 agent's `:8081` to the loopback interface only.
