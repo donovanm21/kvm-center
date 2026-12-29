@@ -250,7 +250,7 @@ func reconcileOne(ctx context.Context, store *Store, client reconcileHTTPDoer, e
 		// outcome above already contains the agent's exact status and message.
 		if e.Action == "MIGRATE" {
 			for _, migration := range store.followedMigrations() {
-				if migration.RequestID == e.RequestID && migration.Mode == "live" && migration.Status == "running" {
+				if migration.RequestID == e.RequestID && migration.Mode == "live" && store.migrationRunning(migration) {
 					status := "failed"
 					if parsed.Outcome == "success" {
 						status = "complete"

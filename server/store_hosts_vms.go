@@ -282,17 +282,39 @@ func (s *Store) GetVMByUUID(uuid string) *models.VM {
 	if uuid == "" {
 		return nil
 	}
-	want := strings.ToLower(uuid)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, vms := range s.vms {
+	if v := s.vmByUUIDLocked(uuid); v != nil {
+		return s.guestVMView(v, time.Now())
+	}
+	return nil
+}
+
+// vmByUUIDLocked finds a VM, or returns nil. Two hosts can list the same VM:
+// during a migration, and when it was started elsewhere after its host failed,
+// because the last report of that host stays. The host that still reports wins,
+// then the one where the VM runs. The caller holds s.mu.
+func (s *Store) vmByUUIDLocked(uuid string) *models.VM {
+	var found *models.VM
+	best := -1
+	for hostID, vms := range s.vms {
 		for _, v := range vms {
-			if v != nil && strings.ToLower(v.UUID) == want {
-				return s.guestVMView(v, time.Now())
+			if v == nil || !strings.EqualFold(v.UUID, uuid) {
+				continue
+			}
+			rank := 0
+			if h := s.hosts[hostID]; h != nil && time.Since(h.LastSeen) <= 2*time.Minute {
+				rank += 2
+			}
+			if v.State == models.VMRunning {
+				rank++
+			}
+			if rank > best || rank == best && v.HostID < found.HostID {
+				found, best = v, rank
 			}
 		}
 	}
-	return nil
+	return found
 }
 
 // GetStorage returns all storage pools. Pass hostID="" for all hosts.
