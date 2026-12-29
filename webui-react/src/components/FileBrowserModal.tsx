@@ -82,16 +82,11 @@ export function FileBrowserModal({ hostID, initialPath, open, onClose }: Props) 
         <span style={{ color: 'var(--text-muted)' }}>Path:</span>
         {crumbs.map((c, i) => (
           <span key={i}>
-            <span
-              style={{
-                color: 'var(--text-body)',
-                cursor: c.path !== path ? 'pointer' : 'default',
-                textDecoration: c.path !== path ? 'underline dotted' : 'none',
-              }}
-              onClick={() => c.path !== path && setPath(c.path)}
-            >
-              {c.label}
-            </span>
+            {c.path === path ? <span style={{ color: 'var(--text-body)' }}>{c.label}</span> : (
+              <button type="button" style={{ ...plainButton, textDecoration: 'underline dotted' }} onClick={() => setPath(c.path)}>
+                {c.label}
+              </button>
+            )}
             {i < crumbs.length - 1 && <span style={{ color: 'var(--text-disabled)' }}> / </span>}
           </span>
         ))}
@@ -131,16 +126,13 @@ export function FileBrowserModal({ hostID, initialPath, open, onClose }: Props) 
                   return (
                     <tr key={e.name}>
                       <td>
-                        <span
-                          style={{
-                            cursor: e.is_dir ? 'pointer' : 'default',
-                            color: e.is_dir ? 'var(--text-strong)' : 'var(--text-body)',
-                            fontWeight: e.is_dir ? 500 : 400,
-                          }}
-                          onClick={() => e.is_dir && setPath(fullPath)}
-                        >
-                          {e.is_dir ? '📁' : fileIcon(e.name)} {e.name}
-                        </span>
+                        {e.is_dir ? (
+                          <button type="button" style={{ ...plainButton, color: 'var(--text-strong)', fontWeight: 500 }} onClick={() => setPath(fullPath)}>
+                            📁 {e.name}
+                          </button>
+                        ) : (
+                          <span style={{ color: 'var(--text-body)' }}>{fileIcon(e.name)} {e.name}</span>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>
                         {e.is_dir ? '—' : fmtSize(e.size)}
@@ -205,6 +197,10 @@ function fileIcon(name: string): string {
   return '📎';
 }
 
+const plainButton: React.CSSProperties = {
+  padding: 0, border: 'none', background: 'none', font: 'inherit',
+  color: 'var(--text-body)', textAlign: 'left', cursor: 'pointer',
+};
 const crumbRowStyle: React.CSSProperties = {
   display: 'flex',
   gap: 6,

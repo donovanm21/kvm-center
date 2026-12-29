@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, apiPostForm } from '@/api/client';
@@ -24,19 +24,36 @@ interface TLSStatus {
   error?: string;
 }
 
+/** Settings → TLS. Enrolment works without TLS on this server, too. */
+export function TLSTab() {
+  const canManage = useAuth().hasPerm('tls.manage');
+  return (
+    <>
+      <ServerCertificate canManage={canManage} />
+      <PendingEnrolments canManage={canManage} />
+      <RetiredHosts canManage={canManage} />
+      <HypervisorPKI canManage={canManage} />
+    </>
+  );
+}
+
+function LoadError({ what, query }: { what: string; query: { error: Error | null } }): ReactNode {
+  return query.error && (
+    <div role="alert" className="tone-pill danger" style={{ marginBottom: 8 }}>{what} could not be loaded: {query.error.message}</div>
+  );
+}
+
 /**
- * Settings → TLS: view the current server certificate, upload a
+ * The server's own certificate: view the current server certificate, upload a
  * replacement (cert + key), regenerate a self-signed cert, or
  * download the active leaf cert. Cert swaps take effect on the next
  * TLS handshake — the server hot-reloads from disk, no restart
  * required.
  */
-export function TLSTab() {
-  const { hasPerm } = useAuth();
+function ServerCertificate({ canManage }: { canManage: boolean }) {
   const confirmFn = useConfirm();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const canManage = hasPerm('tls.manage');
 
   const status = useQuery({
     queryKey: qk.tlsStatus(),
@@ -80,20 +97,18 @@ export function TLSTab() {
   });
 
   const s = status.data;
-  const expiryTone = useMemo<'ok' | 'warn' | 'danger' | 'muted'>(() => {
-    if (!s?.days_until_expiry && s?.days_until_expiry !== 0) return 'muted';
-    if (s.days_until_expiry < 0) return 'danger';
-    if (s.days_until_expiry < 30) return 'warn';
-    return 'ok';
-  }, [s?.days_until_expiry]);
+  // Not from days_until_expiry, which is left out on the last day and the first after it.
+  const msLeft = s?.not_after ? new Date(s.not_after).getTime() - Date.now() : null;
+  const daysLeft = msLeft === null ? null : Math.floor(Math.abs(msLeft) / 86_400_000);
+  const expiryTone = msLeft === null ? 'muted' : msLeft < 0 ? 'danger' : msLeft < 30 * 86_400_000 ? 'warn' : 'ok';
 
   if (status.isLoading) return <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading TLS status…</div>;
-  if (status.error && !status.data) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(status.error as Error).message}</div>;
+  if (status.error && !status.data) return <div className="tone-panel danger" style={{ marginBottom: 16, padding: 12, fontSize: 12 }}>Failed to load: {(status.error as Error).message}</div>;
   if (!s?.enabled) {
     return (
-      <div className="tone-panel muted" style={{ padding: 14, fontSize: 12 }}>
-        TLS is disabled on this server. Restart with <code>--cert</code> and <code>--key</code>
-        (or omit both to auto-generate a self-signed cert).
+      <div className="tone-panel muted" style={{ marginBottom: 16, padding: 14, fontSize: 12 }}>
+        TLS is disabled on this server. To use it, restart without <code>-no-tls</code>: with <code>-cert</code> and{' '}
+        <code>-key</code>, or without them for a self-signed certificate.
       </div>
     );
   }
@@ -103,15 +118,14 @@ export function TLSTab() {
       {status.error && (
         <div className="tone-pill warn" role="status" style={{ marginBottom: 12 }}>Could not refresh; showing what was loaded earlier.</div>
       )}
+      {s.error && <div role="alert" className="tone-pill danger" style={{ marginBottom: 12 }}>The certificate could not be read: {s.error}</div>}
       {/* Expiry headline — loud when close to or past expiry. */}
       <div className={`tone-panel ${expiryTone}`} style={{ marginBottom: 16, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.8 }}>Certificate expiry</div>
         <div style={{ fontSize: 16, fontWeight: 600 }}>
-          {s.days_until_expiry !== undefined
-            ? s.days_until_expiry < 0
-              ? `Expired ${-s.days_until_expiry}d ago`
-              : `${s.days_until_expiry} day${s.days_until_expiry === 1 ? '' : 's'} remaining`
-            : '—'}
+          {msLeft === null ? '—'
+            : msLeft < 0 ? (daysLeft ? `Expired ${daysLeft}d ago` : 'Expired today')
+            : daysLeft ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} remaining` : 'Less than a day remaining'}
         </div>
         <div style={{ flex: 1 }} />
         {s.self_signed && <span className="tone-pill warn">self-signed</span>}
@@ -162,7 +176,7 @@ export function TLSTab() {
         </div>
       </div>
 
-      <div className="panel">
+      <div className="panel" style={{ marginBottom: 16 }}>
         <h2 style={{ margin: 0, marginBottom: 4 }}>Regenerate self-signed</h2>
         <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
           Replace the current cert/key pair with a fresh self-signed ECDSA P-256 certificate valid for 10 years.
@@ -182,10 +196,6 @@ export function TLSTab() {
           {regenerate.isPending ? 'Regenerating…' : 'Regenerate self-signed'}
         </button>
       </div>
-
-      <PendingEnrolments canManage={canManage} />
-      <RetiredHosts canManage={canManage} />
-      <HypervisorPKI canManage={canManage} />
     </>
   );
 }
@@ -251,7 +261,8 @@ function RetiredHosts({ canManage }: { canManage: boolean }) {
         pending enrolment for you to approve.
       </p>
 
-      {rows.length === 0 && (
+      <LoadError what="Retired hosts" query={list} />
+      {list.data && rows.length === 0 && (
         <div style={{ fontSize: 12, color: 'var(--text-faded)' }}>
           No retired hosts.
         </div>
@@ -410,6 +421,7 @@ function HypervisorPKI({ canManage }: { canManage: boolean }) {
         </div>
       )}
 
+      <LoadError what="Certificates" query={list} />
       {list.isLoading && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Loading…</div>}
       {list.data && (() => {
         const certs = Array.isArray(list.data?.certs) ? list.data.certs : [];
@@ -576,7 +588,8 @@ function PendingEnrolments({ canManage }: { canManage: boolean }) {
         cert up automatically. Pending entries expire after 1 hour.
       </p>
 
-      {pending.length === 0 && (
+      <LoadError what="Enrolments" query={list} />
+      {list.data && pending.length === 0 && (
         <div style={{ fontSize: 12, color: 'var(--text-faded)', padding: '12px 0' }}>
           No enrolments waiting for approval.
         </div>

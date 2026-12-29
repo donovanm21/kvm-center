@@ -73,6 +73,14 @@ const PRESETS: Record<Kind, Partial<AdminIDP>> = {
   },
 };
 
+// What a preset may set. Cleared before another one is applied: an address left
+// over from GitHub would win over the issuer chosen next.
+const NO_PRESET: Partial<AdminIDP> = {
+  issuer: '', auth_url: '', token_url: '', userinfo_url: '', scopes: '',
+  subject_claim: '', email_claim: '', username_claim: '',
+  trust_email: false, saml: undefined, ldap: undefined,
+};
+
 export function ProvidersTab() {
   const idps = useIDPs();
   const confirmFn = useConfirm();
@@ -158,12 +166,13 @@ function ProviderFormModal({ form, onClose }: { form: FormMode; onClose: () => v
       setData((d) => ({ ...d, kind: k }));
       return;
     }
-    // New: applying a preset overwrites matching fields but keeps the
-    // admin's current "name" if they typed one already.
+    // New: the preset replaces the previous one, but not a name that the
+    // admin typed.
     setData((d) => ({
       ...d,
+      ...NO_PRESET,
       ...PRESETS[k],
-      name: d.name || PRESETS[k].name || '',
+      name: d.name && d.name !== PRESETS[(d.kind ?? 'oidc') as Kind].name ? d.name : PRESETS[k].name || '',
       enabled: d.enabled ?? true,
     }));
   };

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiDelete, apiGet, apiPost, apiPut } from '@/api/client';
+import { Modal } from '@/components/Modal';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useVMs } from '@/hooks/useInventory';
@@ -202,7 +203,8 @@ export function SnapshotPolicies() {
       {editing && (
         <PolicyEditor
           initial={editing}
-          vms={(vms.data ?? []).map((v) => ({ uuid: v.uuid, name: v.name, host: v.host_id }))}
+          vms={vms.data?.map((v) => ({ uuid: v.uuid, name: v.name, host: v.host_id }))}
+          vmsFailed={vms.isError}
           onClose={() => setEditing(null)}
           onSaved={() => qc.invalidateQueries({ queryKey: qk.snapshotPolicies() })}
         />
@@ -221,10 +223,11 @@ function humanInterval(m: number): string {
 // ── Editor modal ────────────────────────────────────────────────────
 
 function PolicyEditor({
-  initial, vms, onClose, onSaved,
+  initial, vms, vmsFailed, onClose, onSaved,
 }: {
   initial: SnapshotPolicy;
-  vms: { uuid: string; name: string; host: string }[];
+  vms?: { uuid: string; name: string; host: string }[]; // absent until the inventory is loaded
+  vmsFailed: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -232,6 +235,9 @@ function PolicyEditor({
   const [form, setForm] = useState<SnapshotPolicy>(initial);
   const update = (patch: Partial<SnapshotPolicy>) => setForm({ ...form, ...patch });
   const isEdit = Boolean(initial.id);
+  const parsedName = policyNameSchema.safeParse(form.name);
+  // An existing name that was given through the API may stay.
+  const nameErr = !parsedName.success && form.name !== initial.name ? parsedName.error.issues[0]?.message : null;
 
   const save = useMutation({
     mutationFn: () => (isEdit
@@ -248,10 +254,13 @@ function PolicyEditor({
   const [filter, setFilter] = useState('');
   const filteredVMs = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    return vms
+    return (vms ?? [])
       .filter((v) => !q || v.name.toLowerCase().includes(q) || v.host.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [vms, filter]);
+
+  // Deleted since they were chosen, or their host is gone.
+  const missing = vms ? form.vm_uuids.filter((uuid) => !vms.some((v) => v.uuid === uuid)) : [];
 
   const toggleVM = (uuid: string) => {
     const s = new Set(form.vm_uuids);
@@ -260,31 +269,38 @@ function PolicyEditor({
   };
 
   return (
-    <div style={backdrop} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div style={modal}>
-        <h2 style={{ margin: '0 0 14px 0' }}>{isEdit ? 'Edit policy' : 'New snapshot policy'}</h2>
-
+    <Modal
+      open
+      onClose={onClose}
+      width={560}
+      title={isEdit ? 'Edit policy' : 'New snapshot policy'}
+      footer={
+        <>
+          <button type="button" className="btn-secondary-sm" onClick={onClose}>Cancel</button>
+          <button
+            type="button"
+            className="btn-primary-sm"
+            disabled={save.isPending || !form.name.trim() || !!nameErr || form.vm_uuids.length === 0 || form.every_minutes <= 0}
+            onClick={() => save.mutate()}
+          >
+            {save.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create policy'}
+          </button>
+        </>
+      }
+    >
         <Field label="Name">
-          {(() => {
-            const r = policyNameSchema.safeParse(form.name);
-            const err = !r.success && form.name.length > 0 ? r.error.issues[0]?.message : null;
-            return (
-              <>
-                <input
-                  type="text"
-                  aria-label="Name"
-                  aria-invalid={!!err}
-                  value={form.name}
-                  onChange={(e) => update({ name: e.target.value })}
-                  style={{ ...input, border: '1px solid ' + (err ? '#F85149' : 'var(--border)') }}
-                  placeholder="e.g. Daily production snapshots"
-                />
-                {err && (
-                  <div style={{ marginTop: 4, fontSize: 11, color: '#F85149' }} role="alert">{err}</div>
-                )}
-              </>
-            );
-          })()}
+          <input
+            type="text"
+            aria-label="Name"
+            aria-invalid={!!nameErr}
+            value={form.name}
+            onChange={(e) => update({ name: e.target.value })}
+            style={{ ...input, border: '1px solid ' + (nameErr ? '#F85149' : 'var(--border)') }}
+            placeholder="e.g. Daily production snapshots"
+          />
+          {nameErr && (
+            <div style={{ marginTop: 4, fontSize: 11, color: '#F85149' }} role="alert">{nameErr}</div>
+          )}
         </Field>
 
         <Field label="Schedule">
@@ -322,8 +338,17 @@ function PolicyEditor({
             border: '1px solid var(--border)', borderRadius: 4,
             background: 'var(--bg-input)',
           }}>
+            {missing.map((uuid) => (
+              <label key={uuid} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', borderBottom: '1px solid var(--border-subtle)' }}>
+                <input type="checkbox" checked onChange={() => toggleVM(uuid)} />
+                <span style={{ color: '#D29922' }}>not in the inventory</span>
+                <span style={{ fontSize: 10, color: 'var(--text-faded)', fontFamily: "'SF Mono', monospace" }}>{uuid}</span>
+              </label>
+            ))}
             {filteredVMs.length === 0 ? (
-              <div style={{ padding: 10, fontSize: 11, color: 'var(--text-muted)' }}>No VMs match.</div>
+              <div style={{ padding: 10, fontSize: 11, color: 'var(--text-muted)' }}>
+                {vms ? 'No VMs match.' : vmsFailed ? 'The VMs could not be loaded.' : 'Loading VMs…'}
+              </div>
             ) : (
               filteredVMs.map((v) => (
                 <label key={v.uuid} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', borderBottom: '1px solid var(--border-subtle)' }}>
@@ -343,32 +368,10 @@ function PolicyEditor({
             <span style={{ fontSize: 12 }}>Fire this policy on schedule</span>
           </label>
         </Field>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-          <button type="button" className="btn-secondary-sm" onClick={onClose}>Cancel</button>
-          <button
-            type="button"
-            className="btn-primary-sm"
-            disabled={save.isPending || !form.name || form.vm_uuids.length === 0 || form.every_minutes <= 0}
-            onClick={() => save.mutate()}
-          >
-            {save.isPending ? 'Saving…' : isEdit ? 'Save' : 'Create policy'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
-const backdrop: React.CSSProperties = {
-  position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 100,
-  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-};
-const modal: React.CSSProperties = {
-  background: 'var(--surface)', border: '1px solid var(--border)',
-  borderRadius: 8, padding: 20, width: 560, maxWidth: '100%',
-  maxHeight: '90vh', overflowY: 'auto',
-};
 const input: React.CSSProperties = {
   width: '100%', height: 32, padding: '0 10px',
   background: 'var(--bg-input)', border: '1px solid var(--border)',

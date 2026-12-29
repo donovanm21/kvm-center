@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
+import { useAuth } from '@/hooks/useAuth';
 import { qk } from '@/queryKeys';
 
 /**
@@ -27,7 +29,8 @@ interface HostMetricsResponse {
 }
 
 export function HostMetricsGraphs({ hostID }: { hostID: string }) {
-  const { data, isLoading } = useQuery<HostMetricsResponse>({
+  const { hasPerm } = useAuth();
+  const { data, isLoading, error } = useQuery<HostMetricsResponse>({
     queryKey: qk.hostMetrics(hostID),
     queryFn: () => apiGet<HostMetricsResponse>(`/api/hosts/${encodeURIComponent(hostID)}/metrics`),
     refetchInterval: 30_000,
@@ -41,12 +44,12 @@ export function HostMetricsGraphs({ hostID }: { hostID: string }) {
     <div>
       <div style={sectionHeader}>
         <span>Last hour</span>
-        <a href="/settings/metrics" style={linkStyle}>Full metrics in Grafana →</a>
+        {hasPerm('user.manage') && <Link to="/settings/metrics" style={linkStyle}>Full metrics in Grafana →</Link>}
       </div>
       <div className="panel" style={{ padding: 18, display: 'grid', gap: 14 }}>
         {empty ? (
           <div style={emptyStyle}>
-            {isLoading ? 'Loading metrics…' : 'Waiting for samples — graph fills in over the next hour.'}
+            {isLoading ? 'Loading metrics…' : error && !data ? `Metrics failed to load: ${(error as Error).message}` : 'Waiting for samples — graph fills in over the next hour.'}
           </div>
         ) : (
           <>

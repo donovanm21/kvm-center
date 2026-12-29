@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface ModalProps {
@@ -10,26 +10,38 @@ interface ModalProps {
   footer?: ReactNode;
 }
 
+// The open dialogs, the topmost last: Escape closes only that one.
+const openDialogs: symbol[] = [];
+
 /**
  * Body-portalled modal with backdrop click-to-dismiss + Escape key.
  * Portal ensures the modal DOM lives outside any scrollable parent and
  * can't be wiped by a parent re-render (the v3 lesson we keep learning).
  */
 export function Modal({ open, onClose, title, width = 520, children, footer }: ModalProps) {
+  const titleID = useId();
+  // In a ref, so that a new onClose does not move this dialog to the top.
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!open) return;
+    const self = Symbol();
+    openDialogs.push(self);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === self) close.current();
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      openDialogs.splice(openDialogs.indexOf(self), 1);
+    };
+  }, [open]);
 
   if (!open) return null;
   return createPortal(
     <div style={backdrop} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" style={{ ...card, width }}>
-        {title && <h3 style={titleStyle}>{title}</h3>}
+      <div role="dialog" aria-modal="true" aria-labelledby={title ? titleID : undefined} style={{ ...card, width }}>
+        {title && <h3 id={titleID} style={titleStyle}>{title}</h3>}
         <div>{children}</div>
         {footer && <div style={footerStyle}>{footer}</div>}
       </div>

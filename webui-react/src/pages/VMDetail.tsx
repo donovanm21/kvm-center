@@ -115,7 +115,7 @@ function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => 
         { label: '▶ Start',   enabled: stopped && life.ok, tooltip: life.reason, onSelect: run('START') },
         { label: '■ Shutdown',enabled: running && life.ok, tooltip: life.reason, onSelect: run('STOP') },
         { label: '↺ Restart', enabled: running && life.ok, tooltip: life.reason, onSelect: run('RESTART') },
-        { label: '⚡ Force Off', danger: true, enabled: running && life.ok, tooltip: life.reason, onSelect: run('FORCESTOP') },
+        { label: '⚡ Force Off', danger: true, enabled: !stopped && life.ok, tooltip: life.reason, onSelect: run('FORCESTOP') },
       ],
     },
     {
@@ -244,7 +244,10 @@ function Summary({ vm, host }: { vm: VM; host: Host | undefined }) {
                 alt=""
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  e.currentTarget.style.display = 'none';
+                }}
+                onLoad={(e) => {
+                  e.currentTarget.style.display = '';
                 }}
               />
             ) : (
@@ -586,12 +589,13 @@ function KVMToolsPill({ vm }: { vm: VM }) {
 
   const cls = !present ? 'muted' : outdated ? 'warn' : 'ok';
   const label = !present
-    ? '● KVM TOOLS: not installed'
+    ? '● KVM TOOLS: not reporting'
     : outdated
       ? `● KVM TOOLS: ${reported} ⚠ outdated`
       : `● KVM TOOLS: ${reported || (vm.guest_source ?? 'present')}`;
   const title = !present
-    ? 'Install kvm-tools inside the guest to expose hostname, IP addresses, and filesystem usage. Click for the Update Center.'
+    ? vm.state !== 'running' ? 'The VM is not running, so nothing is known about its kvm-tools. Click for the Update Center.'
+    : 'Not installed, or not reporting at the moment. Install kvm-tools inside the guest to expose hostname, IP addresses, and filesystem usage. Click for the Update Center.'
     : outdated
       ? `Guest reports ${reported}, server ships ${latestVer}. Click to queue an update.`
       : 'kvm-tools is reporting. Click for the Update Center.';
@@ -864,6 +868,14 @@ const VIDEO_MODEL_HELP: Record<string, string> = {
   none:   'Serial only / no graphical output.',
 };
 
+// The VM's own value may be one that is not offered, or may not be reported.
+// Without an entry for it the list would show its first entry as the value.
+function withCurrent(offered: { value: string; label: string }[], current: string) {
+  return offered.some((o) => o.value === current)
+    ? offered
+    : [{ value: current, label: current ? `${current} (current)` : 'not reported' }, ...offered];
+}
+
 function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
   const hostsQ = useHosts();
   const host = hostsQ.data?.find((h) => h.id === vm.host_id);
@@ -881,10 +893,9 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
   const [capRaisePrompt, setCapRaisePrompt] = useState<Record<string, string> | null>(null);
   const cmd = useVMCommand();
 
-  const isRunning = vm.state === 'running';
   // XML-edited fields require the VM to be stopped — agent refuses
   // the edit otherwise. Disable them in the form with helper text.
-  const offlineOnlyDisabled = isRunning;
+  const offlineOnlyDisabled = vm.state !== 'stopped';
 
   // Reset fields when the modal reopens so a cancelled edit doesn't
   // leave stale values in the form.
@@ -990,7 +1001,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             <select value={vcpus}
               onChange={(e) => setVcpus(parseInt(e.target.value) || 1)}
               style={resourceInput}>
-              {Array.from({ length: hostMaxVcpu }, (_, i) => i + 1).map((n) => (
+              {Array.from({ length: Math.max(hostMaxVcpu, vm.cpu_count) }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>{n}{n === 1 ? ' vCPU' : ' vCPUs'}</option>
               ))}
             </select>
@@ -1021,7 +1032,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
           >
             <select value={bootDev} onChange={(e) => setBootDev(e.target.value)}
               disabled={offlineOnlyDisabled} style={resourceInput}>
-              {BOOT_DEVICES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+              {withCurrent(BOOT_DEVICES, vm.boot_dev || '').map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
             </select>
           </EditRow>
 
@@ -1034,7 +1045,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
           >
             <select value={cpuMode} onChange={(e) => setCpuMode(e.target.value)}
               disabled={offlineOnlyDisabled} style={resourceInput}>
-              {CPU_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              {withCurrent(CPU_MODES, vm.cpu_mode || '').map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
           </EditRow>
 
@@ -1047,7 +1058,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
           >
             <select value={videoModel} onChange={(e) => setVideoModel(e.target.value)}
               disabled={offlineOnlyDisabled} style={resourceInput}>
-              {VIDEO_MODELS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+              {withCurrent(VIDEO_MODELS, vm.video_model || '').map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
             </select>
           </EditRow>
 

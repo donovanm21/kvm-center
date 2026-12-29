@@ -1,0 +1,175 @@
+import { test, expect, type Page } from '@playwright/test';
+import { loginAsAdmin } from './_helpers';
+import { mockGet, refreshQueries } from './_queries';
+
+// Screens must not show a value they do not know, nor send one. Everything here
+// is synthetic; nothing reaches an agent.
+
+const uuid = '11111111-1111-4111-8111-111111111111';
+const gone = '22222222-2222-4222-8222-222222222222';
+const vm = (patch: object = {}) => ({ uuid, name: 'fixture-vm', host_id: 'fixture-a', state: 'running', guest_agent: false,
+  cpu_count: 4, cpu_usage: 0, mem_total_mb: 1024, mem_usage_mb: 0, disk_total_gb: 1, disk_usage_gb: 0, snapshot_count: 1,
+  disks: [], networks: [], tags: [], boot_dev: 'hd', cpu_mode: 'host-model', video_model: 'virtio', ...patch });
+
+async function inventory(page: Page, ...vms: object[]) {
+  await loginAsAdmin(page);
+  await page.route('**/api/hosts', async route => {
+    const [base] = await (await route.fetch()).json();
+    await route.fulfill({ json: [{ ...base, id: 'fixture-a', status: 'online', cpu_count: 2, mem_total_mb: 8192, last_seen: new Date().toISOString() }] });
+  });
+  await mockGet(page, '**/api/migrations', []);
+  return mockGet(page, '**/api/vms', vms);
+}
+
+test('a VM that hangs or is paused can be forced off, a stopped one cannot', async ({ page }) => {
+  const vms = await inventory(page, vm({ state: 'paused' }));
+  const forceOff = page.getByRole('menuitem', { name: /Force Off/ });
+  for (const [state, enabled] of [['paused', true], ['crashed', true], ['stopped', false]] as const) {
+    vms.json = [vm({ state })];
+    await page.goto(`/vms/${uuid}`);
+    await expect(page.getByText('KVM TOOLS: not reporting')).toBeVisible();
+    await page.getByRole('button', { name: /^Actions/i }).click();
+    await (enabled ? expect(forceOff).toBeEnabled() : expect(forceOff).toBeDisabled());
+  }
+});
+
+test('Edit resources shows the values the VM has', async ({ page }) => {
+  await inventory(page, vm({ state: 'stopped', cpu_mode: 'maximum', video_model: '' }));
+  await page.goto(`/vms/${uuid}/hardware`);
+  await page.getByRole('button', { name: 'Edit resources' }).click();
+  const selects = page.getByRole('dialog', { name: 'Edit resources — fixture-vm' }).locator('select');
+  const shown = () => selects.evaluateAll((all: HTMLSelectElement[]) => all.map(s => s.selectedOptions[0]?.label));
+  expect(await shown()).toEqual(['4 vCPUs', 'Hard disk', 'maximum (current)', 'not reported']); // the host has 2 CPUs
+});
+
+test('Escape closes only the topmost dialog, and folders can be opened with the keyboard', async ({ page }) => {
+  await inventory(page);
+  await page.route(/\/api\/storage\/browse\?/, route => {
+    const path = new URL(route.request().url()).searchParams.get('path');
+    return route.fulfill({ json: { path, entries: path?.endsWith('/iso')
+      ? [{ name: 'a.iso', is_dir: false, size: 1 }] : [{ name: 'iso', is_dir: true, size: 0 }] } });
+  });
+  await mockGet(page, '**/api/storage', [{ host_id: 'fixture-a', name: 'pool', path: '/pool', pool_type: 'dir', state: 'running', capacity_gb: 100, allocation_gb: 10, available_gb: 90 }]);
+  await page.goto('/storage');
+  await page.getByRole('button', { name: /Browse/ }).first().click();
+  const files = page.getByRole('dialog', { name: /^fixture-a — / });
+  await files.getByRole('button', { name: /iso$/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(files.getByText('a.iso')).toBeVisible();
+  await files.getByRole('button', { name: 'Delete' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete file?' });
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(files).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(files).toHaveCount(0);
+});
+
+test('Recent Tasks stay when a refresh fails', async ({ page }) => {
+  await page.clock.install();
+  await loginAsAdmin(page);
+  const tasks = await mockGet(page, /\/api\/tasks\/recent/, { count: 1, entries: [
+    { request_id: 'r1', action: 'START', host_id: 'fixture-a', submitted_at: '2026-01-01T00:00:00Z', outcome: 'pending' }] });
+  await page.goto('/');
+  const pane = page.getByRole('button', { name: /Recent Tasks/ });
+  await expect(pane).toBeVisible();
+  tasks.status = 503;
+  const failed = page.waitForResponse(r => r.url().includes('/api/tasks/recent') && r.status() === 503);
+  await refreshQueries(page);
+  await failed;
+  await page.clock.runFor(10_000);
+  await expect(pane).toBeVisible();
+});
+
+test('a policy lists VMs that are gone, and says when VMs are not loaded', async ({ page }) => {
+  const vms = await inventory(page, vm());
+  await mockGet(page, '**/api/snapshot-policies', [
+    { id: 'p1', name: 'Nächtlich', enabled: true, vm_uuids: [uuid, gone], every_minutes: 60, retention_keep: 3 }]);
+  await page.goto('/snapshots/policies');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit policy' });
+  await expect(editor.getByRole('button', { name: 'Save' })).toBeEnabled(); // its name was accepted before
+  await editor.getByRole('checkbox', { name: new RegExp(gone) }).click();
+  await expect(editor.getByText('VMs (1 selected)')).toBeVisible();
+  await expect(editor.getByText(gone)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+
+  vms.status = 503;
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(editor.getByText('The VMs could not be loaded.')).toBeVisible();
+  await expect(editor.getByText('No VMs match.')).toHaveCount(0);
+});
+
+test('existing snapshots can be deleted where new ones are impossible', async ({ page }) => {
+  await inventory(page, vm({ snapshots_blocked_reason: 'raw NVRAM' }));
+  await page.route(/\/api\/vms\/snapshots\?/, route => route.fulfill({ json: { snapshots: [
+    { name: 'before', creation_time: '2026-01-01 00:00:00 +0000', state: 'shutoff', parent: '', is_current: true }] } }));
+  await page.goto(`/snapshots/vm/${uuid}`);
+  await expect(page.getByRole('button', { name: /Create Snapshot/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Delete' })).toBeEnabled();
+});
+
+test('no feature switch can be used before the switches are known', async ({ page }) => {
+  await loginAsAdmin(page);
+  const features = await mockGet(page, '**/api/settings', { disable_console: true });
+  features.status = 503;
+  await page.goto('/settings/general');
+  await expect(page.getByText(/^The switches could not be loaded/)).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Create VMs' })).toHaveCount(0);
+
+  features.status = 200;
+  await page.reload();
+  const sent: object[] = [];
+  await page.route('**/api/settings/update', route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: route.request().postDataJSON() });
+  });
+  await page.getByRole('checkbox', { name: 'Create VMs' }).evaluate((el: HTMLInputElement) => el.click());
+  await expect.poll(() => sent).toEqual([{ disable_console: true, disable_vm_create: true }]);
+});
+
+test('another provider kind does not keep the addresses of the previous one', async ({ page }) => {
+  await loginAsAdmin(page);
+  const sent: Record<string, string>[] = [];
+  await page.route('**/api/idps/new', route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { id: 'x' } }); });
+  await mockGet(page, '**/api/idps', []);
+  await page.goto('/settings/providers');
+  await page.getByRole('button', { name: '+ Add Provider' }).click();
+  const kind = page.getByLabel('Kind');
+  await kind.selectOption('github');
+  await expect(page.getByLabel('Display name')).toHaveValue('GitHub');
+  await kind.selectOption('microsoft');
+  await expect(page.getByLabel('Display name')).toHaveValue('Microsoft');
+  await page.getByLabel('Display name').fill('Our tenant');
+  await kind.selectOption('google');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ name: 'Our tenant', kind: 'google', issuer: 'https://accounts.google.com', auth_url: '', token_url: '', userinfo_url: '' });
+});
+
+test('the TLS page warns on the last day, and enrolments are shown without TLS', async ({ page }) => {
+  await loginAsAdmin(page);
+  const hour = 3_600_000;
+  const tls = await mockGet(page, '**/api/tls/status', { enabled: true, not_after: new Date(Date.now() + 5 * hour).toISOString() });
+  await mockGet(page, '**/api/ca/enrollment-requests-list', [
+    { id: 'e1', host_id: 'fixture-new', csr: '', fingerprint: 'AA:BB', source_ip: '192.0.2.9', submitted_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-01T01:00:00Z', status: 'pending' }]);
+  const retired = await mockGet(page, '**/api/hosts/retired', []);
+  await page.goto('/settings/tls');
+  await expect(page.getByText('Less than a day remaining')).toBeVisible();
+
+  tls.json = { enabled: true, not_after: new Date(Date.now() - 5 * hour).toISOString() };
+  await page.reload();
+  await expect(page.getByText('Expired today')).toBeVisible();
+
+  tls.json = { enabled: false };
+  retired.status = 503;
+  await page.reload();
+  await expect(page.getByText('TLS is disabled on this server.')).toBeVisible();
+  await expect(page.getByText('fixture-new')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  await expect(page.getByText(/^Retired hosts could not be loaded/)).toBeVisible();
+  await expect(page.getByText('No retired hosts.')).toHaveCount(0);
+});

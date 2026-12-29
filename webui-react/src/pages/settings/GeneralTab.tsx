@@ -28,9 +28,10 @@ export function GeneralTab() {
   const update = useUpdateFeatures();
   const canEdit = hasPerm('user.manage');
 
-  const toggle = (key: keyof Features, enabled: boolean) => {
-    const next: Features = { ...(features.data ?? {}), [key]: !enabled };
-    update.mutate(next);
+  // A save replaces all switches, so nothing may be sent before they are known.
+  const locked = !canEdit || !features.data || update.isPending;
+  const set = (patch: Partial<Features>) => {
+    if (features.data) update.mutate({ ...features.data, ...patch });
   };
 
   return (
@@ -51,8 +52,13 @@ export function GeneralTab() {
         )}
       </div>
 
+      {!features.data && (
+        <div role="status" style={{ ...introStyle, color: features.error ? '#F85149' : 'var(--text-muted)' }}>
+          {features.error ? `The switches could not be loaded: ${(features.error as Error).message}` : 'Loading…'}
+        </div>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {ROWS.map((r) => {
+        {features.data && ROWS.map((r) => {
           const on = !features.data?.[r.key];
           return (
             <div key={r.key} style={rowStyle}>
@@ -60,13 +66,13 @@ export function GeneralTab() {
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>{r.label}</div>
                 <div style={helpStyle}>{r.help}</div>
               </div>
-              <Toggle label={r.label} checked={on} disabled={!canEdit || update.isPending} onChange={(v) => toggle(r.key, v)} />
+              <Toggle label={r.label} checked={on} disabled={locked} onChange={(v) => set({ [r.key]: !v })} />
             </div>
           );
         })}
         {/* v5.44.0 — positive-polarity flag, distinct from the
              disable_* family above. */}
-        <div style={rowStyle}>
+        {features.data && <div style={rowStyle}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>Strict SSH host-key checking</div>
             <div style={helpStyle}>
@@ -79,14 +85,11 @@ export function GeneralTab() {
           </div>
           <Toggle
             label="Strict SSH host-key checking"
-            checked={!!features.data?.ssh_strict_host_key_checking}
-            disabled={!canEdit || update.isPending}
-            onChange={(v) => {
-              const next: Features = { ...(features.data ?? {}), ssh_strict_host_key_checking: v };
-              update.mutate(next);
-            }}
+            checked={!!features.data.ssh_strict_host_key_checking}
+            disabled={locked}
+            onChange={(v) => set({ ssh_strict_host_key_checking: v })}
           />
-        </div>
+        </div>}
       </div>
     </div>
   );
