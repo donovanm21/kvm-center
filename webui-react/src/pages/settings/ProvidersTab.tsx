@@ -118,7 +118,7 @@ export function ProvidersTab() {
                     <button
                       className="btn-danger-sm"
                       onClick={async () => {
-                        if (await confirmFn({ title: 'Delete identity provider?', body: <>Delete <code>{p.name}</code>? Linked accounts keep existing; they just can't sign in through it anymore.</> })) del.mutate(p.id);
+                        if (await confirmFn({ title: 'Delete identity provider?', body: <>Delete <code>{p.name}</code>? Linked accounts keep existing; they just can't sign in through it anymore.</>, confirmLabel: 'Delete' })) del.mutate(p.id);
                       }}
                     >
                       Delete

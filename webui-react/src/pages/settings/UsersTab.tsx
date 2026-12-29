@@ -77,7 +77,7 @@ export function UsersTab() {
                     <button
                       className="btn-danger-sm"
                       onClick={async () => {
-                        if (await confirmFn({ title: 'Delete user?', body: <>Delete <code>{u.username}</code>? Their sessions are revoked immediately.</> })) del.mutate(u.id);
+                        if (await confirmFn({ title: 'Delete user?', body: <>Delete <code>{u.username}</code>? Their sessions are revoked immediately.</>, confirmLabel: 'Delete' })) del.mutate(u.id);
                       }}
                     >
                       Delete

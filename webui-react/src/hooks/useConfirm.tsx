@@ -16,13 +16,13 @@ import { Modal } from '@/components/Modal';
 //
 // Usage:
 //   const confirm = useConfirm();
-//   const ok = await confirm({ title: 'Delete VM?', body: 'This will…' });
+//   const ok = await confirm({ title: 'Delete VM?', body: 'This will…', confirmLabel: 'Delete' });
 //   if (ok) deleteMut.mutate(...);
 
 interface ConfirmOptions {
   title: string;
   body?: ReactNode;
-  confirmLabel?: string;
+  confirmLabel: string;
   cancelLabel?: string;
   /** Renders the confirm button in the danger tone. Default true for
    * destructive actions; pass false for benign confirmations. */
@@ -71,7 +71,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 onClick={() => close(true)}
                 autoFocus
               >
-                {pending.confirmLabel ?? (destructive ? 'Delete' : 'Confirm')}
+                {pending.confirmLabel}
               </button>
             </>
           }

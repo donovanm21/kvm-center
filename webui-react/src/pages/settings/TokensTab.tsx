@@ -5,6 +5,7 @@ import { apiDelete, apiGet, apiPost } from '@/api/client';
 import { PERMISSIONS } from '@/api/permissions';
 import { CheckList } from '@/components/FormBits';
 import { Modal } from '@/components/Modal';
+import { useCopyToken } from '@/hooks/useCopyToken';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { qk } from '@/queryKeys';
@@ -30,6 +31,7 @@ export function TokensTab() {
   const qc = useQueryClient();
   const confirmFn = useConfirm();
   const { toast } = useToast();
+  const copyToken = useCopyToken();
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [expires, setExpires] = useState('');
@@ -134,7 +136,7 @@ export function TokensTab() {
                   {!t.revoked && (
                     <button
                       className="btn-danger-sm"
-                      onClick={async () => { if (await confirmFn({ title: 'Revoke API token?', body: <>Revoke <code>{t.name}</code>? Any client still using it will fail with 401 on the next call.</> })) revoke.mutate(t.id); }}
+                      onClick={async () => { if (await confirmFn({ title: 'Revoke API token?', body: <>Revoke <code>{t.name}</code>? Any client still using it will fail with 401 on the next call.</>, confirmLabel: 'Revoke' })) revoke.mutate(t.id); }}
                     >
                       Revoke
                     </button>
@@ -231,7 +233,7 @@ export function TokensTab() {
             <button
               type="button"
               className="btn-secondary-sm"
-              onClick={() => { navigator.clipboard.writeText(secret); toast('success', 'Token copied'); }}
+              onClick={() => { void copyToken(secret); }}
               style={{ alignSelf: 'flex-start' }}
             >
               Copy to clipboard

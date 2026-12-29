@@ -140,7 +140,9 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
 /* ── Step 2 ─────────────────────────────────────────────── */
 function HypervisorStep({ onNext }: { onNext: () => void }) {
   const [hostID, setHostID] = useState('');
-  const [token, setToken] = useState<string | null>(null);
+  // A token works only for the host ID it was made for.
+  const [minted, setMinted] = useState<{ hostID: string; token: string } | null>(null);
+  const token = minted?.hostID === hostID.trim() ? minted.token : null;
   // Default to whatever URL the admin is using to reach the SPA —
   // location.origin includes scheme + host + port, so it picks up
   // reverse-proxy hosts, non-default ports, and the test instance's
@@ -154,8 +156,8 @@ function HypervisorStep({ onNext }: { onNext: () => void }) {
   });
 
   const mint = useMutation({
-    mutationFn: () => apiPost<{ enroll_token: string }>('/api/ca/enroll', { host_id: hostID.trim() }),
-    onSuccess: (r) => setToken(r.enroll_token),
+    mutationFn: (forHost: string) => apiPost<{ enroll_token: string }>('/api/ca/enroll', { host_id: forHost }),
+    onSuccess: (r, forHost) => setMinted({ hostID: forHost, token: r.enroll_token }),
   });
 
   return (
@@ -182,7 +184,7 @@ function HypervisorStep({ onNext }: { onNext: () => void }) {
           type="button"
           className="btn-primary-sm"
           disabled={!hostID.trim() || mint.isPending}
-          onClick={() => mint.mutate()}
+          onClick={() => mint.mutate(hostID.trim())}
         >
           {mint.isPending ? 'Minting…' : 'Mint enrollment token'}
         </button>
@@ -194,8 +196,8 @@ function HypervisorStep({ onNext }: { onNext: () => void }) {
       {token && (
         <div style={{ marginTop: 14 }}>
           <div style={fieldLabel}>Run on the hypervisor</div>
-          <pre style={pre}>{`curl -fsSLk ${serverURL}/downloads/install-agent.sh | bash -s -- \\
-  --server ${serverURL} \\
+          <pre style={pre}>{`curl -fsSLk ${serverURL}/downloads/install.sh | sudo bash -s -- \\
+  --mode agent --server ${serverURL} \\
   --host-id ${hostID.trim()} \\
   --enroll-token ${token}`}</pre>
           <div style={{ fontSize: 11, color: 'var(--text-faded)', marginTop: 6 }}>

@@ -154,7 +154,7 @@ export function FileBrowserModal({ hostID, initialPath, open, onClose }: Props) 
                             disabled={!canDelete}
                             title={!canDelete ? 'Storage delete disabled or missing permission' : ''}
                             onClick={async () => {
-                              if (await confirmFn({ title: 'Delete file?', body: <>Delete <code>{e.name}</code>?</> })) del.mutate(fullPath);
+                              if (await confirmFn({ title: 'Delete file?', body: <>Delete <code>{e.name}</code>?</>, confirmLabel: 'Delete' })) del.mutate(fullPath);
                             }}
                           >
                             Delete

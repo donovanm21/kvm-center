@@ -67,7 +67,7 @@ export function RolesTab() {
                       title={r.built_in ? 'Built-in roles cannot be deleted' : ''}
                       onClick={async () => {
                         if (r.built_in) return;
-                        if (await confirmFn({ title: 'Delete role?', body: <>Delete <code>{r.name}</code>? Users and groups carrying this role will lose its permissions.</> })) del.mutate(r.id);
+                        if (await confirmFn({ title: 'Delete role?', body: <>Delete <code>{r.name}</code>? Users and groups carrying this role will lose its permissions.</>, confirmLabel: 'Delete' })) del.mutate(r.id);
                       }}
                     >
                       Delete

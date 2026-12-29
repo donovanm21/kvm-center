@@ -26,6 +26,7 @@ import {
 import { useVMCommand, type VMAction } from '@/hooks/useVMCommand';
 import type { Features, GuestFS, Host, Snapshot, VM, VMDisk, VMNetwork, VMPCIDevice } from '@/types';
 import { qk } from '@/queryKeys';
+import { copyText } from '@/utils/clipboard';
 
 type ModalKind = null | 'snapshot' | 'delete' | 'migrate';
 
@@ -1400,10 +1401,7 @@ function IPList({ ips, max = 2 }: { ips: string[]; max?: number }) {
 
 /**
  * Clickable IP box that copies the address to clipboard on click and
- * flashes a "copied" state. navigator.clipboard needs a secure context
- * (HTTPS or localhost); the kvm-center UI typically serves over plain
- * HTTP on the LAN, so we fall back to a legacy textarea + execCommand
- * path that works anywhere.
+ * flashes a "copied" state.
  */
 export function IPBadge({ ip }: { ip: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -1413,28 +1411,7 @@ export function IPBadge({ ip }: { ip: string }) {
   };
   const copy = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (window.isSecureContext && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(ip);
-        flash('copied');
-        return;
-      } catch { /* fall through */ }
-    }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = ip;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      flash(ok ? 'copied' : 'failed');
-    } catch {
-      flash('failed');
-    }
+    flash(await copyText(ip) ? 'copied' : 'failed');
   };
   const label = state === 'copied' ? '✓ copied' : state === 'failed' ? '✕ copy failed' : ip;
   const cls = state === 'copied' ? 'copied' : state === 'failed' ? 'failed' : '';

@@ -147,7 +147,8 @@ The original install path. Pulls the binary from your existing
 kvm-center server's `/downloads/` portal:
 
 ```sh
-curl -fsSLk https://<your-kvm-center-server>:8190/downloads/install.sh | sudo bash
+curl -fsSLk https://<your-kvm-center-server>:8190/downloads/install.sh | sudo bash -s -- \
+  --server https://<your-kvm-center-server>:8190
 ```
 
 The script auto-detects whether you're on a hypervisor (installs

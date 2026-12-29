@@ -88,7 +88,7 @@ export function MigrationProgressCard({ m }: { m: MigrationRecord }) {
 
   const onCancelClick = async () => {
     if (!canCancel) return;
-    if (await confirm({ title: 'Cancel migration?', body: <>Cancel migration of <strong>{m.vm_name}</strong> and restore it on <strong>{m.source_host}</strong>?</> })) {
+    if (await confirm({ title: 'Cancel migration?', body: <>Cancel migration of <strong>{m.vm_name}</strong> and restore it on <strong>{m.source_host}</strong>?</>, confirmLabel: 'Cancel migration', cancelLabel: 'Keep running' })) {
       cancel.mutate();
     }
   };
