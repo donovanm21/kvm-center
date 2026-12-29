@@ -82,6 +82,7 @@ history for per-commit detail.
 - The storage browser says when a folder is not allowed. It blamed the connection to the agent.
 - VM commands no longer fail now and then with "durable completion is unconfirmed" when the agent stores two things at once. Upgrade agents to get this.
 - Create VM works without an OS variant for PXE, imported disks and ISOs that are not recognised, and offers bridges that nothing is connected to yet. Upgrade agents to get this.
+- The list of PCI devices of a host shows which VM a device is assigned to. The column "In use by" was always empty.
 - Create VM and Migrate can be used with the keyboard alone: install source, host and the choice between offline and live.
 - The Migrate dialog says what happens to a VM that is switched off, and shows when a migration has ended and why it failed.
 - Edit resources keeps what was entered when the host refuses the change, a backup schedule by cron needs an expression, and a VM that is off can be moved to a host that is short of memory.

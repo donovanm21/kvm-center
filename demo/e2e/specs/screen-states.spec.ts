@@ -255,3 +255,18 @@ test('the TLS page shows when an enrolment was decided', async ({ page }) => {
     await expect(page.getByRole('row', { name: new RegExp(`^fixture-${host} `) }).getByRole('cell').nth(3)).toHaveText(when);
   }
 });
+
+test('the PCI devices of a host show which VM has them', async ({ page }) => {
+  await inventory(page, vm({ pci_devices: [{ source_addr: '0000:05:00.0', host_desc: 'synthetic card' }] }));
+  await page.route('**/api/hosts', async route => {
+    const [base] = await (await route.fetch()).json();
+    await route.fulfill({ json: [{ ...base, id: 'fixture-a', status: 'online', host_pci_devices: [
+      { address: '05:00.0', type: 'VGA', description: 'synthetic card', iommu_group: 7 },
+      { address: '06:00.0', type: 'Audio', description: 'synthetic sound', iommu_group: -1 },
+    ] }] });
+  });
+  await page.goto('/hosts/fixture-a/hardware');
+  await expect(page.getByRole('row', { name: /05:00\.0/ }).getByRole('cell').last()).toHaveText('fixture-vm');
+  await expect(page.getByRole('row', { name: /06:00\.0/ }).getByRole('cell').last()).toHaveText('—');
+  await expect(page.getByRole('row', { name: /06:00\.0/ }).getByRole('cell').nth(3)).toHaveText('—');
+});

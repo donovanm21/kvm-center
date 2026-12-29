@@ -1186,7 +1186,14 @@ function AddPoolModal({ host, open, onClose }: { host: Host; open: boolean; onCl
 }
 
 /* ── Hardware ────────────────────────────────────────────── */
+// The host reports "05:00.0", a VM definition "0000:05:00.0".
+const pciAddress = (address: string) => address.toLowerCase().replace(/^0000:/, '');
+
 function HardwareTab({ host }: { host: Host }) {
+  const vms = useVMs();
+  const usersOf = (d: HostPCIDevice) => (vms.data ?? [])
+    .filter((v) => v.host_id === host.id && v.pci_devices?.some((p) => pciAddress(p.source_addr) === pciAddress(d.address)))
+    .map((v) => v.name).join(', ');
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="panel">
@@ -1221,7 +1228,7 @@ function HardwareTab({ host }: { host: Host }) {
                 <th>Type</th>
                 <th>Description</th>
                 <th>IOMMU</th>
-                <th>In use by</th>
+                <th>Assigned to VM</th>
               </tr>
             </thead>
             <tbody>
@@ -1230,9 +1237,9 @@ function HardwareTab({ host }: { host: Host }) {
                   <td style={{ fontFamily: "'SF Mono', monospace", color: '#FF8A3C' }}>{d.address}</td>
                   <td style={{ color: 'var(--text-muted)' }}>{d.type}</td>
                   <td>{d.description}</td>
-                  <td style={{ textAlign: 'center' }}>{d.iommu_group}</td>
-                  <td style={{ color: d.in_use_by_vm ? 'var(--text-body)' : 'var(--text-faded)' }}>
-                    {d.in_use_by_vm ?? '—'}
+                  <td style={{ textAlign: 'center' }}>{d.iommu_group >= 0 ? d.iommu_group : '—'}</td>
+                  <td style={{ color: usersOf(d) ? 'var(--text-body)' : 'var(--text-faded)' }}>
+                    {vms.data === undefined ? 'unknown' : usersOf(d) || '—'}
                   </td>
                 </tr>
               ))}
