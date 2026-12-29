@@ -199,6 +199,13 @@ protected by a **defence-in-depth stack**, not a single gate.
    review at **Settings → Audit** or ship the stream to an external
    aggregator via Settings → Audit shipping.
 
+An open console is checked again every few seconds. It closes when the
+user signs out, is disabled or loses `vm.console`, when the API token is
+revoked or expires, or when remote consoles are turned off. This does not
+reach a console that was opened at the agent's own port with a token from
+`/api/vms/console-token`: the web UI does not use that way, and it needs
+access to the management network.
+
 ### Networking posture
 
 The WebSocket is proxied server-side; the agent's VNC-proxy port
