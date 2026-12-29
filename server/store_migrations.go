@@ -90,7 +90,9 @@ func (s *Store) UpdateMigrationProgress(rec *models.MigrationRecord, phase strin
 	rec.Progress = progress
 	rec.Detail = detail
 	shouldNotify := s.addMigrationLocked(rec)
+	saved := *rec // the poller and the agent's stream both change it
 	s.mu.Unlock()
+	rec = &saved
 	s.hub.Publish(EventMigration, map[string]any{"id": rec.ID, "status": rec.Status})
 	_ = shouldNotify // non-terminal path doesn't notify
 }
@@ -118,7 +120,9 @@ func (s *Store) FinalizeMigration(rec *models.MigrationRecord, status, detail st
 		rec.Detail = detail
 	}
 	shouldNotify := s.addMigrationLocked(rec)
+	saved := *rec // the poller and the agent's stream both change it
 	s.mu.Unlock()
+	rec = &saved
 	s.hub.Publish(EventMigration, map[string]any{"id": rec.ID, "status": rec.Status})
 	if shouldNotify {
 		switch rec.Status {
@@ -147,7 +151,9 @@ func (s *Store) FinalizeMigration(rec *models.MigrationRecord, status, detail st
 func (s *Store) AddMigration(r *models.MigrationRecord) {
 	s.mu.Lock()
 	shouldNotify := s.addMigrationLocked(r)
+	saved := *r
 	s.mu.Unlock()
+	r = &saved
 	s.hub.Publish(EventMigration, map[string]any{"id": r.ID, "status": r.Status})
 
 	if shouldNotify {
