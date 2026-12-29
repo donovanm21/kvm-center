@@ -72,6 +72,7 @@ func CollectTelemetry(agentPort int) models.TelemetryPayload {
 		// the server can build the fleet-wide known_hosts blob.
 		SSHHostKeys: cachedSSHHostKeys,
 	}
+	addMigrationTLS(&p)
 	var err error
 	if p.VMs, err = listVMs(); err == nil {
 		p.Storage, err = listStoragePools()

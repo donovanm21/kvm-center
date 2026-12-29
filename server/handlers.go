@@ -118,6 +118,7 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 			// every certified reply so a rotation propagates within one
 			// telemetry tick.
 			reply["console_secret"] = store.GetOrCreateConsoleSecret()
+			store.addMigrationTLS(reply, &payload)
 		}
 		writeJSON(w, http.StatusOK, reply)
 	}
@@ -324,7 +325,7 @@ func sameCommand(e *models.CommandLogEntry, action, actorID string, req models.A
 	}
 	recorded := maps.Clone(e.Params)
 	asked = maps.Clone(asked)
-	for _, key := range []string{"grant", "destination_agent_port", "migration_transport", "strict_host_key"} {
+	for _, key := range []string{"grant", "destination_agent_port", "migration_transport", "strict_host_key", "stream_tls"} {
 		delete(recorded, key)
 		delete(asked, key)
 	}
@@ -558,6 +559,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 			if req.Params["migration_transport"] == "" {
 				req.Params["migration_transport"] = migrationTransport(store, req.HostID, destHostID)
 			}
+			store.setStreamTLS(req.Params, req.HostID, destHostID)
 			// v5.44.0: thread the operator's StrictHostKeyChecking
 			// preference through to the agent. The agent reads the
 			// param at dispatch time (action_migrate.go calls

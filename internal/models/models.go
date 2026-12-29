@@ -91,6 +91,13 @@ type Host struct {
 	// v5.55.4's MigratorPubkey mesh.
 	SSHHostKeys []string `json:"ssh_host_keys,omitempty"`
 
+	// MigrationCA is the fingerprint of the CA whose certificates QEMU on
+	// this host uses to encrypt live migrations. Empty: it has none.
+	MigrationCA string `json:"migration_ca,omitempty"`
+	// MigrationTLSNote is the agent's reason for having none; "off" when the
+	// operator does not want any.
+	MigrationTLSNote string `json:"migration_tls_note,omitempty"`
+
 	// ExpectedDown (v5.56.0). Operator-acknowledged "this host is
 	// down on purpose, expected to return". Separate from
 	// MaintenanceMode — that's for in-fleet-but-draining (workload
@@ -563,6 +570,13 @@ type TelemetryPayload struct {
 	// tick. Empty when the agent hasn't read them yet — server
 	// treats empty as "skip this host".
 	SSHHostKeys []string `json:"ssh_host_keys,omitempty"`
+
+	// MigrationCA is the fingerprint of the CA whose certificates are
+	// installed for live migrations; MigrationCSR asks for new ones, and
+	// MigrationTLSNote says why there are none.
+	MigrationCA      string `json:"migration_ca,omitempty"`
+	MigrationCSR     string `json:"migration_csr,omitempty"`
+	MigrationTLSNote string `json:"migration_tls_note,omitempty"`
 }
 
 // ─── Authentication / RBAC ──────────────────────────────────────────────────

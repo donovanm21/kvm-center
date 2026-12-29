@@ -107,6 +107,7 @@ func (s *Store) admitTelemetry(p *models.TelemetryPayload, certHost string) (cer
 	}
 	p.MigratorPubkey = ""
 	p.SSHHostKeys = nil
+	p.MigrationCA, p.MigrationCSR, p.MigrationTLSNote = "", "", ""
 	if seen := s.telemetryIdentity[p.HostID]; seen != "" && s.hypervisorHasActiveCert(seen) {
 		return false, errors.New("this host reports with its enrolment certificate; a report without it is refused")
 	}

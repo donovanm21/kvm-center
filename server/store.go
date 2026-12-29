@@ -237,6 +237,8 @@ type Store struct {
 	hypervisorCerts map[string]*models.HypervisorCert
 	// ca publishes revocations; nil in tests that need none.
 	ca *ClusterCA
+	// migrationCA signs what QEMU uses to encrypt live migrations.
+	migrationCA *ClusterCA
 	// caEnrollTokens (v5.10) keyed by one-time token; in-memory only
 	// with short TTL. Consumed by the first successful CSR sign.
 	caEnrollTokens map[string]*caEnrollEntry

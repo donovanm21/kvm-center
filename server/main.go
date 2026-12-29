@@ -182,6 +182,9 @@ func main() {
 	}
 	log.Printf("ca: cluster CA loaded from %s (NotAfter=%s)", *caDir, clusterCA.Cert().NotAfter.Format(time.RFC3339))
 	store.useClusterCA(clusterCA)
+	if store.migrationCA, err = ensureMigrationCA(*caDir); err != nil {
+		log.Fatalf("migration ca: %v", err)
+	}
 
 	// Secret-box: AES-GCM key for envelope-encrypting LDAP / OIDC /
 	// SAML credentials at rest. Lives next to the cluster CA private
