@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +48,9 @@ func (s *Store) CreateIDP(p *models.IdentityProvider) error {
 	if p.Kind != "ldap" && p.Kind != "saml" && p.ClientID == "" {
 		return errors.New("client_id required")
 	}
+	if _, err := sealIDPSecrets(p); err != nil {
+		return err
+	}
 	if p.ID == "" {
 		p.ID = newID("idp")
 	}
@@ -57,6 +61,9 @@ func (s *Store) CreateIDP(p *models.IdentityProvider) error {
 	return nil
 }
 
+// UpdateIDP applies mutate to a copy, so a failed update changes nothing and
+// the providers handed out by GetIDP and ListIDPs never change underneath
+// their reader.
 func (s *Store) UpdateIDP(id string, mutate func(*models.IdentityProvider) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,7 +71,66 @@ func (s *Store) UpdateIDP(id string, mutate func(*models.IdentityProvider) error
 	if !ok {
 		return errors.New("provider not found")
 	}
-	return mutate(p)
+	next := cloneIDP(p)
+	if err := mutate(next); err != nil {
+		return err
+	}
+	if _, err := sealIDPSecrets(next); err != nil {
+		return err
+	}
+	s.idps[id] = next
+	return nil
+}
+
+// SealStoredIDPSecrets encrypts the provider secrets that earlier versions
+// stored in plain text and reports how many providers it changed.
+func (s *Store) SealStoredIDPSecrets() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, p := range s.idps {
+		if p == nil {
+			continue
+		}
+		next := cloneIDP(p)
+		changed, err := sealIDPSecrets(next)
+		if err != nil {
+			return n, err
+		}
+		if changed {
+			s.idps[id] = next
+			n++
+		}
+	}
+	return n, nil
+}
+
+func cloneIDP(p *models.IdentityProvider) *models.IdentityProvider {
+	cp := *p
+	if p.LDAP != nil {
+		l := *p.LDAP
+		cp.LDAP = &l
+	}
+	return &cp
+}
+
+// sealIDPSecrets encrypts the secrets p holds in plain text. Every write goes
+// through it, so none reaches the database, data.json or a backup unencrypted.
+func sealIDPSecrets(p *models.IdentityProvider) (changed bool, err error) {
+	secrets := []*string{&p.ClientSecret}
+	if p.LDAP != nil {
+		secrets = append(secrets, &p.LDAP.BindPassword)
+	}
+	for _, v := range secrets {
+		sealed, err := EncryptSecret(*v)
+		if err != nil {
+			return changed, fmt.Errorf("encrypt provider secret: %w", err)
+		}
+		if sealed != *v {
+			*v, changed = sealed, true
+		}
+	}
+	return changed, nil
 }
 
 func (s *Store) DeleteIDP(id string) error {

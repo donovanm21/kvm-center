@@ -90,12 +90,16 @@ func resolveEndpoints(p *models.IdentityProvider) (authURL, tokenURL, userinfoUR
 
 // exchangeCode trades an authorization code for an access token.
 func exchangeCode(p *models.IdentityProvider, tokenURL, code, redirectURI string) (string, error) {
+	secret, err := DecryptSecret(p.ClientSecret)
+	if err != nil {
+		return "", fmt.Errorf("client_secret decrypt: %w", err)
+	}
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
 	form.Set("redirect_uri", redirectURI)
 	form.Set("client_id", p.ClientID)
-	form.Set("client_secret", p.ClientSecret)
+	form.Set("client_secret", secret)
 
 	req, err := http.NewRequest("POST", tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {

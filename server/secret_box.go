@@ -170,7 +170,7 @@ func EncryptSecret(plaintext string) (string, error) {
 // prefixed it's returned unchanged — covers two cases:
 //  1. Tests / dev that don't bother encrypting
 //  2. v5.49-and-earlier records still in the database that haven't
-//     been re-encrypted yet (handler should re-save on first read so
+//     been encrypted yet (SealStoredIDPSecrets does that at startup, so
 //     the next persist tick lands the encrypted form).
 func DecryptSecret(ciphertext string) (string, error) {
 	if ciphertext == "" {

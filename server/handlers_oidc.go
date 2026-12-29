@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -427,15 +426,6 @@ func handleIDPUpdate(store *Store) http.Handler {
 					*p.LDAP = *req.LDAP
 					if req.LDAP.BindPassword == "" {
 						p.LDAP.BindPassword = prevPw
-					} else {
-						// New plaintext bind password from the operator;
-						// envelope-encrypt before persisting so the on-disk
-						// (Mongo / JSON / backup tarball) form is never raw.
-						enc, encErr := EncryptSecret(req.LDAP.BindPassword)
-						if encErr != nil {
-							return fmt.Errorf("encrypt bind_password: %w", encErr)
-						}
-						p.LDAP.BindPassword = enc
 					}
 				}
 				return nil
