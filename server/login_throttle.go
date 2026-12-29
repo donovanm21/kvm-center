@@ -21,6 +21,11 @@ const (
 	loginFailureLimit    = 5
 	loginFailureWindow   = 15 * time.Minute
 	loginLockoutDuration = 15 * time.Minute
+	// Anyone can fail to sign in, so what a failure leaves behind is bounded:
+	// the buckets here, and the length of the name kept in them and in the
+	// audit log.
+	loginBucketsMax = 10000
+	loginNameMax    = 256
 )
 
 type loginAttempt struct {
@@ -63,12 +68,35 @@ func loginThrottleRecordFailure(username, ip string) {
 	now := time.Now()
 	a, ok := loginAttempts[key]
 	if !ok || now.Sub(a.firstFail) > loginFailureWindow {
+		if !ok && len(loginAttempts) >= loginBucketsMax {
+			dropLoginBucket(now)
+		}
 		a = &loginAttempt{firstFail: now}
 		loginAttempts[key] = a
 	}
 	a.failures++
 	if a.failures >= loginFailureLimit {
 		a.lockedTill = now.Add(loginLockoutDuration)
+	}
+}
+
+// dropLoginBucket makes room: it removes the expired buckets, or if there are
+// none the one with the fewest failures, so that a flood of made-up names
+// does not lift the lock of a real one. The caller holds loginThrottleMu.
+func dropLoginBucket(now time.Time) {
+	var victim string
+	var least *loginAttempt
+	for key, a := range loginAttempts {
+		if now.Sub(a.firstFail) > loginFailureWindow && now.After(a.lockedTill) {
+			delete(loginAttempts, key)
+			continue
+		}
+		if least == nil || a.failures < least.failures || a.failures == least.failures && a.firstFail.Before(least.firstFail) {
+			victim, least = key, a
+		}
+	}
+	if len(loginAttempts) >= loginBucketsMax {
+		delete(loginAttempts, victim)
 	}
 }
 

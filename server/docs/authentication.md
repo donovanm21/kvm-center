@@ -30,8 +30,13 @@ this provider** in Settings → Providers. For Microsoft, first replace
 `common` in the issuer URL with your tenant ID.
 
 Session cookies are `HttpOnly`, `SameSite=Strict`, scoped to `/`.
-Expiry defaults to 24 h and slides on activity. The store prunes
+A session ends after 7 days without activity. The store prunes
 expired sessions every 10 minutes.
+
+When an administrator sets a new password for a user or disables the
+account, the user's sessions end. API tokens keep working after a new
+password; revoke them in Settings → API Tokens if they may be known to
+someone else.
 
 ## API tokens
 
@@ -195,9 +200,9 @@ subnet; browsers stay on `:8190`.
 - Install an **operator-provided TLS cert** so the session cookie
   isn't tunnelled through a self-signed warning dismissed out of
   habit. See Settings → TLS.
-- Rotate operator sessions on a schedule (Settings → Sessions) —
-  a long-lived cookie on a lost laptop is the highest-impact
-  credential exposure console access implies.
+- When a laptop is lost, set a new password for its user in
+  Settings → Users. That ends their sessions; a long-lived cookie is
+  the highest-impact credential exposure console access implies.
 
 ## TOTP (2FA)
 

@@ -1830,15 +1830,30 @@ func remoteAddrIP(remoteAddr string) string {
 // unauthenticated client from spoofing audit-log ActorIP or bypassing
 // the per-IP login throttle simply by setting the header themselves.
 func clientIP(r *http.Request) string {
-	direct := remoteAddrIP(r.RemoteAddr)
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if peerIP := net.ParseIP(direct); peerIP != nil {
-			for _, cidr := range trustedProxyCIDRs {
-				if cidr.Contains(peerIP) {
-					return strings.TrimSpace(strings.SplitN(xff, ",", 2)[0])
-				}
-			}
+	client := remoteAddrIP(r.RemoteAddr)
+	// Every proxy appends the address it saw, so only the end of the list is
+	// written by proxies we trust; the client may have sent the start itself.
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0 && isTrustedProxy(client); i-- {
+		hop := strings.TrimSpace(hops[i])
+		if host, _, err := net.SplitHostPort(hop); err == nil {
+			hop = host
+		}
+		ip := net.ParseIP(strings.Trim(hop, "[]"))
+		if ip == nil {
+			break
+		}
+		client = ip.String()
+	}
+	return client
+}
+
+func isTrustedProxy(addr string) bool {
+	ip := net.ParseIP(addr)
+	for _, cidr := range trustedProxyCIDRs {
+		if ip != nil && cidr.Contains(ip) {
+			return true
 		}
 	}
-	return direct
+	return false
 }

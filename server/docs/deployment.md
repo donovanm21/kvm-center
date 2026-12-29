@@ -239,12 +239,20 @@ proxy's own address:
 # Single proxy on the same host:
 KVM_CENTER_TRUSTED_PROXIES=127.0.0.1/32
 
-# Reverse proxy on a private LAN:
-KVM_CENTER_TRUSTED_PROXIES=10.0.0.0/8
+# Reverse proxies in a network of their own:
+KVM_CENTER_TRUSTED_PROXIES=10.0.0.0/28
 
 # Multiple proxies (comma-separated):
 KVM_CENTER_TRUSTED_PROXIES=10.0.0.5/32,10.0.0.6/32
 ```
+
+List only the proxies, never a network that also has users: an address
+in the list is believed when it names another client, so its users
+could choose the IP that is logged and throttled for them.
+
+With several entries in `X-Forwarded-For`, the last one that is not a
+trusted proxy counts. If requests pass more than one proxy, list all of
+them.
 
 When unset (default), kvm-center ignores `X-Forwarded-For` entirely
 and trusts only the connection's `RemoteAddr`. **Set this on every

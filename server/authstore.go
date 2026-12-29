@@ -468,6 +468,23 @@ func (s *Store) DeleteSession(token string) {
 	}
 }
 
+// DeleteUserSessions signs a user out everywhere except in the session with
+// the token keep.
+func (s *Store) DeleteUserSessions(userID, keep string) {
+	s.mu.Lock()
+	changed := false
+	for tok, sess := range s.sessions {
+		if sess.UserID == userID && tok != keep {
+			delete(s.sessions, tok)
+			changed = true
+		}
+	}
+	s.mu.Unlock()
+	if changed {
+		s.AsyncSave()
+	}
+}
+
 // PurgeExpiredSessions is called periodically by a background goroutine.
 func (s *Store) PurgeExpiredSessions() {
 	s.mu.Lock()
