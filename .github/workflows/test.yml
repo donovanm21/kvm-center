@@ -33,7 +33,7 @@ jobs:
           cache-dependency-path: 'go.sum' # Preserve the pre-v6 cache key input.
 
       - name: go mod tidy
-        run: go mod tidy
+        run: go mod tidy -diff
 
       - name: gofmt
         run: |
