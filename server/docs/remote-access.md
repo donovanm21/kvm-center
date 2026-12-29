@@ -181,8 +181,7 @@ the UI via a reverse proxy at `https://kvm.example.com`, configure
 kvmctl the same way:
 
 ```sh
-kvmctl config set-server https://kvm.example.com
-kvmctl config set-token  kvmc_…
+kvmctl login --server https://kvm.example.com --token kvmc_…
 ```
 
 API tokens (Settings → API Tokens) are the right credential for
