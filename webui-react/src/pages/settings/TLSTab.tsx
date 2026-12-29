@@ -95,7 +95,7 @@ export function TLSTab() {
   }, [s?.days_until_expiry]);
 
   if (status.isLoading) return <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading TLS status…</div>;
-  if (status.error) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(status.error as Error).message}</div>;
+  if (status.error && !status.data) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(status.error as Error).message}</div>;
   if (!s?.enabled) {
     return (
       <div className="tone-panel muted" style={{ padding: 14, fontSize: 12 }}>
@@ -107,6 +107,9 @@ export function TLSTab() {
 
   return (
     <>
+      {status.error && (
+        <div className="tone-pill warn" role="status" style={{ marginBottom: 12 }}>Could not refresh; showing what was loaded earlier.</div>
+      )}
       {/* Expiry headline — loud when close to or past expiry. */}
       <div className={`tone-panel ${expiryTone}`} style={{ marginBottom: 16, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.8 }}>Certificate expiry</div>

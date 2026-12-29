@@ -76,7 +76,7 @@ export function DatabaseTab() {
   });
 
   if (status.isLoading) return <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading database info…</div>;
-  if (status.error) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(status.error as Error).message}</div>;
+  if (status.error && !status.data) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(status.error as Error).message}</div>;
 
   const info = status.data!;
   const fmtBytes = (b?: number) => {
@@ -89,6 +89,9 @@ export function DatabaseTab() {
 
   return (
     <>
+      {status.error && (
+        <div className="tone-pill warn" role="status" style={{ marginBottom: 12 }}>Could not refresh; showing what was loaded earlier.</div>
+      )}
       {/* Current backend card */}
       <div className={`tone-panel ${info.healthy ? 'ok' : 'danger'}`} style={{ marginBottom: 16, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.8 }}>Active backend</div>

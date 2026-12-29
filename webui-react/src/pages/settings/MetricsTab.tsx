@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost, apiPut } from '@/api/client';
+import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 
@@ -26,13 +26,13 @@ export function MetricsTab() {
     queryKey: qk.metricsSettings(),
     queryFn: () => apiGet<MetricsConfig>('/api/settings/metrics'),
   });
-  const [form, setForm] = useState<MetricsConfig | null>(null);
-  useEffect(() => { if (q.data) setForm(q.data); }, [q.data]);
+  const { form, edited, setForm, saved } = useSettingsForm(q.data);
 
   const save = useMutation({
     mutationFn: (cfg: MetricsConfig) => apiPut('/api/settings/metrics', cfg),
-    onSuccess: () => {
+    onSuccess: (_, sent) => {
       toast('success', 'Metrics settings saved');
+      saved(sent);
       qc.invalidateQueries({ queryKey: qk.metricsSettings() });
     },
     onError: (e: Error) => toast('error', 'Save failed: ' + e.message),
@@ -55,6 +55,7 @@ export function MetricsTab() {
   }
 
   const update = (patch: Partial<MetricsConfig>) => setForm({ ...form, ...patch });
+  const live = q.data ?? form;
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
@@ -106,20 +107,20 @@ export function MetricsTab() {
           </Field>
         </div>
 
-        {(form.last_write_at || form.last_write_error) && (
+        {(live.last_write_at || live.last_write_error) && (
           <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-faded)' }}>
-            Last write: {form.last_write_at || '—'}
-            {form.last_write_count ? ` · ${form.last_write_count} samples` : ''}
-            {form.last_write_error && (
+            Last write: {live.last_write_at || '—'}
+            {live.last_write_count ? ` · ${live.last_write_count} samples` : ''}
+            {live.last_write_error && (
               <div className="tone-pill danger" style={{ marginTop: 4, display: 'inline-block' }}>
-                {form.last_write_error}
+                {live.last_write_error}
               </div>
             )}
           </div>
         )}
 
         <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
-          <button className="btn-secondary-sm" disabled={!form.enabled || test.isPending} onClick={() => test.mutate()}>
+          <button className="btn-secondary-sm" disabled={!form.enabled || edited || test.isPending} title={edited ? 'Save your changes first: the test uses the saved settings' : undefined} onClick={() => test.mutate()}>
             {test.isPending ? 'Testing…' : 'Send test sample'}
           </button>
           <button className="btn-primary-sm" disabled={save.isPending} onClick={() => save.mutate(form)}>

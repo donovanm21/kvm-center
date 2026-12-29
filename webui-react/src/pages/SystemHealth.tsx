@@ -85,7 +85,7 @@ export function SystemHealth() {
   });
 
   if (q.isLoading) return <p style={{ padding: 16 }}>Loading system health…</p>;
-  if (q.error) return (
+  if (q.error && !q.data) return (
     <div style={{ padding: 16 }}>
       <h2>System Health</h2>
       <p style={{ color: C.red }}>Failed to fetch: {(q.error as Error).message}</p>
@@ -107,6 +107,8 @@ export function SystemHealth() {
         </div>
         <StatusPill status={h.overall} large />
       </header>
+
+      {q.error && <div className="tone-pill danger" role="status">Could not refresh: {(q.error as Error).message}. Showing the last answer.</div>}
 
       {/* Row 1: Big status tiles */}
       <div style={bigTileRow}>

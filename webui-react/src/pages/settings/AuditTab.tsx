@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPost } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 
@@ -123,8 +124,7 @@ function ShippingPanel() {
     staleTime: 30_000,
   });
 
-  const [form, setForm] = useState<AuditShippingCfg | null>(null);
-  useEffect(() => { if (cfg.data) setForm(cfg.data); }, [cfg.data]);
+  const { form, edited, setForm, saved } = useSettingsForm(cfg.data);
 
   const save = useMutation({
     mutationFn: (f: AuditShippingCfg) =>
@@ -137,8 +137,9 @@ function ShippingPanel() {
         if (!r.ok) throw new Error(await r.text());
         return r.json();
       }),
-    onSuccess: () => {
+    onSuccess: (_, sent) => {
       toast('success', 'Shipping config saved');
+      saved(sent);
       qc.invalidateQueries({ queryKey: qk.auditShipping() });
     },
     onError: (e) => toast('error', `Save failed: ${e instanceof Error ? e.message : String(e)}`),
@@ -163,18 +164,19 @@ function ShippingPanel() {
   }
 
   const update = (patch: Partial<AuditShippingCfg>) => setForm({ ...form, ...patch });
+  const live = cfg.data ?? form;
 
   return (
     <div className="panel" style={{ marginBottom: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
         <h2 style={{ margin: 0 }}>External log shipping</h2>
-        {form.enabled && form.last_ship_at && !form.last_ship_error && (
-          <span className="tone-pill ok" title={`Last ship: ${new Date(form.last_ship_at).toLocaleString()} (${form.last_ship_count ?? 0} events)`}>healthy</span>
+        {live.enabled && live.last_ship_at && !live.last_ship_error && (
+          <span className="tone-pill ok" title={`Last ship: ${new Date(live.last_ship_at).toLocaleString()} (${live.last_ship_count ?? 0} events)`}>healthy</span>
         )}
-        {form.enabled && form.last_ship_error && (
-          <span className="tone-pill danger" title={form.last_ship_error}>failing</span>
+        {live.enabled && live.last_ship_error && (
+          <span className="tone-pill danger" title={live.last_ship_error}>failing</span>
         )}
-        {!form.enabled && <span className="tone-pill muted">disabled</span>}
+        {!live.enabled && <span className="tone-pill muted">disabled</span>}
       </div>
       <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
         Stream every audit event to an external SIEM / log aggregator (syslog over UDP/TCP,
@@ -233,18 +235,18 @@ function ShippingPanel() {
         <button type="button" className="btn-primary-sm" disabled={!canManage || save.isPending} onClick={() => save.mutate(form)} title={!canManage ? 'Requires user.manage' : ''}>
           {save.isPending ? 'Saving…' : 'Save configuration'}
         </button>
-        <button type="button" className="btn-secondary-sm" disabled={!canManage || !form.enabled || test.isPending} onClick={() => test.mutate()}>
+        <button type="button" className="btn-secondary-sm" disabled={!canManage || !form.enabled || edited || test.isPending} title={edited ? 'Save your changes first: the test uses the saved settings' : undefined} onClick={() => test.mutate()}>
           {test.isPending ? 'Testing…' : 'Send test event'}
         </button>
-        {form.last_ship_at && (
+        {live.last_ship_at && (
           <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-faded)' }}>
-            Last flush: {new Date(form.last_ship_at).toLocaleString()} · {form.last_ship_count ?? 0} events
+            Last flush: {new Date(live.last_ship_at).toLocaleString()} · {live.last_ship_count ?? 0} events
           </span>
         )}
       </div>
-      {form.last_ship_error && (
+      {live.last_ship_error && (
         <div className="tone-panel danger" style={{ marginTop: 10, padding: '8px 12px', fontSize: 12 }}>
-          Last error: {form.last_ship_error}
+          Last error: {live.last_ship_error}
         </div>
       )}
     </div>

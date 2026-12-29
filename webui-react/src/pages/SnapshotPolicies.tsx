@@ -111,10 +111,13 @@ export function SnapshotPolicies() {
   const pg = usePagination(list);
 
   if (policies.isLoading) return <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading policies…</div>;
-  if (policies.error) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(policies.error as Error).message}</div>;
+  if (policies.error && !policies.data) return <div className="tone-panel danger" style={{ padding: 12, fontSize: 12 }}>Failed to load: {(policies.error as Error).message}</div>;
 
   return (
     <>
+      {policies.error && (
+        <div className="tone-pill warn" role="status" style={{ marginBottom: 12 }}>Could not refresh; showing what was loaded earlier.</div>
+      )}
       {snapshotsDisabled && (
         <div className="tone-panel warn" style={{ padding: 12, fontSize: 12, marginBottom: 12 }}>
           Snapshots are disabled in <strong>Settings → General</strong>. The

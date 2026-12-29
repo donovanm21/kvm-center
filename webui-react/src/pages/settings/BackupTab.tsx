@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiGet, apiPut } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 
 // Settings → Backup tab. Download and schedule backups here. Online restore
@@ -100,35 +101,25 @@ export function BackupTab() {
     queryKey: ['backup-schedule'],
     queryFn: () => apiGet<BackupSchedule | null>('/api/admin/backup/schedule'),
   });
-  const [schedDraft, setSchedDraft] = useState<BackupSchedule>({
-    enabled: false,
-    every_hours: 24,
-    cron_expr: '',
-    dest_path: '/var/lib/kvm-center/backups',
-    retain_count: 7,
+  const loadedSched = useMemo<BackupSchedule | undefined>(() => schedQ.data === undefined ? undefined : {
+    enabled: schedQ.data?.enabled ?? false,
+    every_hours: schedQ.data?.every_hours || 24,
+    cron_expr: schedQ.data?.cron_expr || '',
+    dest_path: schedQ.data?.dest_path || '/var/lib/kvm-center/backups',
+    retain_count: schedQ.data?.retain_count ?? 7,
+    // Server never echoes the passphrase back. Empty in the form
+    // means "keep current"; the user types only if they want to
+    // change it.
     encryption_passphrase: '',
-  });
-  const [schedMode, setSchedMode] = useState<'every' | 'cron'>('every');
-  useEffect(() => {
-    if (!schedQ.data) return;
-    const hasCron = !!(schedQ.data.cron_expr && schedQ.data.cron_expr.trim());
-    setSchedMode(hasCron ? 'cron' : 'every');
-    setSchedDraft({
-      enabled: schedQ.data.enabled,
-      every_hours: schedQ.data.every_hours || 24,
-      cron_expr: schedQ.data.cron_expr || '',
-      dest_path: schedQ.data.dest_path || '/var/lib/kvm-center/backups',
-      retain_count: schedQ.data.retain_count ?? 7,
-      // Server never echoes the passphrase back. Empty in the form
-      // means "keep current"; the user types only if they want to
-      // change it.
-      encryption_passphrase: '',
-    });
   }, [schedQ.data]);
+  const { form: schedDraft, setForm: setSchedDraft, saved } = useSettingsForm(loadedSched);
+  const [chosenMode, setSchedMode] = useState<'every' | 'cron' | null>(null);
+  const schedMode = chosenMode ?? (schedDraft?.cron_expr?.trim() ? 'cron' : 'every');
   const saveSched = useMutation({
-    mutationFn: () => apiPut<BackupSchedule>('/api/admin/backup/schedule', schedDraft),
-    onSuccess: () => {
-      toast('success', schedDraft.enabled ? 'Schedule saved' : 'Schedule disabled');
+    mutationFn: (draft: BackupSchedule) => apiPut<BackupSchedule>('/api/admin/backup/schedule', draft),
+    onSuccess: (_, sent) => {
+      toast('success', sent.enabled ? 'Schedule saved' : 'Schedule disabled');
+      saved(sent);
       qc.invalidateQueries({ queryKey: ['backup-schedule'] });
     },
     onError: (e) => toast('error', `Save failed: ${e instanceof Error ? e.message : String(e)}`),
@@ -196,6 +187,12 @@ export function BackupTab() {
           into the container so backups land outside the container's
           writable layer.
         </p>
+        {!schedDraft ? (
+          // Never show the defaults here: saving them would replace the schedule.
+          schedQ.error
+            ? <div className="tone-pill danger">Failed to load: {(schedQ.error as Error).message}. Refresh the page to retry.</div>
+            : <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading…</div>
+        ) : (<>
         <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '10px 16px', alignItems: 'center', fontSize: 12 }}>
           <label>
             <input
@@ -298,11 +295,12 @@ export function BackupTab() {
             type="button"
             className="btn-primary-sm"
             disabled={!canManage || saveSched.isPending}
-            onClick={() => saveSched.mutate()}
+            onClick={() => saveSched.mutate(schedDraft)}
           >
             {saveSched.isPending ? 'Saving…' : 'Save schedule'}
           </button>
         </div>
+        </>)}
         {schedQ.data?.last_run_at && (
           <div style={{ marginTop: 14, padding: 10, background: 'var(--surface-2)', borderRadius: 4, fontSize: 12 }}>
             <div><strong>Last run</strong> — {new Date(schedQ.data.last_run_at).toLocaleString()}</div>
