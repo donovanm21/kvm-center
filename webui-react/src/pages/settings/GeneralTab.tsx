@@ -76,10 +76,9 @@ export function GeneralTab() {
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>Strict SSH host-key checking</div>
             <div style={helpStyle}>
-              Forces the agent's SSH-transport migration paths (offline scp, fallback live qemu+ssh) to dial
-              with <code>StrictHostKeyChecking=yes</code>. The agents report the SSH host keys of their hosts and
-              get those of all others from the server. Recommended on shared management networks. While it is
-              off, a migration over SSH does not check which host answers.
+              Migrations over SSH check the destination against the host keys that the agents report. While this
+              is off, a host whose key is not known is accepted the first time. Turn it on to refuse it.
+              Recommended on shared management networks.
             </div>
           </div>
           <Toggle

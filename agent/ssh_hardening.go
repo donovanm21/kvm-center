@@ -1,43 +1,81 @@
 package main
 
-// SSH hardening helper (v5.44.0). The agent's SSH-transport
-// migration paths used to hard-code `StrictHostKeyChecking=no`,
-// which blindly accepts any host key and is MITM-able. It was
-// flagged in the 2026-04-20 review (Tier 2 #8). The default is now
-// `accept-new` (TOFU: trust on first use). The agent accepts and
-// pins a peer's key the first time it sees it, then refuses if that
-// key ever changes — non-interactive, so it stays drop-in for
-// automated SSH/SCP migrations, yet detects an in-flight key swap.
-// Operators on shared networks who have already populated
-// known_hosts can require fully strict checking (`yes`) by setting
-// the server's `Features.SSHStrictHostKeyChecking` flag.
+// Which key another hypervisor must have when a migration connects to it over
+// SSH. The server collects the host keys from the agents, and every agent keeps
+// the whole list in knownHostsPath (see known_hosts_sync.go).
 //
-// Mechanism: the server includes `strict_host_key=yes` on the
-// migration command params when the flag is on. The agent reads
-// it through setSSHStrict + caller picks it up via the helper.
-// The dispatcher writes this once per request before the migrate
-// path runs (see commander.go MIGRATE / OFFLINE_MIGRATE handlers).
-//
-// Operators flipping the flag need to populate
-// `/var/lib/kvm-migrator/.ssh/known_hosts` on each agent first;
-// otherwise SSH refuses with "host key verification failed".
+// By default a host that is not in the list is accepted the first time, and
+// refused when its key changes. With Features.SSHStrictHostKeyChecking the
+// server adds strict_host_key=yes to a migration, and only the list counts.
 
-import "sync/atomic"
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+)
 
 var sshStrictMode atomic.Bool
 
-// setSSHStrict toggles the agent's SSH posture. Called from the
-// command handler at the top of MIGRATE / OFFLINE_MIGRATE based on
-// the request's `strict_host_key` param.
+// setSSHStrict is called at the top of MIGRATE and OFFLINE_MIGRATE with the
+// request's strict_host_key parameter.
 func setSSHStrict(on bool) { sshStrictMode.Store(on) }
 
-// sshStrictHostKeyOpt returns the value to feed to `ssh -o
-// StrictHostKeyChecking=…`. "yes" when the operator has opted in
-// (Features.SSHStrictHostKeyChecking + a pre-populated known_hosts),
-// "accept-new" (TOFU) otherwise.
-func sshStrictHostKeyOpt() string {
+// sshHostKeyOpts are the options for ssh and scp. The agent runs as root, so
+// without them ssh would not look into the list.
+func sshHostKeyOpts() []string {
+	check, files := "accept-new", "~/.ssh/known_hosts "+knownHostsPath
 	if sshStrictMode.Load() {
-		return "StrictHostKeyChecking=yes"
+		check, files = "yes", knownHostsPath
 	}
-	return "StrictHostKeyChecking=accept-new"
+	return []string{"-o", "StrictHostKeyChecking=" + check, "-o", "UserKnownHostsFile=" + files, "-o", "BatchMode=yes"}
+}
+
+// migrationURI builds the libvirt URI of the destination of a live migration:
+// qemu+tls when both hosts are enrolled, else qemu+ssh with the key that all
+// hosts accept for kvm-migrator. The caller runs done when it no longer uses it.
+func migrationURI(dest, transport string) (uri string, done func(), err error) {
+	if transport == "tls" {
+		// libvirt checks the chain against /etc/pki/CA/cacert.pem on both sides.
+		return fmt.Sprintf("qemu+tls://%s/system", dest), func() {}, nil
+	}
+	// libvirt starts ssh itself, and knows no option for the host keys but
+	// one that turns the check off.
+	path, err := sshCommandFile()
+	if err != nil {
+		return "", nil, fmt.Errorf("prepare the SSH connection: %w", err)
+	}
+	return fmt.Sprintf("qemu+ssh://%s@%s/system?keyfile=%s&command=%s", migratorUser, dest, url.QueryEscape(migratorKey), url.QueryEscape(path)),
+		func() { _ = os.Remove(path) }, nil
+}
+
+// sshCommandFile writes a program that is ssh with sshHostKeyOpts. ssh takes the
+// first value that it finds for an option. The folder of the agent is one from
+// which programs can be started; /tmp may be mounted without that.
+func sshCommandFile() (path string, err error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(filepath.Dir(self), ".migrate-ssh-*")
+	if err != nil {
+		return "", err
+	}
+	quoted := make([]string, 0, 6)
+	for _, opt := range sshHostKeyOpts() {
+		quoted = append(quoted, shellQuote(opt))
+	}
+	_, err = fmt.Fprintf(f, "#!/bin/sh\nexec ssh %s \"$@\"\n", strings.Join(quoted, " "))
+	if err == nil {
+		err = f.Chmod(0o700)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return f.Name(), err
 }

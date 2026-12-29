@@ -382,10 +382,8 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 	remove := func(path string) { _, _ = sshMigrator(dest, "rm -f "+shellQuote(path), "") }
 
 	copyTo := func(local, remote string) error {
-		out, err := exec.CommandContext(ctx,
-			"scp", "-i", migratorKey, "-o", sshStrictHostKeyOpt(),
-			local, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remote),
-		).CombinedOutput()
+		args := append([]string{"-i", migratorKey}, sshHostKeyOpts()...)
+		out, err := exec.CommandContext(ctx, "scp", append(args, local, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remote))...).CombinedOutput()
 		if err != nil {
 			return errors.New(strings.TrimSpace(string(out)))
 		}
@@ -476,15 +474,13 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+func sshCommand(host, cmd string) *exec.Cmd {
+	args := append([]string{"-i", migratorKey}, sshHostKeyOpts()...)
+	return exec.Command("ssh", append(args, migratorUser+"@"+host, cmd)...)
+}
+
 func sshMigrator(host, cmd, stdin string) (string, error) {
-	args := []string{
-		"-i", migratorKey,
-		"-o", sshStrictHostKeyOpt(),
-		"-o", "BatchMode=yes",
-		fmt.Sprintf("%s@%s", migratorUser, host),
-		cmd,
-	}
-	c := exec.Command("ssh", args...)
+	c := sshCommand(host, cmd)
 	if stdin != "" {
 		c.Stdin = strings.NewReader(stdin)
 	}
