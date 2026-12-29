@@ -113,3 +113,28 @@ test('the wizard hides an enrolment token when the host ID changes', async ({ pa
   await host.fill('two.fixture'); // the token would be refused for this host
   await expect(command).toHaveCount(0);
 });
+
+for (const [step, link, path] of [
+  ['Notifications', 'Settings → Notifications', '/settings/notifications'],
+  ['Metrics', 'Settings → Metrics', '/settings/metrics'],
+  ['Done', 'Read the operator guide', '/docs/getting-started'],
+]) {
+  test(`the link in ${step} finishes the setup and opens its page`, async ({ page }) => {
+    const server = await wizard(page, step);
+    let done = false;
+    await page.route('**/api/setup/state', route => route.fulfill({ json: { complete: done, has_any_host: true } }));
+    server.complete = route => { done = true; return ok(route); };
+    await page.getByRole('link', { name: link }).click();
+    await expect(page.getByRole('link', { name: 'Hosts', exact: true }).first()).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    expect(done).toBe(true);
+  });
+}
+
+test('a wizard link stays on the step when the setup cannot be finished', async ({ page }) => {
+  const server = await wizard(page, 'Done');
+  server.complete = failures[1][1];
+  await page.getByRole('link', { name: 'Schedule backups' }).click();
+  await expect(page.getByRole('alert')).toContainText('Setup could not be finished: ');
+  await expect(page).toHaveURL(/\/setup$/);
+});
