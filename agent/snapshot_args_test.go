@@ -48,7 +48,7 @@ func TestSnapshotNamesAreNeverOptions(t *testing.T) {
 	}
 
 	_ = os.Remove(logFile)
-	listSnapshots("--name")
+	_, _ = listSnapshots("--name")
 	got, _ := os.ReadFile(logFile)
 	if want := "snapshot-list options: [--parent] operands: [--name]\nsnapshot-current options: [--name] operands: [--name]\n"; string(got) != want {
 		t.Errorf("listing ran\n%s\nwant\n%s", got, want)
