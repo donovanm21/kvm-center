@@ -150,7 +150,7 @@ func handleStoragePools(store *Store) http.HandlerFunc {
 		audit(store, r, AuditStoragePool, "host/"+hostID, auditDetail, ok, errMsg)
 		recordOperatorTask(store, r, AuditStoragePool, "host/"+hostID, auditDetail, ok, errMsg)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		_, _ = w.Write(respBody)
 	}
 }

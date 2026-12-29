@@ -64,7 +64,7 @@ func handleUpdateAgent(store *Store) http.HandlerFunc {
 			"status": http.StatusText(resp.StatusCode),
 		}, success, string(body))
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		_, _ = w.Write(body)
 		_ = json.RawMessage(body)
 	}
