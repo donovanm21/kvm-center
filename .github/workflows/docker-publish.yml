@@ -13,7 +13,9 @@ name: docker-publish
 # Pipeline mirrors .gitea/workflows/docker-publish.yml so consumers
 # pulling from Hub see identical artefacts whether the publish came
 # from a Gitea workflow_dispatch or this push-driven path. Tags
-# pushed: :vX.Y.Z (immutable), :X.Y, :X, :latest.
+# pushed: :vX.Y.Z (immutable), and :X.Y, :X, :latest once the image
+# has passed its test. Nothing is built before the CI run of the exact
+# commit has passed.
 #
 # Secrets required on the GitHub repo (Settings → Secrets and
 # variables → Actions):
@@ -55,10 +57,19 @@ jobs:
     needs: gate
     if: github.repository == 'donovanm21/kvm-center' && (needs.gate.outputs.publish == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the CI run of this commit
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Wait for the CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_WAIT_SECONDS: 3600
+        run: scripts/wait-github-ci.sh
 
       - name: Read version
         id: ver
@@ -76,17 +87,17 @@ jobs:
           echo "patch=$patch"        >> "$GITHUB_OUTPUT"
           echo "::notice::publishing kvm-center $v ($major.$minor.$patch)"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
 
       - name: Docker Hub login
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Multi-arch build + push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile.server
@@ -95,9 +106,6 @@ jobs:
           provenance: false
           tags: |
             thedon21/kvm-center:${{ steps.ver.outputs.version }}
-            thedon21/kvm-center:${{ steps.ver.outputs.major }}.${{ steps.ver.outputs.minor }}
-            thedon21/kvm-center:${{ steps.ver.outputs.major }}
-            thedon21/kvm-center:latest
           build-args: |
             GIT_SHA=${{ github.sha }}
           labels: |
@@ -137,28 +145,20 @@ jobs:
             exit 1
           fi
 
-      - name: Untag rolling tags on smoke failure
-        if: failure() && steps.smoke.outcome == 'failure'
+      # Only now, so that they stay on the last good version when the test fails.
+      - name: Move the rolling tags
         env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          TOKEN=$(curl -s -u "$DOCKERHUB_USERNAME:$DOCKERHUB_TOKEN" \
-            "https://hub.docker.com/v2/users/login/" \
-            -H "Content-Type: application/json" \
-            -d "{\"username\":\"$DOCKERHUB_USERNAME\",\"password\":\"$DOCKERHUB_TOKEN\"}" \
-            | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
-          for tag in latest ${{ steps.ver.outputs.major }} ${{ steps.ver.outputs.major }}.${{ steps.ver.outputs.minor }}; do
-            curl -s -X DELETE -H "Authorization: JWT $TOKEN" \
-              "https://hub.docker.com/v2/repositories/thedon21/kvm-center/tags/$tag/" \
-              -w "untag $tag → HTTP %{http_code}\n" || true
-          done
+          REPO: thedon21/kvm-center
+          V: ${{ steps.ver.outputs.version }}
+          MAJ: ${{ steps.ver.outputs.major }}
+          MM: ${{ steps.ver.outputs.major }}.${{ steps.ver.outputs.minor }}
+        run: docker buildx imagetools create -t "$REPO:$MM" -t "$REPO:$MAJ" -t "$REPO:latest" "$REPO:$V"
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
 
       - name: Update Docker Hub repo description
-        uses: peter-evans/dockerhub-description@v4
+        uses: peter-evans/dockerhub-description@v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
