@@ -3,13 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { Modal } from '@/components/Modal';
+import { SnapshotActions } from '@/components/SnapshotActions';
 import { Field, TextInput } from '@/components/FormBits';
 import { useVMs } from '@/hooks/useInventory';
-import { useConfirm } from '@/hooks/useConfirm';
 import {
   useCreateSnapshot,
-  useDeleteSnapshot,
-  useRevertSnapshot,
   useSnapshots,
 } from '@/hooks/useSnapshots';
 import { useAuth } from '@/hooks/useAuth';
@@ -150,9 +148,6 @@ function TreeRow({ vm, active }: { vm: VM; active: boolean }) {
 
 function SnapshotDetail({ vm }: { vm: VM }) {
   const snaps = useSnapshots(vm.host_id, vm.name);
-  const revert = useRevertSnapshot();
-  const del = useDeleteSnapshot();
-  const confirmFn = useConfirm();
   const { hasPerm } = useAuth();
   const features = useFeatures();
   const nav = useNavigate();
@@ -262,27 +257,7 @@ function SnapshotDetail({ vm }: { vm: VM }) {
                 <td><span className={`state-pill ${s.state === 'running' ? 'running' : 'stopped'}`}>{s.state}</span></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
                 <td>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      className="btn-secondary-sm"
-                      disabled={s.is_current || !canSnap}
-                      onClick={() => revert.mutate({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: s.name })}
-                      title={!canSnap ? 'Requires vm.snapshot' : s.is_current ? 'Already current' : 'Revert the VM to this snapshot'}
-                    >
-                      <RevertIcon /> Revert
-                    </button>
-                    <button
-                      className="btn-danger-sm"
-                      disabled={!canSnap}
-                      onClick={async () => {
-                        if (await confirmFn({ title: 'Delete snapshot?', body: <>Delete <code>{s.name}</code> from <strong>{vm.name}</strong>? The disk-state at that snapshot is permanently lost.</> })) {
-                          del.mutate({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: s.name });
-                        }
-                      }}
-                    >
-                      <TrashIcon /> Delete
-                    </button>
-                  </div>
+                  <SnapshotActions vm={vm} snapshot={s} disabledReason={canSnap ? undefined : blocked || 'Requires vm.snapshot'} />
                 </td>
               </tr>
             ))}
@@ -330,23 +305,6 @@ function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boolean; onC
         Snapshots only work on VMs with qcow2 disks.
       </div>
     </Modal>
-  );
-}
-
-function RevertIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-      <path d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z" />
-      <path d="M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466z" />
-    </svg>
-  );
-}
-function TrashIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-      <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z" />
-      <path fillRule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3V2h11v1z" />
-    </svg>
   );
 }
 

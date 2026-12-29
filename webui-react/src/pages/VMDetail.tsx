@@ -12,6 +12,7 @@ import { snapshotFormSchema } from '@/forms/schemas';
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { MigrateModal } from '@/components/MigrateModal';
 import { Modal } from '@/components/Modal';
+import { SnapshotActions } from '@/components/SnapshotActions';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { apiPost } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -20,8 +21,6 @@ import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import {
   useCreateSnapshot,
-  useDeleteSnapshot,
-  useRevertSnapshot,
   useSnapshots,
 } from '@/hooks/useSnapshots';
 import { useVMCommand, type VMAction } from '@/hooks/useVMCommand';
@@ -1477,8 +1476,6 @@ function SnapshotsTab({ vm }: { vm: VM }) {
   const { hasPerm } = useAuth();
   const features = useFeatures();
   const snaps = useSnapshots(vm.host_id, vm.name);
-  const revert = useRevertSnapshot();
-  const del = useDeleteSnapshot();
   const canSnap = hasPerm('vm.snapshot') && !features.data?.disable_snapshots;
 
   const pg = usePagination(snaps.data ?? []);
@@ -1530,29 +1527,7 @@ function SnapshotsTab({ vm }: { vm: VM }) {
                 </td>
                 <td><StatePill state={s.state === 'running' ? 'running' : 'stopped'} label={s.state} /></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
-                <td style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn-primary-sm"
-                    disabled={s.is_current || !canSnap}
-                    title={canSnap ? (s.is_current ? 'Already current' : '') : 'Snapshots disabled or missing permission'}
-                    onClick={() =>
-                      revert.mutate({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: s.name })
-                    }
-                  >
-                    ↶ Revert
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-danger-sm"
-                    disabled={!canSnap}
-                    onClick={() =>
-                      del.mutate({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: s.name })
-                    }
-                  >
-                    🗑 Delete
-                  </button>
-                </td>
+                <td><SnapshotActions vm={vm} snapshot={s} disabledReason={canSnap ? undefined : 'Snapshots disabled or missing permission'} /></td>
               </tr>
             ))}
           </tbody>
