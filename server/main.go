@@ -132,6 +132,8 @@ func main() {
 		store.shutdown = lifecycle
 	}
 	serve := func(srv *http.Server, tls bool) {
+		// Without these, connections that never send a request stay open.
+		srv.ReadHeaderTimeout, srv.IdleTimeout = 15*time.Second, 3*time.Minute
 		run := func() error {
 			if tls {
 				return srv.ListenAndServeTLS("", "")
@@ -708,7 +710,8 @@ func main() {
 			serve(&http.Server{Addr: *addr, Handler: plain}, false)
 		} else {
 			goSafe("legacy-http-listener", func() {
-				if err := http.ListenAndServe(*addr, plain); err != nil {
+				srv := &http.Server{Addr: *addr, Handler: plain, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 3 * time.Minute}
+				if err := srv.ListenAndServe(); err != nil {
 					log.Printf("server: http listener exited: %v", err)
 				}
 			})

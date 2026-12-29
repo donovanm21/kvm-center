@@ -122,6 +122,10 @@ func handleAuthLogin(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		if len(req.Username) > loginNameMax {
+			writeError(w, http.StatusUnauthorized, "invalid credentials")
+			return
+		}
 		ip := clientIP(r)
 		if remaining := loginThrottleCheck(req.Username, ip); remaining > 0 {
 			auditAs(store, r, "", req.Username, AuditLogin, "session", map[string]string{"via": "throttle"}, false, "rate-limited")
@@ -481,6 +485,15 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 			audit(store, r, AuditUserUpdate, "user/"+id, nil, false, err.Error())
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		// A new password or a disabled account is how an administrator locks
+		// out whoever holds the old one, so their sessions end too.
+		if (req.Password != nil && *req.Password != "") || (req.Enabled != nil && !*req.Enabled) {
+			own := ""
+			if c, err := r.Cookie(sessionCookieName); err == nil {
+				own = c.Value
+			}
+			store.DeleteUserSessions(id, own)
 		}
 		detail := map[string]string{}
 		if req.Enabled != nil {
@@ -961,6 +974,9 @@ func userFromRequest(r *http.Request) *models.User {
 func validateCredentials(username, password string) error {
 	if len(username) < 2 {
 		return errorString("username must be at least 2 characters")
+	}
+	if len(username) > loginNameMax {
+		return errorString("username must be at most 256 characters")
 	}
 	if len(password) < 8 {
 		return errorString("password must be at least 8 characters")
