@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
+import { InventoryStatus } from '@/components/InventoryStatus';
 import { Modal } from '@/components/Modal';
 import { Field, TextInput } from '@/components/FormBits';
 import { useVMs } from '@/hooks/useInventory';
@@ -70,7 +71,8 @@ export function SnapshotsOverview() {
             style={searchStyle}
           />
         </div>
-        {filtered.length === 0 ? (
+        <div style={{ padding: '0 18px' }}><InventoryStatus label="VM inventory" query={vms} /></div>
+        {vms.data === undefined ? null : filtered.length === 0 ? (
           <div style={{ padding: 18, fontSize: 12, color: 'var(--text-muted)' }}>
             {vmsWithSnaps.length === 0 ? 'No VMs have snapshots yet.' : 'No VMs match your filter.'}
           </div>
@@ -88,7 +90,11 @@ export function SnapshotsOverview() {
           <SnapshotDetail vm={selected} />
         ) : (
           <div className="panel" style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-            Pick a VM on the left to view and manage its snapshots.
+            {!uuid
+              ? 'Pick a VM on the left to view and manage its snapshots.'
+              : vms.data === undefined
+                ? 'The snapshots of this VM appear once the VM inventory has loaded.'
+                : 'This VM is not in the inventory. It may have been deleted.'}
           </div>
         )}
       </div>
