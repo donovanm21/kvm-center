@@ -389,9 +389,14 @@ keyed by category. Used by the UI to populate the role editor.
 
 ## Settings
 
+- `GET /api/settings` + `POST /api/settings/update` — feature switches and
+  general settings. An update changes what it names and keeps the rest.
 - `GET/PUT /api/settings/notifications` + `POST /api/settings/notifications/test`
 - `GET/PUT /api/settings/metrics` + `POST /api/settings/metrics/test`
-- `GET/PUT /api/settings/audit-shipping` + `POST /api/settings/audit-shipping/test`
+- `GET/PUT /api/settings/audit-shipping` + `POST /api/settings/audit-shipping/test`.
+  Stored secrets read as `(configured)`. Leave them out or send them like that
+  to keep them, send `""` to remove them. For another server they have to be
+  entered again.
 - `GET /api/settings/database/status` — backend kind (mongo / json),
   connection state, last-write timestamp, store size in bytes
 - `POST /api/settings/database/test` — pings the configured backend

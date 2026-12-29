@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"kvm-center/internal/models"
@@ -93,10 +95,10 @@ func handleAuditShippingGet(store *Store) http.HandlerFunc {
 		// Redact secrets before echoing.
 		safe := *cfg
 		if safe.BearerToken != "" {
-			safe.BearerToken = "(configured)"
+			safe.BearerToken = configuredSecret
 		}
 		if safe.BasicAuth != "" {
-			safe.BasicAuth = "(configured)"
+			safe.BasicAuth = configuredSecret
 		}
 		writeJSON(w, http.StatusOK, safe)
 	}
@@ -113,15 +115,15 @@ func handleAuditShippingPut(store *Store) http.HandlerFunc {
 			return
 		}
 		var cfg struct {
-			Enabled        bool   `json:"enabled"`
-			Type           string `json:"type"`
-			Endpoint       string `json:"endpoint"`
-			BearerToken    string `json:"bearer_token"`
-			BasicAuth      string `json:"basic_auth"`
-			SyslogFacility int    `json:"syslog_facility"`
-			SyslogAppName  string `json:"syslog_app_name"`
-			BatchSize      int    `json:"batch_size"`
-			FlushSeconds   int    `json:"flush_seconds"`
+			Enabled        bool    `json:"enabled"`
+			Type           string  `json:"type"`
+			Endpoint       string  `json:"endpoint"`
+			BearerToken    *string `json:"bearer_token"`
+			BasicAuth      *string `json:"basic_auth"`
+			SyslogFacility int     `json:"syslog_facility"`
+			SyslogAppName  string  `json:"syslog_app_name"`
+			BatchSize      int     `json:"batch_size"`
+			FlushSeconds   int     `json:"flush_seconds"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -143,20 +145,22 @@ func handleAuditShippingPut(store *Store) http.HandlerFunc {
 			Enabled:        cfg.Enabled,
 			Type:           cfg.Type,
 			Endpoint:       cfg.Endpoint,
-			BearerToken:    cfg.BearerToken,
-			BasicAuth:      cfg.BasicAuth,
 			SyslogFacility: cfg.SyslogFacility,
 			SyslogAppName:  cfg.SyslogAppName,
 			BatchSize:      cfg.BatchSize,
 			FlushSeconds:   cfg.FlushSeconds,
 		}
-		if prev != nil {
-			if final.BearerToken == "" || final.BearerToken == "(configured)" {
-				final.BearerToken = prev.BearerToken
-			}
-			if final.BasicAuth == "" || final.BasicAuth == "(configured)" {
-				final.BasicAuth = prev.BasicAuth
-			}
+		if prev == nil {
+			prev = &models.AuditShipping{}
+		}
+		var keptToken, keptBasic bool
+		final.BearerToken, keptToken = secretAfterEdit(prev.BearerToken, cfg.BearerToken)
+		final.BasicAuth, keptBasic = secretAfterEdit(prev.BasicAuth, cfg.BasicAuth)
+		if (keptToken || keptBasic) && urlOrigin(final.Endpoint) != urlOrigin(prev.Endpoint) {
+			// Nobody can read a stored secret, so it must not go to another
+			// server without being entered again.
+			writeError(w, http.StatusBadRequest, "the address changed: enter the bearer token or basic auth again, or clear it")
+			return
 		}
 		store.SetAuditShipping(final)
 		shipDetail := map[string]string{"enabled": boolToStr(cfg.Enabled), "type": cfg.Type, "endpoint": cfg.Endpoint}
@@ -164,6 +168,27 @@ func handleAuditShippingPut(store *Store) http.HandlerFunc {
 		recordOperatorTask(store, r, AuditAuditShipping, "audit-shipping", shipDetail, true, "")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
+}
+
+// configuredSecret stands for a stored secret in what the settings show.
+const configuredSecret = "(configured)"
+
+// secretAfterEdit is the secret after a request that names it as given. One
+// that is left out or sent as shown is kept, an empty one is removed.
+func secretAfterEdit(stored string, given *string) (secret string, kept bool) {
+	if given == nil || *given == configuredSecret {
+		return stored, stored != ""
+	}
+	return *given, false
+}
+
+// urlOrigin is the scheme and the server of an address.
+func urlOrigin(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return address
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
 
 // POST /api/settings/audit-shipping/test — ships a single synthetic

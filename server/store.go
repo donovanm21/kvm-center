@@ -272,11 +272,23 @@ func (s *Store) GetFeatures() models.Features {
 
 // SetFeatures replaces the global feature flags and persists them.
 func (s *Store) SetFeatures(f models.Features) {
+	_ = s.UpdateFeatures(func(cur *models.Features) error { *cur = f; return nil })
+}
+
+// UpdateFeatures changes some settings and keeps all others, also those that
+// somebody else changes at the same moment. An error leaves them as they are.
+func (s *Store) UpdateFeatures(change func(*models.Features) error) error {
 	s.mu.Lock()
-	s.features = f
+	next := s.features
+	if err := change(&next); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.features = next
 	s.mu.Unlock()
 	s.AsyncSave()
 	s.hub.Publish(EventSettings, nil)
+	return nil
 }
 
 // NewStore builds a Store backed by the JSON file at dataFile. The

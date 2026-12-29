@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+
+	"kvm-center/internal/models"
 )
 
 const sshKnownHostsMaxBytes = 256 * 1024 // 256 KB ceiling
@@ -58,9 +60,7 @@ func handleSSHKnownHostsPut(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "known_hosts must be ASCII text")
 			return
 		}
-		f := store.GetFeatures()
-		f.SSHKnownHosts = s
-		store.SetFeatures(f)
+		_ = store.UpdateFeatures(func(f *models.Features) error { f.SSHKnownHosts = s; return nil })
 		actor := ""
 		if u := userFromRequest(r); u != nil {
 			actor = u.ID

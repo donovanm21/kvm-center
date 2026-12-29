@@ -1143,27 +1143,25 @@ for p in json.load(sys.stdin):
 # and asserts the GET response carries the EXPLICIT value, not a
 # missing-field-treated-as-default.
 phase_S1_settings_roundtrip() {
-  # Features singleton — flip `notify_on_task_failure` then restore.
+  # Features singleton — flip `notify_on_task_failure` then restore. The whole
+  # object is sent: servers up to v5.60 reset every setting that is left out,
+  # among them grpc_require_client_cert and the SSH known hosts.
   api GET /api/settings >/dev/null
-  local orig
-  orig=$(api_body | python3 -c 'import json,sys;d=json.load(sys.stdin);print("true" if d.get("notify_on_task_failure") else "false")')
-  local flipped
-  if [[ "$orig" == "true" ]]; then flipped="false"; else flipped="true"; fi
+  local orig flipped want got
+  orig=$(api_body)
+  flipped=$(python3 -c 'import json,sys;d=json.load(sys.stdin);d["notify_on_task_failure"]=not d.get("notify_on_task_failure");print(json.dumps(d))' <<<"$orig")
+  want=$(python3 -c 'import json,sys;print(json.dumps(json.load(sys.stdin)["notify_on_task_failure"]))' <<<"$flipped")
 
-  api POST /api/settings/update -d "{\"notify_on_task_failure\":$flipped}" >/dev/null
+  api POST /api/settings/update -d "$flipped" >/dev/null
   api GET /api/settings >/dev/null
-  local got
-  got=$(api_body | python3 -c 'import json,sys;d=json.load(sys.stdin);v=d.get("notify_on_task_failure");print("missing" if v is None else ("true" if v else "false"))')
-  if [[ "$got" != "$flipped" ]]; then
-    # Restore best-effort before failing.
-    api POST /api/settings/update -d "{\"notify_on_task_failure\":$orig}" >/dev/null
-    bad "features round-trip: flipped to $flipped, got back '$got' (omitempty silently dropping false?)"
+  got=$(api_body | python3 -c 'import json,sys;print(json.dumps(json.load(sys.stdin).get("notify_on_task_failure","missing")))')
+  # Restore.
+  api POST /api/settings/update -d "$orig" >/dev/null
+  if [[ "$got" != "$want" ]]; then
+    bad "features round-trip: set to $want, got back '$got' (omitempty silently dropping false?)"
     return 1
   fi
-  ok "features: notify_on_task_failure round-trips $orig→$flipped→GET=$got"
-
-  # Restore.
-  api POST /api/settings/update -d "{\"notify_on_task_failure\":$orig}" >/dev/null
+  ok "features: notify_on_task_failure round-trips to $want"
 
   # Discord-Gateway audit-ship toggle — the v5.60.5 actual offender.
   # Only run this leg when the gateway is currently enabled, so we
@@ -1573,6 +1571,10 @@ if not d.get("refreshed_at"):
 phase_AS1_audit_shipping_roundtrip() {
   api GET /api/settings/audit-shipping >/dev/null
   local orig; orig=$(api_body)
+  if [[ $orig == *'"(configured)"'* ]]; then
+    note "audit shipping has a stored secret, which another address would remove; left alone"
+    return 77
+  fi
   # Build a synthetic config that exercises every field. We send it,
   # read it back, assert each key is preserved.
   local probe='{"enabled":false,"type":"syslog","endpoint":"e2e-probe.invalid:514","syslog_facility":1,"syslog_app_name":"kvm-center-e2e"}'

@@ -54,6 +54,8 @@ history for per-commit detail.
 - SAML sign-in no longer fails when the provider's metadata address is down for a moment: the metadata is kept for five minutes.
 - When a directory (LDAP or Active Directory) cannot be asked at sign-in, the audit log says why. It said "invalid credentials".
 - Reconciling a host says when the host's report was refused. It answered "refreshed" with no differences. Upgrade agents to get this, and live metrics with an IPv6 server address.
+- `POST /api/settings/update` changes the settings it names and keeps all others. A script that sent one switch turned off the others, among them the client certificate for agents and SSH host key checking: check them if you use such scripts or `scripts/e2e-hypervisor.sh`.
+- The bearer token and basic auth of audit shipping can be removed, and replaced by each other. For another server they have to be entered again.
 - When only one of the server's HTTPS certificate and key is missing, the other one is kept as `.old` instead of being overwritten by the new self-signed pair.
 - The storage browser says when a folder is not allowed. It blamed the connection to the agent.
 - VM commands no longer fail now and then with "durable completion is unconfirmed" when the agent stores two things at once. Upgrade agents to get this.
