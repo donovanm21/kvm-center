@@ -88,6 +88,7 @@ func TestStore_RetiringAHostLeavesItsNamesakesAlone(t *testing.T) {
 	} {
 		s := newTestStore(t)
 		s.MarkHostRemoved(retired, "u1", "")
+		s.saveWG.Wait() // the save reads what the test writes below
 		for _, id := range others {
 			if s.IsHostRemoved(id) {
 				t.Errorf("%s counts as retired with %s", id, retired)
