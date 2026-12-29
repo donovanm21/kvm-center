@@ -18,9 +18,6 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,28 +32,15 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"kvm-center/internal/backupcrypt"
 	"kvm-center/internal/models"
 )
 
-const backupSchedulerTick = 1 * time.Minute
-
-// Encrypted-tarball envelope (v5.45.0):
-//
-//	"KVMCB1\n" magic    (7 bytes — "KVMC Backup v1\n")
-//	16-byte salt        (PBKDF2)
-//	12-byte AES-GCM nonce
-//	ciphertext + tag    (rest of file)
-//
-// PBKDF2-SHA256 / 200 000 iters / 32-byte key derived from the
-// operator-supplied passphrase. The full plaintext tarball is the
-// GCM input — restore strips the envelope, decrypts in one pass,
-// then unpacks. Authenticated under GCM so tampering is detected.
 const (
-	backupEnvelopeMagic = "KVMCB1\n"
-	backupSaltLen       = 16
-	backupGCMNonceLen   = 12
-	backupPBKDF2Iter    = 200_000
-	backupAESKeyLen     = 32
+	backupSchedulerTick = 1 * time.Minute
+	// backupRetryAfter is how long a failed run waits, if the schedule does
+	// not come first. Otherwise a short problem costs the backup of that day.
+	backupRetryAfter = 1 * time.Hour
 )
 
 // cronParser is the standard 5-field parser (no seconds).
@@ -95,48 +79,42 @@ func (s *Store) recordBackupRun(t time.Time, size int64, err error) {
 		} else {
 			s.backupSchedule.LastRunErr = ""
 		}
-		// Compute next-run target. Cron takes priority when set;
-		// otherwise fall back to EveryHours.
-		if expr := strings.TrimSpace(s.backupSchedule.CronExpr); expr != "" {
-			if sched, perr := cronParser.Parse(expr); perr == nil {
-				s.backupSchedule.NextRunAt = sched.Next(t.UTC())
-			}
-		} else if s.backupSchedule.EveryHours > 0 {
-			s.backupSchedule.NextRunAt = t.Add(time.Duration(s.backupSchedule.EveryHours) * time.Hour).UTC()
-		}
+		s.backupSchedule.NextRunAt, _ = nextBackup(s.backupSchedule)
 	}
 	s.mu.Unlock()
 	s.AsyncSave()
 }
 
-// backupIsDue decides whether the scheduler should fire based on
-// the configured cadence. Cron expression takes priority. Returns
-// (due, err) — invalid schedules report err so the operator sees
-// the parse failure in last_run_err.
-func backupIsDue(sc *models.BackupSchedule, now time.Time) (bool, error) {
-	if sc == nil {
-		return false, nil
-	}
-	expr := strings.TrimSpace(sc.CronExpr)
-	if expr != "" {
+// nextBackup is when the schedule runs next, in UTC, also for cron
+// expressions. The zero time means now: a new schedule runs at once, so that
+// the operator sees whether it works.
+func nextBackup(sc *models.BackupSchedule) (time.Time, error) {
+	last := sc.LastRunAt.UTC()
+	next := last.Add(time.Duration(sc.EveryHours) * time.Hour)
+	if expr := strings.TrimSpace(sc.CronExpr); expr != "" {
 		sched, err := cronParser.Parse(expr)
 		if err != nil {
-			return false, fmt.Errorf("cron_expr parse: %w", err)
+			return time.Time{}, fmt.Errorf("cron_expr parse: %w", err)
 		}
-		// First run after configuration — fire immediately so the
-		// operator sees feedback rather than waiting up to a day.
-		if sc.LastRunAt.IsZero() {
-			return true, nil
-		}
-		return !sched.Next(sc.LastRunAt).After(now), nil
-	}
-	if sc.EveryHours <= 0 {
-		return false, nil
+		next = sched.Next(last)
 	}
 	if sc.LastRunAt.IsZero() {
-		return true, nil
+		return time.Time{}, nil
 	}
-	return time.Since(sc.LastRunAt) >= time.Duration(sc.EveryHours)*time.Hour, nil
+	if retry := last.Add(backupRetryAfter); sc.LastRunErr != "" && retry.Before(next) {
+		next = retry
+	}
+	return next, nil
+}
+
+// backupIsDue decides whether the scheduler should run now. An invalid
+// schedule reports err, so that the operator sees it in last_run_err.
+func backupIsDue(sc *models.BackupSchedule, now time.Time) (bool, error) {
+	if sc == nil || strings.TrimSpace(sc.CronExpr) == "" && sc.EveryHours <= 0 {
+		return false, nil
+	}
+	next, err := nextBackup(sc)
+	return err == nil && !next.After(now), err
 }
 
 // startBackupScheduler launches the once-a-minute tick. Honours
@@ -230,9 +208,7 @@ func (s *Store) runScheduledBackup(sc *models.BackupSchedule, ts time.Time) (int
 	}
 	manBytes, _ := json.MarshalIndent(&manifest, "", "  ")
 
-	// Encrypted tarballs land with a `.enc` suffix so a future
-	// restore tool can dispatch decryption without sniffing every
-	// file. Plain tarballs keep the legacy name.
+	// `kvmctl backup decrypt` opens an encrypted one.
 	suffix := ".tar.gz"
 	encrypted := strings.TrimSpace(sc.EncryptionPassphrase) != ""
 	if encrypted {
@@ -295,10 +271,9 @@ func (s *Store) runScheduledBackup(sc *models.BackupSchedule, ts time.Time) (int
 		os.Remove(tmp)
 		return 0, fmt.Errorf("close gz: %w", err)
 	}
-	// Encrypted path: take the buffered tarball, wrap in AES-GCM,
-	// stream to the output file as `KVMCB1\n<salt><nonce><ct||tag>`.
+	// Encrypted path: wrap the buffered tarball (see package backupcrypt).
 	if encrypted {
-		envelope, encErr := encryptBackupEnvelope(encBuf.buf, []byte(sc.EncryptionPassphrase))
+		envelope, encErr := backupcrypt.Encrypt(encBuf.buf, sc.EncryptionPassphrase)
 		if encErr != nil {
 			out.Close()
 			os.Remove(tmp)
@@ -422,72 +397,4 @@ type backupEncWriter struct {
 func (w *backupEncWriter) Write(p []byte) (int, error) {
 	w.buf = append(w.buf, p...)
 	return len(p), nil
-}
-
-// encryptBackupEnvelope turns a plain tarball into the
-// "KVMCB1\n<salt><nonce><ct||tag>" envelope. The passphrase is
-// PBKDF2-stretched (200k iterations / SHA-256) to a 32-byte AES
-// key, then AES-256-GCM seals the whole tarball.
-func encryptBackupEnvelope(plain, pass []byte) ([]byte, error) {
-	salt := make([]byte, backupSaltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return nil, fmt.Errorf("salt: %w", err)
-	}
-	key := pbkdf2(pass, salt, backupPBKDF2Iter, backupAESKeyLen)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("aes init: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("gcm init: %w", err)
-	}
-	nonce := make([]byte, backupGCMNonceLen)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("nonce: %w", err)
-	}
-	ct := gcm.Seal(nil, nonce, plain, nil)
-	out := make([]byte, 0, len(backupEnvelopeMagic)+backupSaltLen+backupGCMNonceLen+len(ct))
-	out = append(out, []byte(backupEnvelopeMagic)...)
-	out = append(out, salt...)
-	out = append(out, nonce...)
-	out = append(out, ct...)
-	return out, nil
-}
-
-// DecryptBackupEnvelope is the inverse — used by the restore path
-// when it sniffs the magic prefix on an uploaded file. Exported so
-// the restore handler can call it without re-implementing.
-func DecryptBackupEnvelope(envelope, pass []byte) ([]byte, error) {
-	if !strings.HasPrefix(string(envelope[:min(len(envelope), len(backupEnvelopeMagic))]), backupEnvelopeMagic) {
-		return nil, fmt.Errorf("not a kvm-center encrypted backup (missing %q magic)", backupEnvelopeMagic)
-	}
-	headerLen := len(backupEnvelopeMagic) + backupSaltLen + backupGCMNonceLen
-	if len(envelope) <= headerLen {
-		return nil, fmt.Errorf("truncated envelope (%d bytes)", len(envelope))
-	}
-	salt := envelope[len(backupEnvelopeMagic) : len(backupEnvelopeMagic)+backupSaltLen]
-	nonce := envelope[len(backupEnvelopeMagic)+backupSaltLen : headerLen]
-	ct := envelope[headerLen:]
-	key := pbkdf2(pass, salt, backupPBKDF2Iter, backupAESKeyLen)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("aes init: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("gcm init: %w", err)
-	}
-	plain, err := gcm.Open(nil, nonce, ct, nil)
-	if err != nil {
-		return nil, fmt.Errorf("decrypt (wrong passphrase or tampering): %w", err)
-	}
-	return plain, nil
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

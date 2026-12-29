@@ -357,6 +357,15 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 	}
 	sort.Slice(probs, func(i, j int) bool { return probs[i].Resource < probs[j].Resource })
 
+	if sc := store.GetBackupSchedule(); sc != nil && sc.Enabled && sc.LastRunErr != "" {
+		probs = append(probs, HealthProblem{
+			Severity: "red",
+			Source:   "backup",
+			Resource: "backup",
+			Summary:  "The scheduled backup failed at " + sc.LastRunAt.UTC().Format(time.RFC3339) + ": " + sc.LastRunErr,
+		})
+	}
+
 	// Offline hypervisors.
 	for _, h := range store.GetHosts() {
 		if h == nil || refused[h.ID] != "" {
