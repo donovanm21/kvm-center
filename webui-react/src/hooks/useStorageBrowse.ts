@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { apiDelete, apiGet } from '@/api/client';
+import { apiDelete, apiGet, apiPostForm } from '@/api/client';
 import { useToast } from './useToast';
 import type { StorageBrowseResponse } from '@/types';
 import { qk } from '@/queryKeys';
@@ -22,29 +22,20 @@ export function useStorageBrowse(hostID: string, path: string) {
 }
 
 /**
- * File upload uses a raw fetch (not our json-only apiPost) because the
- * body is the file's binary stream and the server passes through to the
- * agent as-is. Progress events aren't wired yet — Phase-2 work.
+ * The agent reads the file, and its name, from the multipart field `file`.
+ * Progress events aren't wired yet — Phase-2 work.
  */
 export function useUploadFile(hostID: string, path: string) {
   const qc = useQueryClient();
   const { toast } = useToast();
   return useMutation({
-    mutationFn: async (file: File) => {
-      const r = await fetch(
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      return apiPostForm(
         `/api/storage/upload?host=${encodeURIComponent(hostID)}&path=${encodeURIComponent(path)}`,
-        {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': file.type || 'application/octet-stream' },
-          body: file,
-        },
+        form,
       );
-      if (!r.ok) {
-        const text = await r.text();
-        throw new Error(text || r.statusText);
-      }
-      return r.json().catch(() => ({}));
     },
     onSuccess: (_d, file) => {
       toast('success', `Uploaded ${file.name}`);
