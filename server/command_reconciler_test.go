@@ -96,6 +96,29 @@ func reconcilerTestSetup(t *testing.T, requestID, action string) (*Store, *fakeA
 	return s, a
 }
 
+// A command that was under way when the server stopped kept its VM locked for
+// 45 minutes, and then its outcome was "unknown". The agent knows it.
+func TestReconcilerAsksAboutCommandsFromBeforeARestart(t *testing.T) {
+	for name, unset := range map[string]time.Time{"JSON": {}, "MongoDB": time.Unix(-62135596800, 0)} {
+		t.Run(name, func(t *testing.T) {
+			s, a := reconcilerTestSetup(t, "req_restart", "SNAPSHOT")
+			a.hits["req_restart"] = models.CommandOutcomeResponse{Outcome: "success", StatusCode: 200, Message: "done"}
+			saved := s.commandLog.snapshot()
+			saved["req_restart"].InflightUntil = unset
+			s.commandLog.replace(saved) // what a start does
+
+			reconcileStrandedCommands(s)
+			reconcilerOnce(context.Background(), s, &http.Client{Timeout: reconcilerHTTPTimeout})
+			if got := s.commandLog.List(0)[0]; got.Outcome != "success" || got.Message != "done" {
+				t.Errorf("%s: %s", got.Outcome, got.Message)
+			}
+			if e := s.commandLog.Inflight("hv1", "vm-uuid-1", "test-vm"); e != nil {
+				t.Error("the VM is still locked")
+			}
+		})
+	}
+}
+
 // TestReconciler_RecoversFromHTTPTimeout: the canonical happy path —
 // the entry was timed-out on /command, the agent's cache holds a
 // successful outcome, and the reconciler transitions pending →
