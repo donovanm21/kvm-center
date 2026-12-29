@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -88,7 +89,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 			}
 			created = append(created, volume)
 			// vol-upload streams through libvirtd over the same connection.
-			if _, err := dst("vol-upload", "--pool", pool, volume, copyPath); err != nil {
+			if err := uploadVolume(ctx, uri, pool, volume, copyPath); err != nil {
 				return d, fmt.Errorf("vol-upload %s: %w", d.Dev, err)
 			}
 			return migrationDisk{d.Dev, poolPath + "/" + volume, "qcow2"}, nil
@@ -103,7 +104,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 				return "", err
 			}
 			created = append(created, volume)
-			if _, err := dst("vol-upload", "--pool", pool, volume, path); err != nil {
+			if err := uploadVolume(ctx, uri, pool, volume, path); err != nil {
 				return "", fmt.Errorf("vol-upload: %w", err)
 			}
 			return poolPath + "/" + volume, nil
@@ -134,6 +135,39 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 			return err
 		},
 	}.run(ctx)
+}
+
+// uploadVolume sends a file into a volume of the destination. When ctx is
+// cancelled it ends the input of virsh, which then closes the stream properly.
+// Killing virsh in the middle of a stream can stop the libvirtd of the
+// destination for good: it waits for a lock of its own, and no command for any
+// VM there is answered until it is restarted (seen with libvirt 11.10, about
+// once in 40 times).
+func uploadVolume(ctx context.Context, uri, pool, volume, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	cmd := exec.CommandContext(ctx, "virsh", "-c", uri, "vol-upload", "--pool", pool, volume, "/dev/stdin")
+	cmd.Stdin = &cancelReader{ctx, f}
+	cmd.Cancel = func() error { return nil } // the input ends, see above
+	cmd.WaitDelay = time.Minute              // and if the network is gone, virsh is killed after all
+	_, err = outputOf(cmd)
+	return err
+}
+
+// cancelReader ends when its context is cancelled.
+type cancelReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *cancelReader) Read(p []byte) (int, error) {
+	if c.ctx.Err() != nil {
+		return 0, io.EOF
+	}
+	return c.r.Read(p)
 }
 
 // replaceDomainName swaps the first <name>…</name> element's text

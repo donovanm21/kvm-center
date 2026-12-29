@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -67,7 +68,7 @@ pool-dumpxml) echo "<pool><target><path>$FAKE/$host/images</path></target></pool
 vol-create-as) [ -e "$FAKE/$host/images/$2" ] && { echo "error: storage volume '$2' exists already" >&2; exit 1; }; : >"$FAKE/$host/images/$2" ;;
 vol-info) [ -e "$FAKE/$host/images/$3" ] || { echo "error: failed to get vol '$3'" >&2; exit 1; } ;;
 vol-delete) rm "$FAKE/$host/images/$3" ;;
-vol-upload) stat -c '%a' "$(dirname "$4")" "$4" >>"$FAKE/copy-modes"; echo "$4" >>"$FAKE/copies"; cat "$4" >"$FAKE/$host/images/$3" ;;
+vol-upload) cat "$4" >"$FAKE/$host/images/$3"; echo "$3" >>"$FAKE/uploads-ended" ;;
 *) echo "unexpected virsh $cmd" >&2; exit 1 ;;
 esac
 `
@@ -79,7 +80,8 @@ info) echo '{"virtual-size": 1048576}' ;;
 convert)
   case "$*" in *"-O raw"*) raw=1 ;; esac
   data=$(sed 's/^QFI//' "$src") || exit 1
-  if [ -n "$raw" ]; then echo "$data" >"$dst"; else echo "QFI$data" >"$dst"; fi ;;
+  if [ -n "$raw" ]; then echo "$data" >"$dst"; else echo "QFI$data" >"$dst"; fi
+  case "$*" in *"-c -O"*) stat -c '%a' "$(dirname "$dst")" "$dst" >>"$FAKE/copy-modes"; echo "$dst" >>"$FAKE/copies" ;; esac ;;
 esac
 `
 	fakeSSH = `#!/bin/sh
@@ -90,7 +92,6 @@ FAKE_HOST=dst exec sh -c "$cmd"
 for a; do from=$to; to=$a; done
 host=dst cmd=scp
 [ -e "$FAKE/hook" ] && . "$FAKE/hook"
-stat -c '%a' "$(dirname "$from")" "$from" >>"$FAKE/copy-modes"; echo "$from" >>"$FAKE/copies"
 cat "$from" >"${to#*:}"
 `
 	fakeUUID = "11111111-1111-4111-8111-111111111111"
@@ -465,6 +466,10 @@ func TestOfflineMigrationCancelled(t *testing.T) {
 				if err := offlineMigrateMTLS(ctx, "web", "198.51.100.2", MTLSOptions{}); err == nil {
 					t.Fatal("a cancelled migration was completed")
 				}
+				// Killing virsh in the middle of a stream can stop the libvirtd there.
+				if step == "dst vol-upload" && f.read("uploads-ended") == "" {
+					t.Error("virsh was killed during the upload")
+				}
 				f.untouched("src", "web", fakeUUID, state, "qcow2", "guest data")
 				if left, _ := os.ReadDir(filepath.Join(f.dir, "dst/images")); len(left) != 0 || f.read("dst/vms/web/uuid") != "" {
 					t.Errorf("left on the destination: %v, VM %q", left, f.read("dst/vms/web/uuid"))
@@ -786,5 +791,18 @@ func TestCancelMigration(t *testing.T) {
 				t.Error("libvirt's job goes on")
 			}
 		})
+	}
+}
+
+func TestCancelledUploadEndsItsInput(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &cancelReader{ctx, strings.NewReader("disk data")}
+	buf := make([]byte, 4)
+	if n, err := r.Read(buf); n != 4 || err != nil {
+		t.Fatalf("before: %d, %v", n, err)
+	}
+	cancel()
+	if n, err := r.Read(buf); n != 0 || err != io.EOF {
+		t.Errorf("after the cancellation: %d, %v, want the end", n, err)
 	}
 }
