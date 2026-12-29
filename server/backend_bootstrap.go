@@ -103,11 +103,13 @@ func bootstrapBackendWith(ctx context.Context, mongoURL, dataFile string, newMon
 		closeBootBackend(mb)
 		mb = nil
 		// Driver errors can include credential-bearing connection details. Report
-		// stage and attempt only, never the supplied URI or raw driver error.
+		// stage, attempt and kind of fault only, never the supplied URI or raw
+		// driver error.
+		fault := mongoFault(info.Error)
 		if attempt == mongoBootAttempts || ctx.Err() != nil {
-			return nil, errors.New("Mongo readiness failed within startup retry budget; JSON fallback disabled")
+			return nil, errors.New("Mongo readiness failed within startup retry budget; JSON fallback disabled: " + fault)
 		}
-		log.Printf("mongo: not ready; retrying (attempt %d/%d)", attempt, mongoBootAttempts)
+		log.Printf("mongo: not ready: %s; retrying (attempt %d/%d)", fault, attempt, mongoBootAttempts)
 		if retry(ctx) != nil {
 			return nil, errors.New("Mongo startup retry canceled; JSON fallback disabled")
 		}
@@ -181,4 +183,28 @@ func recordMongoBackend(dataFile string) error {
 		return err
 	}
 	return os.Rename(f.Name(), target)
+}
+
+// mongoFault names the kind of a driver error in fixed words: the error itself
+// can contain the password. The first match counts.
+func mongoFault(driverError string) string {
+	for _, f := range [][2]string{
+		{"unsupported ", "the database holds something that this version cannot read safely, such as data of another version"},
+		{"x509:", "its certificate is not accepted (a private CA is named with tlsCAFile=<file> in the address)"},
+		{"no such file", "a file named in the address does not exist (in a container: is it mounted?)"},
+		{"permission denied", "a file named in the address cannot be read by the server's user"},
+		{"no such host", "the host name in the address is not known"},
+		{"error parsing uri", "the address is not valid (special characters in the password must be percent-encoded)"},
+		{"AuthenticationFailed", "it refuses the user or the password (or authSource is missing or wrong)"},
+		{"not authorized", "the user lacks readWrite on the database"},
+		{"connection refused", "nothing listens at the address"},
+		{"socket was unexpectedly closed", "it closes the connection (does it require TLS?)"},
+		{"context deadline exceeded", "it does not answer"},
+		{"server selection", "it does not answer"},
+	} {
+		if strings.Contains(driverError, f[0]) {
+			return f[1]
+		}
+	}
+	return "a fault without a known description"
 }

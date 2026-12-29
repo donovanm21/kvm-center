@@ -184,9 +184,10 @@ Notes:
 - **Minimum Mongo version: 5.0**. v6/v7 work; v4.x is missing the
   TTL-on-zero index option used for command-log expiry.
 - TLS to Mongo is honoured automatically when the URI scheme is
-  `mongodb+srv://` or includes `tls=true`. Provide the CA bundle via
-  the standard `MONGODB_TLS_CA_FILE` env if your Mongo is
-  self-signed against a private CA.
+  `mongodb+srv://` or includes `tls=true`. If a private CA signed the
+  certificate of your Mongo, name its file in the URI too:
+  `mongodb://…/?tls=true&tlsCAFile=/etc/kvm-center/mongo-ca.crt`. In a
+  container the file has to be mounted, and readable for the server's user.
 - The user kvm-center connects as needs `readWrite` on its database.
   This also covers the indexes it creates.
 - First-boot migration from the JSON file backend to Mongo runs
