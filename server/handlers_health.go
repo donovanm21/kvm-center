@@ -752,11 +752,9 @@ func checkMigrations(store *Store) SubsystemHealth {
 func checkSnapshots(store *Store) SubsystemHealth {
 	now := time.Now().UTC()
 	blocked := 0
-	for _, vms := range store.vms {
-		for _, v := range vms {
-			if v != nil && v.SnapshotsBlockedReason != "" {
-				blocked++
-			}
+	for _, v := range store.GetVMs("") {
+		if v != nil && v.SnapshotsBlockedReason != "" {
+			blocked++
 		}
 	}
 	detail := map[string]string{
