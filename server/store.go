@@ -210,6 +210,8 @@ type Store struct {
 	// refusedReports holds, per host, why its last report was refused although
 	// the host may send it. System Health shows it: the host looks offline.
 	refusedReports map[string]refusedReport
+	// drains names the one drain per host that may go on; see beginDrain.
+	drains map[string]*int
 	// hostOnlinePrev mirrors the same idea for hosts so we only fire
 	// host.offline once per outage.
 	hostOnlinePrev map[string]bool

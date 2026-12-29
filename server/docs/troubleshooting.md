@@ -119,7 +119,8 @@ or hardware-touch a hypervisor. Workflow:
    each VM picks the least-loaded online host as its target.
 4. Once the host is empty / patched / rebooted, **Maintenance →
    Exit**. The host returns to the placement pool on its next
-   telemetry tick (≤ 30 s).
+   telemetry tick (≤ 30 s). If a drain is still running, it ends
+   after the VM that is moving; the others stay.
 
 What if a drain VM has no eligible target? It's skipped (the
 audit row says `skipped: no eligible target`) and the drain

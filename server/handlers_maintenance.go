@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,24 +80,71 @@ func handleMaintenanceEnter(store *Store) http.HandlerFunc {
 			}
 			// Use the server-wide context so a clean shutdown stops the
 			// drain mid-VM rather than leaving an orphan migration in flight.
-			store.goWork("maintenance-drain", func() { drainHost(serverCtx, store, hostID, mode, actorID) })
+			wanted := store.beginDrain(hostID)
+			store.goWork("maintenance-drain", func() { drainHost(serverContext(), store, hostID, mode, wanted) })
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }
 
+// beginDrain makes this the host's drain. The returned function reports
+// whether it still is: not after the host left maintenance, and not after
+// another drain of the host was started.
+func (s *Store) beginDrain(hostID string) func() bool {
+	mine := new(int)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.drains == nil {
+		s.drains = map[string]*int{}
+	}
+	s.drains[hostID] = mine
+	return func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.drains[hostID] == mine
+	}
+}
+
+// migratingFrom reports whether a migration from this host is under way.
+func (s *Store) migratingFrom(hostID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.ContainsFunc(s.migrations, func(m *models.MigrationRecord) bool {
+		return m != nil && m.SourceHost == hostID && !isTerminalMigration(m.Status)
+	})
+}
+
+// drainWait is how often a drain looks whether the host's migration has ended.
+var drainWait = 2 * time.Second
+
 // drainHost migrates every running VM off `hostID`, one at a time, in
-// the chosen mode. Sequential because the existing concurrency gate in
-// handleCommand refuses overlapping migrations on the same source —
-// and that's the right call for a homelab fleet where bandwidth and
-// CPU are precious. Skips VMs whose target can't be picked (no eligible
+// the chosen mode, while the drain is wanted. Sequential because the
+// concurrency gate in handleCommand refuses overlapping migrations on the
+// same source, and that's the right call for a homelab fleet where bandwidth
+// and CPU are precious. Skips VMs whose target can't be picked (no eligible
 // host) and keeps going; surfaces every outcome via audit + the
 // Migrations view.
-func drainHost(ctx context.Context, store *Store, sourceID, mode, actorID string) {
+func drainHost(ctx context.Context, store *Store, sourceID, mode string, wanted func() bool) {
 	log.Printf("drain: starting on %s mode=%s", sourceID, mode)
-	vms := store.GetVMs(sourceID)
-	for _, vm := range vms {
-		if string(vm.State) != "running" && mode == "live" {
+	for _, planned := range store.GetVMs(sourceID) {
+		for wanted() && ctx.Err() == nil && store.migratingFrom(sourceID) {
+			select {
+			case <-ctx.Done():
+			case <-time.After(drainWait):
+			}
+		}
+		if ctx.Err() != nil || !wanted() {
+			log.Printf("drain: %s ended early, the remaining VMs stay", sourceID)
+			return
+		}
+		// It can have moved, stopped or been deleted since the drain began.
+		var vm *models.VM
+		for _, now := range store.GetVMs(sourceID) {
+			if now.UUID == planned.UUID {
+				vm = now
+			}
+		}
+		if vm == nil || string(vm.State) != "running" && mode == "live" {
 			continue
 		}
 		target, placementReason := pickDrainTargetReason(store, sourceID, vm)
@@ -107,6 +155,9 @@ func drainHost(ctx context.Context, store *Store, sourceID, mode, actorID string
 			continue
 		}
 		if err := drainOneVM(ctx, store, sourceID, vm, target, mode); err != nil {
+			if ctx.Err() != nil {
+				continue // the server stops, which says nothing about the VM
+			}
 			log.Printf("drain: %s → %s failed: %v", vm.Name, target.ID, err)
 			auditSystem(store, AuditMigrationStart, "vm/"+vm.UUID, map[string]string{
 				"reason": "drain", "source": sourceID, "dest": target.ID, "mode": mode,
@@ -312,7 +363,20 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		finalizeMigration(store, rec, "failed", "agent unreachable: "+err.Error())
+		if neverSent(err) {
+			finalizeMigration(store, rec, "failed", "agent unreachable: "+err.Error())
+			return err
+		}
+		// The agent goes on without us. If it is the server that stops, the
+		// record stays, and the next start follows it.
+		log.Printf("drain: %s: lost the agent's answer, following its status: %v", vm.Name, err)
+		followMigrations(ctx, store, rec)
+		if rec.Status == "complete" {
+			return nil
+		}
+		if rec.Error != "" {
+			return errors.New(rec.Error)
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -399,6 +463,7 @@ func (s *Store) SetHostMaintenance(hostID string, on bool, actor, reason string)
 		h.MaintenanceBy = actor
 		h.MaintenanceReason = reason
 	} else {
+		delete(s.drains, hostID)
 		h.MaintenanceEnteredAt = time.Time{}
 		h.MaintenanceBy = ""
 		h.MaintenanceReason = ""
