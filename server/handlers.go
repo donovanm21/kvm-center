@@ -1177,7 +1177,7 @@ func kvmToolsBinaryURL(r *http.Request, guestOS string) string {
 		return env
 	}
 	scheme := "http"
-	if r.TLS != nil {
+	if browserUsesTLS(r) {
 		scheme = "https"
 	}
 	binary := "kvm-tools-linux-amd64"

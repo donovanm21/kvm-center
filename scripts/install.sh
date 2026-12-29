@@ -682,6 +682,9 @@ install_tools() {
   fi
   mv -f "${target}.new" "$target"
   info "Binary installed to $target"
+  # Updates are accepted from the server whose key is stored here. Installing
+  # again trusts the given server, also after it was moved or set up anew.
+  rm -f "$install_dir/server-key"
 
   # DMI UUID sanity.
   if [[ -r /sys/class/dmi/id/product_uuid ]]; then

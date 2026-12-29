@@ -72,11 +72,27 @@ The PowerShell installer:
 
 ## Self-update behaviour
 
-The server publishes the canonical kvm-tools binary at
-`/downloads/kvm-tools-{linux,windows}-{amd64,arm64}{,.exe}`. On
-each telemetry tick, the agent compares its embedded version
-string to the server's; if newer, it downloads, swaps, and
-relaunches.
+An update starts when an administrator requests it on the kvm-tools page. The
+answer to the guest's next report then names the binary, and the guest
+downloads, checks, swaps and relaunches it.
+
+The guest installs a binary only if the server signed it. At its first contact
+after installation it stores the server's public key in `server-key` beside the
+program (`/opt/kvm-tools/`, `C:\Program Files\kvm-tools\`). From then on
+another server cannot replace the program, even where the TLS certificate is not
+checked. After *Rotate* for the grant signing key the guest follows by itself:
+each key signs the next one.
+
+- The first contact is trusted as it is. To avoid that, write the server's key
+  (`pubkey_hex` from `/api/migrations/grant-pubkey`, read on the server itself)
+  into `server-key` before the first start.
+- If the server is set up anew without its `ca/` directory, guests refuse its
+  updates. Run the installer again in the guest, or delete `server-key` and
+  restart the service.
+- Versions before this check install the next update without it. They are
+  protected after that update.
+
+How the program is replaced:
 
 - **Linux:** rename-over works; `os.Exit(0)` and systemd
   re-spawns. Sub-second downtime.
@@ -90,8 +106,9 @@ relaunches.
 
 The telemetry tick is 30 s by default; downloads take a few
 seconds; systemd restart adds another 1–2 s. Wait a minute. If it
-still hasn't rotated, check `journalctl -u kvm-tools -n 50` for
-download or signature errors.
+still hasn't rotated, check `/var/log/kvm-tools.log` for download or
+signature errors. "The server has another key" means that the server was
+replaced or set up anew: see above.
 
 ### Windows: agent stuck on the old version, task State is Ready
 
