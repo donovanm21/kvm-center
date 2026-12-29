@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -73,7 +74,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 
 	var created []string
 	return offlineMove{
-		vmName: vmName, finalName: finalVMName, log: logStep,
+		vmName: vmName, finalName: finalVMName, log: logStep, discardSnapshots: opts.DiscardSnapshots,
 		stopTimeout: time.Minute,
 		dst:         dst, undo: undo,
 		send: func(d migrationDisk, copyPath string) (migrationDisk, error) {
@@ -81,7 +82,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 			if err != nil {
 				return d, err
 			}
-			volume, err := createVolume(undo, pool, finalVMName+"-"+d.Dev, size)
+			volume, err := createVolume(undo, pool, finalVMName+"-"+d.Dev, "qcow2", size)
 			if err != nil {
 				return d, err
 			}
@@ -91,6 +92,21 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 				return d, fmt.Errorf("vol-upload %s: %w", d.Dev, err)
 			}
 			return migrationDisk{d.Dev, poolPath + "/" + volume, "qcow2"}, nil
+		},
+		sendNVRAM: func(path string) (string, error) {
+			fi, err := os.Stat(path)
+			if err != nil {
+				return "", err
+			}
+			volume, err := createVolume(undo, pool, finalVMName+"-nvram", "raw", uint64(fi.Size()))
+			if err != nil {
+				return "", err
+			}
+			created = append(created, volume)
+			if _, err := dst("vol-upload", "--pool", pool, volume, path); err != nil {
+				return "", fmt.Errorf("vol-upload: %w", err)
+			}
+			return poolPath + "/" + volume, nil
 		},
 		discard: func() {
 			for _, volume := range created {

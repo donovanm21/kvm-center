@@ -23,6 +23,23 @@ Before the VM is stopped, the agent checks that it can be moved:
   copied;
 - the target has no other VM with the same name.
 
+It also refuses what it would lose:
+
+- snapshots, because they are inside the disk file and are not
+  converted. The Migrate modal warns about them and then goes on;
+  `kvmctl` needs `--discard-snapshots`, the API
+  `discard_snapshots=true`. An offline drain leaves such VMs on their
+  host;
+- a virtual TPM, whose keys cannot be sent to another host. Migrate
+  such a VM live.
+
+UEFI variables (boot entries, Secure Boot keys) are copied into the
+storage pool of the disks. The autostart setting is kept, also by a
+live migration.
+
+After a live migration that copied the storage, the old disk files stay
+on the source host. Delete them there when you no longer need them.
+
 Existing files on the target are never replaced. If a disk name is
 taken, the new disk gets a number, such as `web-vda-2.qcow2`.
 

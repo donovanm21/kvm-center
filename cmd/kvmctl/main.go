@@ -276,14 +276,15 @@ func cmdVM(args []string) int {
 		fs := flag.NewFlagSet("migrate", flag.ExitOnError)
 		to := fs.String("to", "", "destination host id")
 		mode := fs.String("mode", "live", "live|offline")
+		discard := fs.Bool("discard-snapshots", false, "offline: migrate although the VM's snapshots are lost")
 		_ = fs.Parse(rest)
 		if *to == "" {
 			fmt.Fprintln(os.Stderr, "--to required")
 			return 1
 		}
 		// The two modes differ in what happens to the VM, so do not guess.
-		if fs.NArg() > 0 || (*mode != "live" && *mode != "offline") {
-			fmt.Fprintln(os.Stderr, "usage: kvmctl vm migrate <uuid> --to <host> [--mode live|offline]")
+		if fs.NArg() > 0 || (*mode != "live" && *mode != "offline") || (*discard && *mode != "offline") {
+			fmt.Fprintln(os.Stderr, "usage: kvmctl vm migrate <uuid> --to <host> [--mode live | --mode offline [--discard-snapshots]]")
 			return 1
 		}
 		destIP, err := lookupHostIP(cfg, *to)
@@ -296,7 +297,11 @@ func cmdVM(args []string) int {
 		} else {
 			body["action"] = "MIGRATE"
 		}
-		body["params"] = map[string]string{"destination": destIP}
+		params := map[string]string{"destination": destIP}
+		if *discard {
+			params["discard_snapshots"] = "true"
+		}
+		body["params"] = params
 	default:
 		fmt.Fprintln(os.Stderr, "unknown vm action:", action)
 		return 1

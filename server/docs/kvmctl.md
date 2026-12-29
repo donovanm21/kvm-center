@@ -65,7 +65,7 @@ Subsequent commands read it automatically. `kvmctl logout` removes it.
 - `kvmctl vm stop <uuid>`
 - `kvmctl vm restart <uuid>`
 - `kvmctl vm forcestop <uuid>`
-- `kvmctl vm migrate <uuid> --to <host_id> [--mode live|offline]`
+- `kvmctl vm migrate <uuid> --to <host_id> [--mode live|offline] [--discard-snapshots]`
 
 ### Snapshots
 

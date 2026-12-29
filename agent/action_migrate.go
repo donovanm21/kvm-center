@@ -90,6 +90,8 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	if !check() {
 		return
 	}
+	// The flag is not part of the definition, so libvirt does not take it along.
+	autostart, autostartErr := startsWithHost(vmTarget)
 	setLiveMigrateActive(req.Params["migration_id"], vmTarget, dest, true)
 	out, err := migrate(args, req.Params["migration_id"], vmTarget, dest)
 	setLiveMigrateActive(req.Params["migration_id"], vmTarget, dest, false)
@@ -105,7 +107,18 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	// noisy as a toast in the SPA — collapse to a clean summary.
 	// gRPC frames already carried granular progress.
 	log.Printf("command ok: MIGRATE vm=%s (virsh progress lines suppressed in response)", vmTarget)
-	respond(w, true, "live migration completed")
+	done := "live migration completed"
+	if autostart {
+		_, autostartErr = tlsVirsh(context.Background(), uri)("autostart", vmTarget)
+	}
+	if autostartErr != nil {
+		log.Printf("migrate: autostart of %s: %v", vmTarget, autostartErr)
+		done += "; check the VM's autostart setting, it could not be carried over"
+	}
+	if req.Params["copy_storage"] == "true" {
+		done += "; the old disk files are still on the source host"
+	}
+	respond(w, true, done)
 }
 
 // handleOfflineMigrate kicks the async offline-migrate worker and
@@ -141,6 +154,8 @@ func handleOfflineMigrateWithStarter(w http.ResponseWriter, req models.CommandRe
 		TargetPool:    req.Params["target_pool"],
 		NewVMName:     req.Params["new_vm_name"],
 		RegenerateMAC: req.Params["regenerate_mac"] == "true",
+
+		DiscardSnapshots: req.Params["discard_snapshots"] == "true",
 	}
 	log.Printf("command: offline-migrate vm=%s → %s keep_raw=%v transport=%s pool=%q rename=%q regen_mac=%v (async)",
 		vmTarget, dest, keepRaw, req.Params["migration_transport"], opts.TargetPool, opts.NewVMName, opts.RegenerateMAC)

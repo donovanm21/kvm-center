@@ -259,6 +259,8 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
       params.copy_storage = copyStorage ? 'true' : 'false';
     } else {
       params.keep_raw = keepRaw ? 'true' : 'false';
+      // The checks above say that they will be lost.
+      if (vm.snapshot_count > 0) params.discard_snapshots = 'true';
     }
     // Operator-pinned transport. Empty string = let the server auto-
     // pick based on host mTLS-readiness.
