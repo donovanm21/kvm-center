@@ -73,9 +73,19 @@ Git SHA against a clean committed candidate. Dirty trees are rejected, and
 the fixture freezes/rechecks revision and cleanliness around the build and run.
 Browser retries are zero; a flaky retry cannot
 hide a failure. Cleanup stops the server, drops only the random fixture DB,
-and removes generated CA/private keys and binaries; logs remain in the printed
-fixture directory. Review traces before sharing because they can contain
-session information, even though fixture accounts contain no production data.
+and removes generated CA/private keys and binaries.
+
+The printed evidence directory has two parts. `browser/` holds the report and,
+for failed tests, screenshots, videos and traces in `attachments/`;
+`browser-results.json` names them relative to itself. `fixture/` holds the
+server and seed logs and a report of the stage the run ended in, its original
+exit status, and whether the server stopped and the database was removed. It
+is also written when the run fails before the first test. Session cookies, API
+tokens and the fixture password are redacted in text files and inside traces,
+and a file with a private key is removed. Pictures are kept as they are: they
+show synthetic data only. `scripts/check-browser-evidence.py` fails a test on
+purpose and checks that what CI uploads is complete and clean. The unredacted
+logs stay in the printed fixture directory on the machine that ran it.
 
 If MongoDB is unavailable, `KVMC_TEST_BACKEND=json scripts/run-browser-fixture.sh`
 uses a new private JSON file instead. The report labels the backend `json` and
