@@ -66,6 +66,8 @@ services:
       # Public URL seeds Features.PublicURL on first boot. Once an admin
       # saves a value in Settings → General, the env is ignored.
       - KVM_CENTER_PUBLIC_URL=${KVM_CENTER_PUBLIC_URL:-}
+      # 1 for one start: new password for the account "admin", see docs/troubleshooting.
+      - KVM_CENTER_RECOVERY_ADMIN=${KVM_CENTER_RECOVERY_ADMIN:-}
       - KVM_CENTER_DATA=/var/lib/kvm-center/data.json
       # v5.1+: point the server at the compose-local Mongo. First boot
       # migrates the legacy JSON store into the Mongo database and

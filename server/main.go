@@ -72,6 +72,7 @@ func main() {
 	disableTLS := flag.Bool("no-tls", envOrDefault("KVM_CENTER_NO_TLS", "") == "1", "run plain HTTP only (skip cert bootstrap)")
 	dataFile := flag.String("data", envOrDefault("KVM_CENTER_DATA", "/var/lib/kvm-center/data.json"), "JSON persistence file")
 	caDir := flag.String("ca-dir", envOrDefault("KVM_CENTER_CA_DIR", "/var/lib/kvm-center/ca"), "directory for the cluster CA cert + private key (auto-generated on first boot)")
+	recoveryAdmin := flag.Bool("recovery-admin", envOrDefault("KVM_CENTER_RECOVERY_ADMIN", "") == "1", "for a lost administrator password: set a new password for the account admin at the start and print it")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	graceful := flag.Bool("graceful-shutdown", false, "opt in to bounded persistence drain; requires exclusive backend writer ownership")
 	historyEnabled := flag.Bool("performance-history", false, "collect bounded 48-hour host history (64 hosts maximum); requires compatible backup/rollback plan")
@@ -120,6 +121,9 @@ func main() {
 		log.Fatalf("backend startup: %v", err)
 	}
 	log.Printf("backend: using %s", backend.Name())
+	if *recoveryAdmin {
+		runAdminRecovery(store)
+	}
 	store.mu.Lock()
 	store.historyEnabled = *historyEnabled
 	store.mu.Unlock()
