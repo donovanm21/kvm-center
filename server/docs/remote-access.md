@@ -25,7 +25,7 @@ VLAN.
   VLAN. None of those should ever route off-LAN. The VM console
   WebSocket is server-proxied on `:8190`, so publishing `:8081`
   is never required for consoles — see "VM console access" in
-  [Authentication](authentication.md) for the full control stack.
+  [Authentication](/docs/authentication) for the full control stack.
 
 ## Recommended topologies
 
@@ -147,7 +147,7 @@ http:
 
 Traefik forwards the standard `X-Forwarded-*` set by default; no extra middleware required for header pass-through. For audit-IP accuracy add the proxy's source CIDR to `KVM_CENTER_TRUSTED_PROXIES`.
 
-kvm-center's built-in IdP (OIDC, SAML, LDAP — see [Authentication](authentication.md)) can also sit directly in front; use that when you don't want a separate edge proxy.
+kvm-center's built-in IdP (OIDC, SAML, LDAP — see [Authentication](/docs/authentication)) can also sit directly in front; use that when you don't want a separate edge proxy.
 
 ### Larger / regulated — bastion + Zero Trust gateway
 
