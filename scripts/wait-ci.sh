@@ -8,7 +8,7 @@
 # notification banner is unambiguous.
 #
 # Usage:
-#   GITEA_USER=jeff GITEA_PASS=Access2Git \
+#   GITEA_USER=… GITEA_PASS=… \
 #     scripts/wait-ci.sh release/v5.60.7
 #
 #   # or with an explicit commit SHA:
