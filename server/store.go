@@ -210,6 +210,9 @@ type Store struct {
 	// refusedReports holds, per host, why its last report was refused although
 	// the host may send it. System Health shows it: the host looks offline.
 	refusedReports map[string]refusedReport
+	// libvirtErrors holds, per host, why its last report came without VMs and
+	// storage pools. The inventory then keeps the last known ones.
+	libvirtErrors map[string]string
 	// drains names the one drain per host that may go on; see beginDrain.
 	drains map[string]*int
 	// hostOnlinePrev mirrors the same idea for hosts so we only fire
@@ -473,6 +476,15 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 		host.SSHHostKeys = append(host.SSHHostKeys[:0], p.SSHHostKeys...)
 	}
 
+	if p.LibvirtError == "" {
+		delete(s.libvirtErrors, p.HostID)
+	} else {
+		if s.libvirtErrors == nil {
+			s.libvirtErrors = map[string]string{}
+		}
+		s.libvirtErrors[p.HostID] = p.LibvirtError[:min(len(p.LibvirtError), 300)]
+	}
+
 	// Stamp host_id onto VMs coming from agent (it may omit it).
 	vms := make([]*models.VM, len(p.VMs))
 	type stateTransition struct {
@@ -513,8 +525,10 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 			s.vmStatePrev[key] = v.State
 		}
 	}
-	s.vms[p.HostID] = vms
-	host.VMCount = len(vms)
+	if p.LibvirtError == "" {
+		s.vms[p.HostID] = vms
+		host.VMCount = len(vms)
+	}
 
 	pools := make([]*models.StoragePool, len(p.Storage))
 	for i := range p.Storage {
@@ -522,7 +536,11 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 		pool.HostID = p.HostID
 		pools[i] = &pool
 	}
-	s.storage[p.HostID] = pools
+	if p.LibvirtError == "" {
+		s.storage[p.HostID] = pools
+	} else {
+		pools = s.storage[p.HostID]
+	}
 	// Mark this host as online for the offline-recovery edge detector.
 	wasOnline, knownHost := s.hostOnlinePrev[p.HostID]
 	s.hostOnlinePrev[p.HostID] = true

@@ -59,7 +59,11 @@ func storageBrowseAllowedRoots() []string {
 	for _, d := range defaultBrowseRoots {
 		add(d)
 	}
-	for _, p := range listStoragePools() {
+	pools, err := listStoragePools()
+	if err != nil {
+		log.Printf("storage browser: only the default folders are allowed now: %v", err)
+	}
+	for _, p := range pools {
 		add(p.Path)
 	}
 	return roots

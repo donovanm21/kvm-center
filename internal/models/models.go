@@ -537,6 +537,8 @@ type TelemetryPayload struct {
 	VMs          []VM          `json:"vms"`
 	Storage      []StoragePool `json:"storage"`
 	Timestamp    time.Time     `json:"timestamp"`
+	// LibvirtError says why VMs and Storage are missing in this report.
+	LibvirtError string `json:"libvirt_error,omitempty"`
 
 	// Host hardware (collected once or on change).
 	CPUModel       string          `json:"cpu_model,omitempty"`

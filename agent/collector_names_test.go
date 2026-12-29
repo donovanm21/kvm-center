@@ -32,9 +32,9 @@ esac
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
-	vms := listVMs()
-	if len(vms) != 2 {
-		t.Fatalf("%d VMs: %+v", len(vms), vms)
+	vms, err := listVMs()
+	if err != nil || len(vms) != 2 {
+		t.Fatalf("%d VMs: %+v, %v", len(vms), vms, err)
 	}
 	for i, want := range []models.VM{
 		{Name: "web", UUID: "11111111-1111-4111-8111-111111111111", State: models.VMRunning},
@@ -45,9 +45,9 @@ esac
 		}
 	}
 
-	pools := listStoragePools()
-	if len(pools) != 2 {
-		t.Fatalf("%d pools: %+v", len(pools), pools)
+	pools, err := listStoragePools()
+	if err != nil || len(pools) != 2 {
+		t.Fatalf("%d pools: %+v, %v", len(pools), pools, err)
 	}
 	for i, want := range []models.StoragePool{
 		{Name: "default", State: "running", PoolType: "dir", Path: "/a", CapacityGB: 2},

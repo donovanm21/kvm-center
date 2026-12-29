@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -230,7 +231,13 @@ func initHTTPClient(serverURL string) {
 	}
 }
 
+// sendTelemetryMu keeps the reports in order. The ticker and the watcher for
+// state changes both send them.
+var sendTelemetryMu sync.Mutex
+
 func sendTelemetry(serverURL string, agentPort int) {
+	sendTelemetryMu.Lock()
+	defer sendTelemetryMu.Unlock()
 	payload := CollectTelemetry(agentPort)
 
 	data, err := json.Marshal(payload)
