@@ -42,11 +42,6 @@ func TestPatchDomainXML_CPUMode(t *testing.T) {
 			wantContain: []string{"mode='host-passthrough'", "check='none'", "migratable='on'"},
 		},
 		{
-			mode:        "custom",
-			wantContain: []string{"mode='custom'", "match='exact'", "check='partial'"},
-			wantReject:  []string{"migratable='on'"},
-		},
-		{
 			mode:        "host-model",
 			wantContain: []string{"mode='host-model'", "check='partial'"},
 			wantReject:  []string{"migratable='on'"},
@@ -166,5 +161,53 @@ func TestContainsEditRecognisesBothQuoteStyles(t *testing.T) {
 	}
 	if !containsEdit(double, "cpu_mode", "custom") {
 		t.Error("containsEdit missed double-quoted cpu_mode")
+	}
+}
+
+// libvirt puts <cputune> before <cpu>.
+func TestCPUModeOfAVMWithCPUTuning(t *testing.T) {
+	in := strings.Replace(sampleDomainXML, "  <os>", "  <cputune>\n    <shares>512</shares>\n  </cputune>\n  <os>", 1)
+	out, err := patchDomainXML(in, map[string]string{"cpu_mode": "host-passthrough"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "<cpu mode='host-passthrough' check='none' migratable='on'>") || !strings.Contains(out, "<cputune>\n    <shares>512") {
+		t.Error(out)
+	}
+}
+
+// "check attribute specified for CPU with no model", says libvirt.
+func TestCustomCPUModeNeedsAModel(t *testing.T) {
+	for _, in := range []string{sampleDomainXML, "<domain><cpu mode='host-model'/><devices><video><model type='vga'/></video></devices></domain>"} {
+		if out, err := patchDomainXML(in, map[string]string{"cpu_mode": "custom"}); err == nil || !strings.Contains(err.Error(), "needs a CPU model") {
+			t.Errorf("%v: %s", err, out)
+		}
+	}
+	in := strings.Replace(sampleDomainXML, "    <topology", "    <model fallback='allow'>Haswell</model>\n    <topology", 1)
+	out, err := patchDomainXML(in, map[string]string{"cpu_mode": "custom"})
+	if err != nil || !strings.Contains(out, "<cpu mode='custom' match='exact' check='partial'>") {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// "ram attribute only supported for video type qxl", says libvirt.
+func TestVideoModelLeavesItsMemorySizesBehind(t *testing.T) {
+	const qxl = "<video>\n      <model type='qxl' ram='65536' vram='65536' vram64=\"0\" vgamem='16384' heads='1' primary='yes'/>"
+	in := strings.Replace(sampleDomainXML, "<video>\n      <model type='virtio' heads='1' primary='yes'/>", qxl, 1)
+	if !strings.Contains(in, qxl) {
+		t.Fatal("sample changed")
+	}
+	out, err := patchDomainXML(in, map[string]string{"video_model": "virtio"})
+	if err != nil || out != sampleDomainXML {
+		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// libvirt refuses <boot dev> beside the boot order of a device.
+func TestBootDeviceOfAVMWithDeviceOrder(t *testing.T) {
+	in := strings.Replace(sampleDomainXML, "    <boot dev='hd'/>\n    <boot dev='cdrom'/>\n", "", 1)
+	in = strings.Replace(in, "    <video>", "    <disk type='file' device='disk'><boot order='1'/></disk>\n    <video>", 1)
+	if _, err := patchDomainXML(in, map[string]string{"boot_dev": "cdrom"}); err == nil || !strings.Contains(err.Error(), "sets the boot order on its disks") {
+		t.Error(err)
 	}
 }
