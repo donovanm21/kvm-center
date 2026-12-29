@@ -98,7 +98,7 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	setLiveMigrateActive(req.Params["migration_id"], vmTarget, dest, false)
 
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
+		msg := strings.TrimSpace(progressLine.ReplaceAllString(string(out), ""))
 		log.Printf("command failed: MIGRATE: %v — %s", err, msg)
 		respond(w, false, explainLiveFailure(msg))
 		return
@@ -174,6 +174,8 @@ func readLiveMigrationState(ctx context.Context, target string) (string, error) 
 	return strings.TrimSpace(string(out)), err
 }
 
+var progressLine = regexp.MustCompile(`(?m)^Migration: \[.*\]\s*$`)
+
 var missingPoolPath = regexp.MustCompile(`no storage pool with matching target path '([^']*)'`)
 
 // explainLiveFailure puts what to do before the libvirt errors that users meet
@@ -184,6 +186,9 @@ func explainLiveFailure(msg string) string {
 	}
 	if strings.Contains(msg, "Migration without shared storage is unsafe") {
 		return "The VM's disks are on its own host. Turn on copying the storage (copy_storage=true, in kvmctl --copy-storage). (" + msg + ")"
+	}
+	if strings.Contains(msg, "canceled by client") {
+		return "Cancelled. The VM stays on its host. (" + msg + ")"
 	}
 	return msg
 }

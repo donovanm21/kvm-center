@@ -249,7 +249,7 @@ func reconcileOne(ctx context.Context, store *Store, client reconcileHTTPDoer, e
 		// from admission. Do not route through finalizeMigration: the command
 		// outcome above already contains the agent's exact status and message.
 		if e.Action == "MIGRATE" {
-			for _, migration := range store.GetMigrations() {
+			for _, migration := range store.followedMigrations() {
 				if migration.RequestID == e.RequestID && migration.Mode == "live" && migration.Status == "running" {
 					status := "failed"
 					if parsed.Outcome == "success" {

@@ -28,6 +28,7 @@ func oidcSignIn(t *testing.T, s *Store, p *models.IdentityProvider, claims map[s
 		json.NewEncoder(w).Encode(claims)
 	}))
 	defer idp.Close()
+	s.saveWG.Wait() // p can be in the store, which may still be saving
 	p.Enabled, p.ClientID = true, "synthetic"
 	p.AuthURL, p.TokenURL, p.UserinfoURL = idp.URL+"/auth", idp.URL+"/token", idp.URL+"/userinfo"
 	if p.ID == "" {

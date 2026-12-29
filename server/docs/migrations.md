@@ -132,10 +132,16 @@ synchronous on the agent; offline runs async and the server polls
 
 The Migrations view's Cancel button issues a graceful abort:
 
-- Live: `virsh domjobabort <vm>` on the source.
+- Live: `virsh domjobabort <vm>` on the source, where the VM goes on
+  running.
 - Offline: the agent honours a context cancel at every step and
   rolls back (deletes transferred disks, restarts the source VM if
   we'd already shut it down).
+
+The migration is shown as running until the agent reports its end. If
+the request came too late, it is completed all the same. An agent that
+cannot cancel, or does not know how to cancel a live migration, says so;
+update such an agent.
 
 ## Troubleshooting
 

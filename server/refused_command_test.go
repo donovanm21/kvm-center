@@ -87,6 +87,43 @@ func TestCancellationsEscapeTheirTarget(t *testing.T) {
 	}
 }
 
+// A cancelled migration ends when the agent says so, and not before: libvirt
+// can have finished it, and an older agent cannot cancel a live one.
+func TestCancelledMigrationEndsWithTheAgent(t *testing.T) {
+	for label, c := range map[string]struct {
+		mode   string
+		code   int
+		answer string
+		want   int
+		phase  string
+	}{
+		"live":            {"live", 200, `{"status":"cancelling","offline":false}`, 200, "cancelling"},
+		"offline":         {"offline", 200, `{"status":"cancelling","offline":true}`, 200, "cancelling"},
+		"live, old agent": {"live", 200, `{"status":"cancelling","offline":true}`, 409, "transfer"},
+		"refused":         {"live", 409, `{"error":"no job is active"}`, 409, "transfer"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			s, _ := migrationFixture(t)
+			agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(c.code)
+				_, _ = w.Write([]byte(c.answer))
+			}))
+			defer agent.Close()
+			_, port, _ := net.SplitHostPort(agent.Listener.Addr().String())
+			s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
+			s.AddMigration(&models.MigrationRecord{ID: "m", VMName: "web", SourceHost: "source", Mode: c.mode, Status: "running", Phase: "transfer"})
+			w := httptest.NewRecorder()
+			handleCancelMigration(s)(w, httptest.NewRequest(http.MethodPost, "/api/migrations/cancel?id=m", nil))
+			if m := s.GetMigrations()[0]; w.Code != c.want || m.Status != "running" || m.Phase != c.phase {
+				t.Errorf("%d %s; the record is %s, phase %s", w.Code, w.Body, m.Status, m.Phase)
+			}
+			if label == "refused" && !strings.Contains(w.Body.String(), `"no job is active"`) {
+				t.Errorf("answer %s", w.Body)
+			}
+		})
+	}
+}
+
 // The agent goes on when the server is restarted, so what began must be in
 // the data file at once and not only when the timer saves it.
 func TestRestartKeepsAMigrationThatJustBegan(t *testing.T) {
@@ -146,5 +183,32 @@ func TestRestartKeepsAMigrationThatJustBegan(t *testing.T) {
 	s.mu.Unlock()
 	if w := command("1", "source", "fixture-uuid", "START"); w.Code != http.StatusOK || !strings.Contains(before, "START") {
 		t.Errorf("%d %s, in the file during the command: %q", w.Code, w.Body, before)
+	}
+}
+
+func TestMigrationRecordsAreReadWhileTheyChange(t *testing.T) {
+	s := newTestStore(t)
+	rec := &models.MigrationRecord{ID: "m", VMName: "web", SourceHost: "a", Status: "running"}
+	s.AddMigration(rec)
+	s.GetMigrations()[0].Status = "complete"
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 200 {
+			s.UpdateMigrationProgress(rec, "transfer", i, strconv.Itoa(i))
+		}
+	}()
+	for range 200 {
+		handleGetMigrations(s)(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/migrations", nil))
+	}
+	<-done
+	if m := s.GetMigrations()[0]; m.Status != "running" || m.Progress != 199 {
+		t.Errorf("%+v", m)
+	}
+	// A report that arrives after the end changes nothing.
+	s.FinalizeMigration(rec, "complete", "arrived")
+	s.UpdateMigrationProgress(rec, "transfer", 50, "late")
+	if m := s.GetMigrations()[0]; m.Phase != "complete" || m.Progress != 100 || m.Detail != "arrived" {
+		t.Errorf("after the end: %+v", m)
 	}
 }

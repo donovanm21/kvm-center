@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"kvm-center/internal/models"
@@ -81,6 +82,10 @@ func (s *Store) UpdateMigrationProgress(rec *models.MigrationRecord, phase strin
 		return
 	}
 	s.mu.Lock()
+	if isTerminalMigration(rec.Status) { // a late report
+		s.mu.Unlock()
+		return
+	}
 	rec.Phase = phase
 	rec.Progress = progress
 	rec.Detail = detail
@@ -205,20 +210,54 @@ func trimMigrations(s []*models.MigrationRecord, cap int) []*models.MigrationRec
 	return out
 }
 
+// markCancelling shows that an operator has cancelled a running migration. The
+// next progress report replaces it.
+func (s *Store) markCancelling(rec *models.MigrationRecord) {
+	s.mu.Lock()
+	if isTerminalMigration(rec.Status) {
+		s.mu.Unlock()
+		return
+	}
+	rec.Phase, rec.Detail = "cancelling", "Cancelled by an operator; the VM stays on its host"
+	s.mu.Unlock()
+	s.hub.Publish(EventMigration, map[string]any{"id": rec.ID, "status": "running"})
+}
+
 func (s *Store) migrationRunning(rec *models.MigrationRecord) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return !isTerminalMigration(rec.Status)
 }
 
-// GetMigrations returns all migration records, newest first.
+// GetMigrations returns copies of all migration records, newest first.
 func (s *Store) GetMigrations() []*models.MigrationRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]*models.MigrationRecord, len(s.migrations))
-	copy(out, s.migrations)
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+	out := make([]*models.MigrationRecord, 0, len(s.migrations))
+	for _, m := range slices.Backward(s.migrations) {
+		if m != nil {
+			cp := *m
+			out = append(out, &cp)
+		}
 	}
 	return out
+}
+
+// followedMigrations returns the records themselves, for code that ends or
+// updates them. Their fields change under the store's lock: change them only
+// through the store.
+func (s *Store) followedMigrations() []*models.MigrationRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.migrations)
+}
+
+// migrationByID returns the record itself, see followedMigrations, or nil.
+func (s *Store) migrationByID(id string) *models.MigrationRecord {
+	for _, m := range s.followedMigrations() {
+		if m != nil && m.ID == id {
+			return m
+		}
+	}
+	return nil
 }

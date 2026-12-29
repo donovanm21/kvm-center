@@ -1587,9 +1587,8 @@ func handleVMCreate(store *Store) http.HandlerFunc {
 // abort the in-flight migration. For offline migrations the agent's
 // goroutine observes the cancelled context, breaks out of its current
 // step, and falls through rollback() which restores the source VM. For
-// live migrations we send `virsh domjobabort` to the source as a best-
-// effort cancel — virsh aborts the in-flight migration and resumes
-// execution on the source. Once the cleanup phase has begun the source
+// live migrations the agent runs `virsh domjobabort`: the VM goes on
+// running on the source. Once the cleanup phase has begun the source
 // disks are gone; we refuse to cancel past that point.
 func handleCancelMigration(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -1602,17 +1601,14 @@ func handleCancelMigration(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "id query param required")
 			return
 		}
-		var rec *models.MigrationRecord
-		for _, m := range store.GetMigrations() {
-			if m.ID == id {
-				rec = m
-				break
-			}
-		}
-		if rec == nil {
+		record := store.migrationByID(id)
+		if record == nil {
 			writeError(w, http.StatusNotFound, "migration not found")
 			return
 		}
+		store.mu.RLock()
+		rec := *record
+		store.mu.RUnlock()
 		if rec.Status != "running" {
 			writeError(w, http.StatusConflict, "migration is not running (status="+rec.Status+")")
 			return
@@ -1627,32 +1623,36 @@ func handleCancelMigration(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "source agent unreachable")
 			return
 		}
-		// Update record so the SSE clients see the cancelling state
-		// immediately — the poller will overwrite once the rollback
-		// completes (status → failed, error → "cancelled by operator").
-		rec.Phase = "cancelling"
-		rec.Detail = "Operator requested cancel — rolling back…"
-		store.AddMigration(rec)
-
-		audit(store, r, AuditMigrationCancel, "migration/"+id, map[string]string{"vm": rec.VMName, "phase": rec.Phase}, true, "")
+		detail := map[string]string{"vm": rec.VMName, "phase": rec.Phase}
+		refuse := func(status int, msg string) {
+			audit(store, r, AuditMigrationCancel, "migration/"+id, detail, false, msg)
+			writeError(w, status, msg)
+		}
 		endpoint := fmt.Sprintf("http://%s/cancel-migrate?vm=%s", agentAddr, url.QueryEscape(rec.VMName))
-		client := store.newAgentClient(rec.SourceHost, 10*time.Second)
-		resp, err := client.Post(endpoint, "application/json", nil)
+		resp, err := store.newAgentClient(rec.SourceHost, 10*time.Second).Post(endpoint, "application/json", nil)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error())
+			refuse(http.StatusBadGateway, "agent unreachable: "+err.Error())
 			return
 		}
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		// For LIVE migrations the agent's offline migration tracker is
-		// empty (offlineMigrate isn't running) so the agent returns 404
-		// + the best-effort domjobabort path. Either way, finalize the
-		// record as failed/cancelled here so the UI doesn't hang on
-		// "cancelling" forever for live migrations.
-		if rec.Mode == "live" {
-			finalizeMigration(store, rec, "failed", "cancelled by operator (virsh domjobabort)")
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if refusal := agentRefusal(resp.StatusCode, body); refusal != "" {
+			refuse(http.StatusConflict, refusal)
+			return
 		}
-		log.Printf("cancel-migration: %s phase=%s mode=%s — agent: %s", rec.VMName, rec.Phase, rec.Mode, strings.TrimSpace(string(body)))
+		var answer struct {
+			Offline bool `json:"offline"`
+		}
+		if json.Unmarshal(body, &answer) == nil && answer.Offline && rec.Mode == "live" {
+			// Older agents answer this to a live migration, and do nothing.
+			refuse(http.StatusConflict, "the agent on "+rec.SourceHost+" cannot cancel a live migration; update it. The migration goes on")
+			return
+		}
+		// The record ends when the agent says that the migration has: it can
+		// still complete if the request came too late.
+		store.markCancelling(record)
+		audit(store, r, AuditMigrationCancel, "migration/"+id, detail, true, "")
+		log.Printf("cancel-migration: %s phase=%s mode=%s — agent: %s", rec.VMName, detail["phase"], rec.Mode, strings.TrimSpace(string(body)))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		w.Write(body)
@@ -1682,18 +1682,12 @@ func handleForceFailMigration(store *Store) http.HandlerFunc {
 		if reason == "" {
 			reason = "manually failed by operator"
 		}
-		var rec *models.MigrationRecord
-		for _, m := range store.GetMigrations() {
-			if m.ID == id {
-				rec = m
-				break
-			}
-		}
+		rec := store.migrationByID(id)
 		if rec == nil {
 			writeError(w, http.StatusNotFound, "migration not found")
 			return
 		}
-		if isTerminalMigration(rec.Status) {
+		if !store.migrationRunning(rec) {
 			writeError(w, http.StatusConflict, "migration already terminal (status="+rec.Status+")")
 			return
 		}

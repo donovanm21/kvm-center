@@ -287,7 +287,9 @@ func TestTelemetry_ExpiredCertificate(t *testing.T) {
 	if st, _ := h.post(h.enrol("hv01"), report("hv01")); st != 200 {
 		t.Fatal(st)
 	}
+	h.s.mu.Lock()
 	h.s.hypervisorCerts["hv01"].NotAfter = time.Now().Add(-time.Hour)
+	h.s.mu.Unlock()
 	st, out := h.post(nil, report("hv01")) // agents don't send an expired one
 	if st != 200 || out["console_secret"] != nil || !h.s.telemetryUncertified("hv01") || h.s.HostMTLSReady("hv01") {
 		t.Fatalf("status=%d reply=%v", st, out)

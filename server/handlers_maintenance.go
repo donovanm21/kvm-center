@@ -221,12 +221,13 @@ func agentRefusal(status int, body []byte) string {
 	var a struct {
 		Success *bool  `json:"success"`
 		Message string `json:"message"`
+		Error   string `json:"error"`
 	}
 	_ = json.Unmarshal(body, &a)
 	if status < 400 && (a.Success == nil || *a.Success) {
 		return ""
 	}
-	if a.Message == "" {
+	if a.Message = cmp.Or(a.Message, a.Error); a.Message == "" {
 		a.Message = strings.TrimSpace(string(body))
 	}
 	if a.Message == "" {
