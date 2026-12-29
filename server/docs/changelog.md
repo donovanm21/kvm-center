@@ -25,6 +25,7 @@ history for per-commit detail.
 ### Fixed
 - Server Compose services use an init process and a bounded in-process TLS health probe, avoiding external TLS helper processes. Health status alone does not automatically restart an unhealthy container.
 - MongoDB saves replace retained records without clearing the collection first. Obsolete users relinquish usernames needed by recreated identities; retained IDs are never deleted by that cleanup. Saves remain nontransactional across records and collections.
+- Pages no longer present data that is still loading or failed to load as empty or zero: migration history, snapshots, the phone pages, the documentation list, the Metrics and Notifications settings, and the group and user editors. They say what is unavailable, and keep the last known data and unsaved edits when a refresh fails.
 - Backups and JSON persistence retain all control-plane state, including pairing and enrolment credentials, without exposing private fields through API model JSON. Configured security material must be readable before a backup succeeds.
 - Failed persistence writes retain their pending changes for retry; taking a backup no longer consumes pending database updates.
 - Online restore is temporarily disabled to protect live state until a backend-aware transactional restore workflow is available. Offline recovery requires a stopped service and a verified backend-specific plan.

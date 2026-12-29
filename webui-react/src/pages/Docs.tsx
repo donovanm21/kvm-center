@@ -127,6 +127,15 @@ export function Docs() {
           Documentation
         </div>
         {tree.isLoading && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading…</div>}
+        {tree.error && (
+          <div role="alert" style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 12 }}>
+            {tree.data ? 'The list of pages could not be refreshed.' : 'The list of pages failed to load.'}{' '}
+            <button type="button" className="btn-secondary-sm" disabled={tree.isFetching} onClick={() => tree.refetch()}>
+              {tree.isFetching ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
+        {tree.data?.length === 0 && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>No pages.</div>}
         {grouped.map(([section, entries]) => (
           <div key={section} style={{ marginBottom: 18 }}>
             <div style={sectionHeaderStyle}>{section}</div>
