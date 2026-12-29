@@ -13,6 +13,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 interface State {
   err?: Error;
   info?: ErrorInfo;
+  reported?: boolean;
 }
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
@@ -24,8 +25,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 
   componentDidCatch(err: Error, info: ErrorInfo) {
     this.setState({ err, info });
-    // Best-effort report. If the API is itself broken, the network
-    // failure is logged to the console and we don't loop.
+    // Best-effort report. The panel says so only when the server took it.
     void fetch('/api/client-error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -36,13 +36,13 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
         url: window.location.href,
         user_agent: navigator.userAgent,
       }),
-    }).catch(() => {
+    }).then((res) => this.setState({ reported: res.ok })).catch(() => {
       // Swallow — the visible recovery panel is the user-facing signal.
     });
   }
 
   reset = () => {
-    this.setState({ err: undefined, info: undefined });
+    this.setState({ err: undefined, info: undefined, reported: undefined });
     // Hard navigation back to root: even if the broken render-tree
     // survives setState (it shouldn't), a top-of-stack navigation
     // forces a full reload of the SPA bundle.
@@ -58,7 +58,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
             Something went wrong on this page.
           </h1>
           <p style={{ marginTop: 12, color: 'var(--text-muted)' }}>
-            kvm-center hit an unexpected error and stopped rendering. Your data is unaffected — only this view is disrupted. The error has been reported to the server log; you can reset to the dashboard or reload the tab.
+            kvm-center hit an unexpected error and stopped rendering. Your data is unaffected — only this view is disrupted. {this.state.reported && 'The error has been reported to the server log. '}You can reset to the dashboard or reload the tab.
           </p>
           <pre style={preStyle}>{this.state.err.message}</pre>
           <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
