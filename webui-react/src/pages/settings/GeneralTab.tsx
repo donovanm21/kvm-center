@@ -60,7 +60,7 @@ export function GeneralTab() {
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>{r.label}</div>
                 <div style={helpStyle}>{r.help}</div>
               </div>
-              <Toggle checked={on} disabled={!canEdit || update.isPending} onChange={(v) => toggle(r.key, v)} />
+              <Toggle label={r.label} checked={on} disabled={!canEdit || update.isPending} onChange={(v) => toggle(r.key, v)} />
             </div>
           );
         })}
@@ -78,6 +78,7 @@ export function GeneralTab() {
             </div>
           </div>
           <Toggle
+            label="Strict SSH host-key checking"
             checked={!!features.data?.ssh_strict_host_key_checking}
             disabled={!canEdit || update.isPending}
             onChange={(v) => {
@@ -155,6 +156,7 @@ function PublicURLSection({ canEdit }: { canEdit: boolean }) {
           type="text"
           value={value}
           onChange={e => setValue(e.target.value)}
+          aria-label="Public URL"
           placeholder="https://kvm.example.com"
           disabled={!canEdit}
           style={{ flex: 1, minWidth: 260, padding: '6px 10px', fontSize: 13, background: 'var(--surface-2)', color: 'var(--text-strong)', border: '1px solid var(--border)', borderRadius: 4 }}
@@ -173,11 +175,12 @@ function PublicURLSection({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-function Toggle({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
     <label style={{ position: 'relative', display: 'inline-block', width: 42, height: 22, flexShrink: 0, opacity: disabled ? 0.5 : 1 }}>
       <input
         type="checkbox"
+        aria-label={label}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}

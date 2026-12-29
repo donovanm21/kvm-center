@@ -106,6 +106,7 @@ export function Migrations() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
         <input
           type="search"
+          aria-label="Filter by VM, source host, or destination host"
           placeholder="Filter by VM, source host, or destination host…"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setPage(1); }}

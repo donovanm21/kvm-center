@@ -55,9 +55,9 @@ async function openCreateVM(page: Page, hostB: typeof infoB = infoB, holdHostB?:
   return { modal, creates };
 }
 
-/** The control under a form label; FormBits labels are not associated with inputs. */
+/** The label of a field together with its control. */
 function field(modal: Locator, label: string) {
-  return modal.locator('label', { hasText: label }).locator('xpath=..');
+  return modal.getByText(label, { exact: true }).locator('xpath=..');
 }
 
 async function pickHost(modal: Locator, id: string) {

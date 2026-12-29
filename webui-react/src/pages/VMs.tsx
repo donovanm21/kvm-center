@@ -54,6 +54,7 @@ export function VMs() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
         <input
           type="search"
+          aria-label="Search VMs, hosts or tags"
           placeholder="Search VMs, hosts or tags…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

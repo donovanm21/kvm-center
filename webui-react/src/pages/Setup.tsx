@@ -168,8 +168,9 @@ function HypervisorStep({ onNext }: { onNext: () => void }) {
         the node online within 30 seconds.
       </p>
 
-      <label style={fieldLabel}>Hypervisor host ID (FQDN)</label>
+      <label htmlFor="setup-host-id" style={fieldLabel}>Hypervisor host ID (FQDN)</label>
       <input
+        id="setup-host-id"
         type="text"
         value={hostID}
         onChange={(e) => setHostID(e.target.value)}
@@ -278,8 +279,8 @@ function NotificationsStep({ onNext }: { onNext: () => void }) {
         All events are sent; you can choose them later. Skip now if you're not sure — the full channel editor is in{' '}
         <Link to="/settings/notifications" style={linkStyle}>Settings → Notifications</Link>.
       </p>
-      <label style={fieldLabel}>Channel</label>
-      <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} style={input}>
+      <label htmlFor="setup-channel" style={fieldLabel}>Channel</label>
+      <select id="setup-channel" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} style={input}>
         <option value="none">None (skip)</option>
         <option value="discord">Discord webhook</option>
         <option value="slack">Slack webhook</option>
@@ -287,8 +288,8 @@ function NotificationsStep({ onNext }: { onNext: () => void }) {
       </select>
       {kind !== 'none' && (
         <>
-          <label style={{ ...fieldLabel, marginTop: 10 }}>Webhook URL</label>
-          <input type="text" value={webhookURL} onChange={(e) => setWebhookURL(e.target.value)} placeholder="https://…" style={input} />
+          <label htmlFor="setup-webhook" style={{ ...fieldLabel, marginTop: 10 }}>Webhook URL</label>
+          <input id="setup-webhook" type="text" value={webhookURL} onChange={(e) => setWebhookURL(e.target.value)} placeholder="https://…" style={input} />
         </>
       )}
       <SaveError error={save.error} />

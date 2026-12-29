@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Modal } from '@/components/Modal';
-import { emptyChoices } from '@/components/FormBits';
+import { Field, emptyChoices } from '@/components/FormBits';
 import { useConfirm } from '@/hooks/useConfirm';
 import {
   useCreateUser,
@@ -242,15 +242,6 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ marginTop: 10 }}>
-      <label style={fieldLabelStyle}>{label}</label>
-      {children}
-    </div>
-  );
-}
-
 function CheckList({
   items,
   selected,
@@ -308,14 +299,6 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 4,
   color: 'var(--text-body)',
   fontSize: 12,
-};
-const fieldLabelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: 11,
-  color: 'var(--text-muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.08em',
-  marginBottom: 6,
 };
 const pillStyle: React.CSSProperties = {
   display: 'inline-block',

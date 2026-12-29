@@ -51,6 +51,7 @@ export function Hosts() {
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
         <input
           type="search"
+          aria-label="Search hosts"
           placeholder="Search hosts…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

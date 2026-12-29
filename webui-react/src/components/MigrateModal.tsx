@@ -12,6 +12,7 @@ import { useMigrations } from '@/hooks/useInventory';
 import { useVMCommand } from '@/hooks/useVMCommand';
 import type { Host, VM } from '@/types';
 import { qk } from '@/queryKeys';
+import { Field } from '@/components/FormBits';
 
 type Mode = 'offline' | 'live';
 
@@ -394,6 +395,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         <div style={{ display: 'grid', gap: 6 }}>
           <input
             type="search"
+            aria-label="Filter destination hosts"
             placeholder={`Filter ${onlinePeers.length} online host${onlinePeers.length === 1 ? '' : 's'}…`}
             value={targetFilter}
             onChange={(e) => setTargetFilter(e.target.value)}
@@ -700,25 +702,6 @@ function TransportTab({
     >
       {label}
     </button>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ marginTop: 12 }}>
-      <div
-        style={{
-          fontSize: 11,
-          color: 'var(--text-muted)',
-          textTransform: 'uppercase',
-          letterSpacing: '0.08em',
-          marginBottom: 6,
-        }}
-      >
-        {label}
-      </div>
-      {children}
-    </div>
   );
 }
 
