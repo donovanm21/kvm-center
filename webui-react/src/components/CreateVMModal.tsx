@@ -337,7 +337,7 @@ export function CreateVMModal({ open, onClose }: Props) {
           Advanced
         </summary>
 
-        <Field label="OS variant" hint="Optional — tells virt-install which OS optimisations to enable">
+        <Field label="OS variant" hint="Optional — detected from the ISO if possible. Choose it for better performance">
           <Select value={osVariant} onChange={(e) => setOsVariant(e.target.value)}>
             <option value="">— auto / skip —</option>
             {infoVariants.slice(0, 400).map((v) => (
