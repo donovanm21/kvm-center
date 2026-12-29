@@ -31,6 +31,7 @@ history for per-commit detail.
 - Online restore is temporarily disabled to protect live state until a backend-aware transactional restore workflow is available. Offline recovery requires a stopped service and a verified backend-specific plan.
 - Agents load durable command history before accepting commands and stop safely when operation history is unavailable or corrupt. Competing cancellation/completion updates preserve the first terminal result.
 - Commands with the same request ID execute once while in flight and replay recorded outcomes after agent restarts. Unavailable operation storage now blocks dispatch safely.
+- Uploading a file from the storage browser works; the page and the agent disagreed about the format, so every upload failed. An upload no longer replaces an existing file, which could be the disk of a VM, and an interrupted one leaves nothing behind. Files up to 16 GiB are accepted.
 
 ### Security
 - Agents identify themselves on telemetry with their enrolment certificate. Existing agents keep reporting until upgraded, but unknown hosts must enrol. After upgrading all agents, replace the agent secret with `POST /api/admin/agent-secret/rotate`; see Deployment.

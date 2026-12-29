@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -180,6 +181,72 @@ func handleStorageBrowse(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(BrowseResponse{Path: dirPath, Entries: files})
 }
 
+const (
+	maxUploadBytes = 16 << 30 // same as the server's limit for /api/storage/upload
+
+	// Uploads in progress. The leading dot hides them from the browser.
+	uploadTempPrefix = ".kvm-center-upload-"
+	// The server gives up on an upload after 30 minutes.
+	uploadTempMaxAge = time.Hour
+)
+
+func uploadNameTaken(name string) string {
+	return name + " already exists; delete it first or rename your file"
+}
+
+// storeUpload writes src to a temporary file beside destPath and gives it its
+// name only once it is complete, so an interrupted upload never leaves a
+// partial image. It never replaces a file: the name may be a VM's disk.
+func storeUpload(dir, destPath string, src io.Reader) (int64, error) {
+	tmp, err := os.CreateTemp(dir, uploadTempPrefix+"*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(tmp.Name())
+	written, err := io.Copy(tmp, src)
+	if err == nil {
+		err = tmp.Chmod(0o644)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return 0, err
+	}
+	// Claim the name, which fails if it is taken, then rename over the claim.
+	// A hard link would do it in one step, but not every pool filesystem has
+	// them.
+	claim, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	claim.Close()
+	if err := os.Rename(tmp.Name(), destPath); err != nil {
+		os.Remove(destPath)
+		return 0, err
+	}
+	return written, nil
+}
+
+// removeStaleUploads deletes what a killed agent left of earlier uploads.
+func removeStaleUploads(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), uploadTempPrefix) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > uploadTempMaxAge {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
 // handleStorageUpload receives a multipart file upload and writes it to the
 // target directory, which is jailed exactly like handleStorageBrowse.
 // POST /storage-upload?path=/var/lib/libvirt/images
@@ -200,53 +267,50 @@ func handleStorageUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 10 GB max upload.
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<30)
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "parse form: " + err.Error()})
-		return
-	}
-
-	file, header, err := r.FormFile("file")
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	parts, err := r.MultipartReader()
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "file field required"})
+		storageError(w, http.StatusBadRequest, "parse form: "+err.Error())
 		return
 	}
-	defer file.Close()
+	// Read the form as it arrives. Parsing it first would put the whole image
+	// in the temp directory, which is often in RAM.
+	file, err := parts.NextPart()
+	for err == nil && file.FormName() != "file" {
+		file, err = parts.NextPart()
+	}
+	if err != nil {
+		storageError(w, http.StatusBadRequest, "file field required")
+		return
+	}
 
-	destName := filepath.Base(header.Filename)
+	destName := filepath.Base(file.FileName())
 	destPath := filepath.Join(dirPath, destName)
-
 	if destName == "." || destName == ".." || destName == string(filepath.Separator) {
 		storageError(w, http.StatusBadRequest, "invalid filename")
 		return
 	}
-	// os.Create follows a symlink, even a dangling one, so an existing link
-	// (or device node) could carry the write outside the allowed roots.
-	if info, err := os.Lstat(destPath); err == nil && !info.Mode().IsRegular() {
-		storageError(w, http.StatusForbidden, "refusing to write over "+destName+": not a regular file")
+	if info, err := os.Lstat(destPath); err == nil {
+		if !info.Mode().IsRegular() {
+			storageError(w, http.StatusForbidden, "refusing to write over "+destName+": not a regular file")
+			return
+		}
+		storageError(w, http.StatusConflict, uploadNameTaken(destName))
 		return
 	}
 
-	dst, err := os.Create(destPath)
+	removeStaleUploads(dirPath)
+	written, err := storeUpload(dirPath, destPath, file)
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "create file: " + err.Error()})
-		return
-	}
-	defer dst.Close()
-
-	written, err := io.Copy(dst, file)
-	if err != nil {
-		os.Remove(destPath)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "write failed: " + err.Error()})
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.Is(err, os.ErrExist):
+			storageError(w, http.StatusConflict, uploadNameTaken(destName))
+		case errors.As(err, &tooLarge):
+			storageError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file is larger than the %d GiB limit", maxUploadBytes>>30))
+		default:
+			storageError(w, http.StatusInternalServerError, "write failed: "+err.Error())
+		}
 		return
 	}
 
