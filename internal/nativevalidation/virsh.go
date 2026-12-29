@@ -63,8 +63,13 @@ func (b *limitedOutput) Write(p []byte) (int, error) {
 	}
 	return b.buffer.Write(p)
 }
+
+// virshBudget limits one virsh call, including the durable journal records
+// that have to be on disk before the command may start.
+var virshBudget = 3 * time.Second
+
 func (v Virsh) runRaw(ctx context.Context, input string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, virshBudget)
 	defer cancel()
 	uri := "qemu+unix:///system?" + url.Values{"socket": []string{v.Socket}}.Encode()
 	argv := append([]string{"--connect", uri}, args...)

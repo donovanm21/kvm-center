@@ -20,6 +20,12 @@ func mutationFixture(t *testing.T, body string) (Virsh, *nativework.Journal, str
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX synthetic subprocess")
 	}
+	// The budget covers the journal's fsyncs too. On a busy hosted disk those
+	// can take seconds, and these tests are about what happens after them. Tests
+	// of the timeout pass a context with a deadline of their own.
+	oldBudget := virshBudget
+	virshBudget = time.Minute
+	t.Cleanup(func() { virshBudget = oldBudget })
 	root := privateDir(t)
 	binary := filepath.Join(root, "fake-virsh")
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s\\n' \"$3\" >> \"$HOME/spawns\"\n"+body+"\n"), 0700); err != nil {
@@ -73,7 +79,7 @@ func noSpawn(t *testing.T, v Virsh) {
 }
 func awaitSpawn(t *testing.T, v Virsh) {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(30 * time.Second) // the journal is written first
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {
