@@ -42,6 +42,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -54,6 +55,8 @@ const (
 	enrollmentPendingTTL = 1 * time.Hour
 	enrollmentMaxPending = 50 // queue cap; rejects past this
 	enrollmentRateBurst  = 30 // per-IP per minute
+	enrollmentMaxRows    = 200
+	enrollmentMaxBody    = 16 << 10 // a CSR and a few facts about the host
 	enrollmentIDBytes    = 16
 	pollTokenBytes       = 32
 )
@@ -156,8 +159,28 @@ func (s *Store) storePendingEnrollment(p *models.PendingEnrollment) {
 		existing.Reason = "superseded by a newer submission from the same host_id (" + p.ID + ")"
 	}
 	s.pendingEnrollments[p.ID] = p
+	s.trimEnrollmentsLocked()
 	s.mu.Unlock()
 	s.AsyncSave()
+}
+
+// trimEnrollmentsLocked drops the oldest finished requests above the limit.
+// Anyone can file a request, and the limit for pending ones does not count
+// those that newer requests for the same host have superseded.
+func (s *Store) trimEnrollmentsLocked() {
+	var done []*models.PendingEnrollment
+	for _, p := range s.pendingEnrollments {
+		if p.Status != enrollStatusPending && p.Status != enrollStatusApproved {
+			done = append(done, p)
+		}
+	}
+	slices.SortFunc(done, func(a, b *models.PendingEnrollment) int { return a.SubmittedAt.Compare(b.SubmittedAt) })
+	for _, p := range done {
+		if len(s.pendingEnrollments) <= enrollmentMaxRows {
+			return
+		}
+		delete(s.pendingEnrollments, p.ID)
+	}
 }
 
 func (s *Store) getPendingEnrollment(id string) *models.PendingEnrollment {
@@ -290,7 +313,7 @@ func handleEnrolmentRequest(store *Store, ca *ClusterCA) http.HandlerFunc {
 			SourceVersion string            `json:"source_version,omitempty"`
 			SystemInfo    map[string]string `json:"system_info,omitempty"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, enrollmentMaxBody)).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}

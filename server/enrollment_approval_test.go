@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -325,5 +326,37 @@ func TestEnrolment_Sweeper_ExpiresPending(t *testing.T) {
 	}
 	if got.Status != enrollStatusExpired {
 		t.Errorf("status after sweep: got %q want expired", got.Status)
+	}
+}
+
+// Anyone can file requests. What they leave behind must stay small.
+func TestEnrolment_RequestsDoNotPileUp(t *testing.T) {
+	store := newTestStore(t)
+	submit := func(n int, extra string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"host_id": "hv1", "csr": genTestCSR(t, "hv1"), "system_info": map[string]string{"os": extra}})
+		r := httptest.NewRequest(http.MethodPost, "/api/ca/enrollment-requests", strings.NewReader(string(body)))
+		r.RemoteAddr = fmt.Sprintf("198.51.%d.%d:1000", 100+n/250, n%250)
+		w := httptest.NewRecorder()
+		handleEnrolmentRequest(store, nil)(w, r)
+		return w
+	}
+	if w := submit(0, strings.Repeat("x", 100<<10)); w.Code != http.StatusBadRequest {
+		t.Errorf("a request of 100 KB: status %d, want it refused", w.Code)
+	}
+	var last string
+	for n := range enrollmentMaxRows + 20 {
+		w := submit(n, "Rocky Linux 9")
+		if w.Code != http.StatusCreated {
+			t.Fatalf("request %d: status %d: %s", n, w.Code, w.Body)
+		}
+		var out struct{ ID string }
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		last = out.ID
+	}
+	if got := len(store.listPendingEnrollments()); got != enrollmentMaxRows {
+		t.Errorf("%d requests are kept, want %d", got, enrollmentMaxRows)
+	}
+	if p := store.getPendingEnrollment(last); p == nil || p.Status != enrollStatusPending {
+		t.Errorf("the last request is %+v, want it pending", p)
 	}
 }
