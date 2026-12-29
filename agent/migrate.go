@@ -206,6 +206,8 @@ type MTLSOptions struct {
 	TargetPool    string // destination storage pool; empty = "default"
 	NewVMName     string // empty = keep source VM name
 	RegenerateMAC bool   // rewrite every <mac/> in domain XML to a fresh random local MAC
+
+	DiscardSnapshots bool // the caller knows that the VM's snapshots are lost
 }
 
 func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transport string, mtlsOptions MTLSOptions) {
@@ -368,8 +370,19 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 	}
 	remove := func(path string) { _, _ = sshMigrator(dest, "rm -f "+shellQuote(path), "") }
 
+	copyTo := func(local, remote string) error {
+		out, err := exec.CommandContext(ctx,
+			"scp", "-i", migratorKey, "-o", sshStrictHostKeyOpt(),
+			local, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remote),
+		).CombinedOutput()
+		if err != nil {
+			return errors.New(strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+
 	return offlineMove{
-		vmName: vmName, finalName: vmName,
+		vmName: vmName, finalName: vmName, discardSnapshots: opts.DiscardSnapshots,
 		log:         func(msg string) { log.Printf("offline-migrate %s→%s: %s", vmName, dest, msg) },
 		stopTimeout: 2 * time.Minute,
 		dst:         dst, undo: dst,
@@ -386,12 +399,8 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 			if err != nil {
 				return d, err
 			}
-			out, err := exec.CommandContext(ctx,
-				"scp", "-i", migratorKey, "-o", sshStrictHostKeyOpt(),
-				copyPath, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remote),
-			).CombinedOutput()
-			if err != nil {
-				return d, fmt.Errorf("transfer failed for %s: %s", d.Dev, strings.TrimSpace(string(out)))
+			if err := copyTo(copyPath, remote); err != nil {
+				return d, fmt.Errorf("transfer failed for %s: %w", d.Dev, err)
 			}
 			if !raw {
 				return migrationDisk{d.Dev, remote, "qcow2"}, nil
@@ -405,6 +414,13 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 			}
 			remove(remote)
 			return migrationDisk{d.Dev, final, "raw"}, nil
+		},
+		sendNVRAM: func(path string) (string, error) {
+			remote, err := create(vmName+"-nvram", ".fd")
+			if err != nil {
+				return "", err
+			}
+			return remote, copyTo(path, remote)
 		},
 		discard: func() {
 			for _, path := range created {

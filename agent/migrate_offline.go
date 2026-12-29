@@ -108,6 +108,104 @@ func offlineDomain(definition string) (uuid string, disks []migrationDisk, err e
 	return uuid, disks, nil
 }
 
+// nvramFile returns the file with the VM's UEFI variables, or "" if it has none.
+func nvramFile(definition string) (string, error) {
+	var dom struct {
+		NVRAM *struct {
+			Path   string `xml:",chardata"`
+			Type   string `xml:"type,attr"`
+			Source struct {
+				File string `xml:"file,attr"`
+			} `xml:"source"`
+		} `xml:"os>nvram"`
+	}
+	if err := xml.Unmarshal([]byte(definition), &dom); err != nil {
+		return "", fmt.Errorf("cannot read the VM definition: %w", err)
+	}
+	if dom.NVRAM == nil {
+		return "", nil
+	}
+	if dom.NVRAM.Type != "" && dom.NVRAM.Type != "file" {
+		return "", errors.New("the VM's UEFI variables are not in a file, so they cannot be copied; move this VM by hand")
+	}
+	if dom.NVRAM.Source.File != "" {
+		return dom.NVRAM.Source.File, nil
+	}
+	return strings.TrimSpace(dom.NVRAM.Path), nil
+}
+
+var (
+	nvramElement = regexp.MustCompile(`(?s)<nvram\b.*?</nvram>`)
+	nvramText    = regexp.MustCompile(`(?s)^(<nvram\b[^>]*>)[^<]*(</nvram>)$`)
+)
+
+// rewriteNVRAM points the definition at the copy of the UEFI variables.
+func rewriteNVRAM(definition, path string) (string, error) {
+	var escaped strings.Builder
+	_ = xml.EscapeText(&escaped, []byte(path))
+	done := false
+	out := nvramElement.ReplaceAllStringFunc(definition, func(element string) string {
+		if m := nvramText.FindStringSubmatch(element); m != nil {
+			done = true
+			return m[1] + escaped.String() + m[2]
+		}
+		done = diskSourceFile.MatchString(element)
+		return setAttribute(diskSourceFile, element, path)
+	})
+	if !done {
+		return "", errors.New("the VM definition has no file for UEFI variables to change")
+	}
+	return out, nil
+}
+
+// checkLosses refuses a VM with state that this migration would lose: snapshots
+// are inside the disk files and are not converted, and a TPM's state cannot be
+// sent to another host. Both are deleted from the source at the end.
+func checkLosses(vmName, definition string, discardSnapshots bool) error {
+	var dom struct {
+		TPM []struct {
+			Type string `xml:"type,attr"`
+		} `xml:"devices>tpm>backend"`
+	}
+	if err := xml.Unmarshal([]byte(definition), &dom); err != nil {
+		return fmt.Errorf("cannot read the VM definition: %w", err)
+	}
+	for _, tpm := range dom.TPM {
+		if tpm.Type == "emulator" {
+			return errors.New("the VM has a virtual TPM. Its keys would be lost in an offline migration; start the VM and migrate it live")
+		}
+	}
+	if _, err := nvramFile(definition); err != nil {
+		return err
+	}
+	if discardSnapshots {
+		return nil
+	}
+	snapshots, err := localVirsh("snapshot-list", "--name", vmName)
+	if err != nil {
+		return fmt.Errorf("cannot list the VM's snapshots: %w", err)
+	}
+	if snapshots != "" {
+		return fmt.Errorf("the VM has %d snapshot(s), which would be lost in an offline migration; delete them first, or confirm the loss (discard_snapshots=true, in kvmctl --discard-snapshots)",
+			len(strings.Split(snapshots, "\n")))
+	}
+	return nil
+}
+
+// startsWithHost reports whether libvirt starts the VM when its host boots.
+func startsWithHost(vm string) (bool, error) {
+	info, err := localVirsh("dominfo", vm)
+	if err != nil {
+		return false, fmt.Errorf("cannot read the VM's autostart setting: %w", err)
+	}
+	for _, line := range strings.Split(info, "\n") {
+		if value, ok := strings.CutPrefix(line, "Autostart:"); ok {
+			return strings.TrimSpace(value) == "enable", nil
+		}
+	}
+	return false, nil
+}
+
 var (
 	diskElement     = regexp.MustCompile(`(?s)<disk\b.*?</disk>`)
 	diskSourceFile  = regexp.MustCompile(`(<source\b[^>]*?\sfile=)(?:'[^']*'|"[^"]*")`)
@@ -165,7 +263,7 @@ func setAttribute(pattern *regexp.Regexp, element, value string) string {
 // checkOfflineMigration decides, before anything is changed, whether the VM can
 // move to the destination under that name. It returns the VM's UUID and whether
 // it runs now.
-func checkOfflineMigration(vmName, finalName string, dst virshFunc) (uuid string, running bool, err error) {
+func checkOfflineMigration(vmName, finalName string, discardSnapshots bool, dst virshFunc) (uuid string, running bool, err error) {
 	state, err := localVirsh("domstate", vmName)
 	if err != nil {
 		return "", false, fmt.Errorf("cannot read the VM's state: %w", err)
@@ -178,6 +276,9 @@ func checkOfflineMigration(vmName, finalName string, dst virshFunc) (uuid string
 		return "", false, fmt.Errorf("cannot read the VM definition: %w", err)
 	}
 	if uuid, _, err = offlineDomain(definition); err != nil {
+		return "", false, err
+	}
+	if err := checkLosses(vmName, definition, discardSnapshots); err != nil {
 		return "", false, err
 	}
 	return uuid, state == "running", checkDestinationVMs(uuid, finalName, dst)
@@ -323,6 +424,7 @@ func waitForState(ctx context.Context, name, want string, dst virshFunc) error {
 // reach the destination; the functions are what differs.
 type offlineMove struct {
 	vmName, finalName string
+	discardSnapshots  bool
 	log               func(string)
 	stopTimeout       time.Duration
 	dst               virshFunc // stops when the migration is cancelled
@@ -331,13 +433,19 @@ type offlineMove struct {
 	// returns the disk as it is there. discard removes everything it created.
 	send    func(d migrationDisk, copyPath string) (migrationDisk, error)
 	discard func()
-	edit    func(definition string) string
-	define  func(definition string) error
+	// sendNVRAM copies the UEFI variables and returns their path there.
+	sendNVRAM func(path string) (string, error)
+	edit      func(definition string) string
+	define    func(definition string) error
 }
 
 func (m offlineMove) run(ctx context.Context) (err error) {
 	setMigStatus("prepare", 2, "Checking the VM and the destination")
-	uuid, running, err := checkOfflineMigration(m.vmName, m.finalName, m.dst)
+	uuid, running, err := checkOfflineMigration(m.vmName, m.finalName, m.discardSnapshots, m.dst)
+	if err != nil {
+		return err
+	}
+	autostart, err := startsWithHost(m.vmName)
 	if err != nil {
 		return err
 	}
@@ -414,6 +522,21 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	if definition, err = rewriteDisks(definition, moved); err != nil {
 		return err
 	}
+	nvram, err := nvramFile(definition)
+	if err != nil {
+		return err
+	}
+	// libvirt creates the file when the VM starts for the first time.
+	if _, statErr := os.Stat(nvram); nvram != "" && !errors.Is(statErr, os.ErrNotExist) {
+		sent, err := m.sendNVRAM(nvram)
+		if err != nil {
+			return fmt.Errorf("copy the UEFI variables: %w", err)
+		}
+		if definition, err = rewriteNVRAM(definition, sent); err != nil {
+			return err
+		}
+		m.log("transferred the UEFI variables to " + sent)
+	}
 	definition = m.edit(definition)
 
 	if err := checkCancel(ctx); err != nil {
@@ -427,6 +550,11 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	setMigStatus("start", 93, "Checking that "+m.finalName+" can run on the destination")
 	if err := proveOnDestination(ctx, m.finalName, running, m.dst); err != nil {
 		return err
+	}
+	if autostart {
+		if _, err := m.dst("autostart", m.finalName); err != nil {
+			return fmt.Errorf("turn on autostart on the destination: %w", err)
+		}
 	}
 	m.log("VM verified on the destination")
 
@@ -447,11 +575,12 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 
 // createVolume creates a volume with the first free name. libvirt refuses a
 // name that is taken, so no existing disk is ever replaced.
-func createVolume(dst virshFunc, pool, base string, size uint64) (string, error) {
+func createVolume(dst virshFunc, pool, base, format string, size uint64) (string, error) {
+	ext := map[string]string{"qcow2": ".qcow2", "raw": ".fd"}[format]
 	_, _ = dst("pool-refresh", pool) // files that libvirt has not seen yet
 	for i := 1; i <= 100; i++ {
-		volume := numbered(base, i) + ".qcow2"
-		_, err := dst("vol-create-as", pool, volume, fmt.Sprint(size), "--format", "qcow2")
+		volume := numbered(base, i) + ext
+		_, err := dst("vol-create-as", pool, volume, fmt.Sprint(size), "--format", format)
 		if err == nil {
 			return volume, nil
 		}

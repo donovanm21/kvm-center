@@ -67,6 +67,7 @@ is rejected as invalid.
 - `new_vm_name`: rename on destination (offline only)
 - `regenerate_mac`: `"true"` to emit fresh 52:54:00 MACs
 - `keep_raw`: `"true"` to round-trip raw → qcow2 → raw
+- `discard_snapshots`: `"true"` to migrate offline although the VM's snapshots are lost
 - `copy_storage`: `"true"` to include disks in live migrations
 
 ### Agent endpoints (internal)

@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // Stand-ins for the commands that an offline migration runs. They act on two
@@ -38,13 +41,21 @@ start)
     [ "$(head -c 3 "$file")" = QFI ] && real=qcow2 || real=raw
     [ "$real" = "$type" ] || { echo "error: $file is $real, not $type" >&2; exit 1; }
   done <"$FAKE/disks"
+  nvram=$(sed -n "s/.*<nvram[^>]*>\\([^<]*\\)<.*/\\1/p" "$vms/$1/xml")
+  [ -z "$nvram" ] || [ -f "$nvram" ] || echo "empty from the template" >"$nvram"
   echo "$1 $state" >>"$FAKE/$host/started"; echo "$state" >"$vms/$1/state" ;;
 define)
   cat "$1" >"$FAKE/define.xml"
   n=$(sed -n 's/.*<name>\(.*\)<\/name>.*/\1/p' "$FAKE/define.xml"); u=$(sed -n 's/.*<uuid>\(.*\)<\/uuid>.*/\1/p' "$FAKE/define.xml")
   if [ -d "$vms/$n" ] && [ "$(cat "$vms/$n/uuid")" != "$u" ]; then echo "error: domain '$n' already exists" >&2; exit 1; fi
   mkdir -p "$vms/$n"; cp "$FAKE/define.xml" "$vms/$n/xml"; echo "$u" >"$vms/$n/uuid"; echo "shut off" >"$vms/$n/state" ;;
-undefine) known "$1"; rm -r "$vms/$1" ;;
+undefine)
+  known "$1"; nvram=$(sed -n "s/.*<nvram[^>]*>\\([^<]*\\)<.*/\\1/p" "$vms/$1/xml")
+  [ -z "$nvram" ] || case "$*" in *--nvram*) rm -f "$nvram" ;; *) echo "error: cannot undefine domain with nvram" >&2; exit 1 ;; esac
+  rm -r "$vms/$1" ;;
+dominfo) known "$1"; echo "Name:           $1"; echo "Autostart:      $([ -e "$vms/$1/autostart" ] && echo enable || echo disable)"; echo "Autostart Once: enable" ;;
+autostart) known "$1"; : >"$vms/$1/autostart" ;;
+snapshot-list) n=$(last "$@"); known "$n"; cat "$vms/$n/snapshots" 2>/dev/null; echo ;;
 list) case "$*" in *--uuid*) cat "$vms"/*/uuid 2>/dev/null; : ;; *) ls "$vms" ;; esac ;;
 domuuid) known "$1"; cat "$vms/$1/uuid" ;;
 domname) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && basename "$v" && exit 0; done; echo "error: failed to get domain" >&2; exit 1 ;;
@@ -508,5 +519,175 @@ func TestRewriteDisks(t *testing.T) {
 	}
 	if _, err := rewriteDisks(in, []migrationDisk{{"vdc", "/new/c.qcow2", "qcow2"}}); err == nil {
 		t.Error("a disk that is not in the definition was accepted")
+	}
+}
+
+// change replaces text in the definition of a VM.
+func (f fakeHosts) change(host, name, old, new string) {
+	f.t.Helper()
+	file := host + "/vms/" + name + "/xml"
+	xml := f.read(file)
+	if !strings.Contains(xml, old) {
+		f.t.Fatalf("no %q in the definition", old)
+	}
+	f.write(file, strings.Replace(xml, old, new, 1)+"\n")
+}
+
+func TestOfflineMigrationKeepsUEFIVariables(t *testing.T) {
+	for name, state := range map[string]string{"running": "running", "off": "shut off"} {
+		t.Run(name, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, state, "qcow2", "guest data")
+				f.write("src/nvram/web & co_VARS.fd", "boot entries")
+				f.change("src", "web", "<devices>", "<os firmware='efi'>\n<nvram template='/usr/share/OVMF_VARS.fd' format='raw'>"+f.dir+"/src/nvram/web &amp; co_VARS.fd</nvram>\n</os>\n<devices>")
+				// The fake reads the path as it is written.
+				if err := os.Symlink("web & co_VARS.fd", filepath.Join(f.dir, "src/nvram/web &amp; co_VARS.fd")); err != nil {
+					t.Fatal(err)
+				}
+				f.write("dst/images/web-nvram.fd", "someone else's")
+				if err := migrate(MTLSOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				if got := f.read("dst/images/web-nvram-2.fd"); got != "boot entries" {
+					t.Errorf("UEFI variables on the destination: %q", got)
+				}
+				if got := f.read("dst/images/web-nvram.fd"); got != "someone else's" {
+					t.Errorf("the existing file is now %q", got)
+				}
+				if xml := f.read("dst/vms/web/xml"); !strings.Contains(xml, "<nvram template='/usr/share/OVMF_VARS.fd' format='raw'>"+f.dir+"/dst/images/web-nvram-2.fd</nvram>") {
+					t.Errorf("definition on the destination:\n%s", xml)
+				}
+			})
+		})
+	}
+}
+
+func TestOfflineMigrationRollbackRemovesUEFIVariables(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		f.write("src/nvram/web.fd", "boot entries")
+		f.change("src", "web", "<devices>", "<os><nvram>"+f.dir+"/src/nvram/web.fd</nvram></os>\n<devices>")
+		f.write("bin/unstartable", "")
+		if err := migrate(MTLSOptions{}); err == nil {
+			t.Fatal("a VM that cannot start on the destination was accepted")
+		}
+		if got := f.read("src/nvram/web.fd"); got != "boot entries" {
+			t.Errorf("UEFI variables on the source: %q", got)
+		}
+		if left, _ := os.ReadDir(filepath.Join(f.dir, "dst/images")); len(left) != 0 {
+			t.Errorf("left on the destination: %v", left)
+		}
+	})
+}
+
+// A VM that has never run has no file yet.
+func TestOfflineMigrationWithoutUEFIVariablesYet(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		f.change("src", "web", "<devices>", "<os><nvram>"+f.dir+"/new.fd</nvram></os>\n<devices>")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestOfflineMigrationKeepsAutostart(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		f.write("src/vms/web/autostart", "")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(f.dir, "dst/vms/web/autostart")); err != nil {
+			t.Error("the VM no longer starts with its host")
+		}
+	})
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(f.dir, "dst/vms/web/autostart")); err == nil {
+			t.Error("autostart was turned on")
+		}
+	})
+}
+
+func TestOfflineMigrationRefusesToLoseState(t *testing.T) {
+	const cdrom = "<disk type='file' device='cdrom'>"
+	for name, c := range map[string]struct {
+		prepare func(f fakeHosts)
+		want    string
+	}{
+		"snapshots": {func(f fakeHosts) { f.write("src/vms/web/snapshots", "before upgrade\nafter upgrade\n") }, "2 snapshot(s)"},
+		"TPM": {func(f fakeHosts) {
+			f.change("src", "web", cdrom, "<tpm model='tpm-crb'><backend type='emulator' version='2.0'/></tpm>\n"+cdrom)
+		}, "virtual TPM"},
+		"UEFI variables on the network": {func(f fakeHosts) {
+			f.change("src", "web", "<devices>", "<os><nvram type='network'><source protocol='iscsi' name='x'/></nvram></os>\n<devices>")
+		}, "UEFI variables"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+				c.prepare(f)
+				if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("got %v", err)
+				}
+				f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+				if strings.Contains(f.read("log"), "src shutdown") {
+					t.Error("the VM was stopped first")
+				}
+			})
+		})
+	}
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.write("src/vms/web/snapshots", "before upgrade\n")
+		if err := migrate(MTLSOptions{DiscardSnapshots: true}); err != nil {
+			t.Errorf("after the loss was confirmed: %v", err)
+		}
+	})
+}
+
+func TestRewriteNVRAMWithASourceElement(t *testing.T) {
+	const definition = "<domain><os><nvram type='file' format='qcow2'>\n<source file='/old/VARS.qcow2'/>\n</nvram></os></domain>"
+	if file, err := nvramFile(definition); err != nil || file != "/old/VARS.qcow2" {
+		t.Fatalf("%q, %v", file, err)
+	}
+	out, err := rewriteNVRAM(definition, "/new/VARS.fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file, err := nvramFile(out); err != nil || file != "/new/VARS.fd" {
+		t.Errorf("%q, %v in %s", file, err, out)
+	}
+}
+
+func TestLiveMigrationKeepsAutostart(t *testing.T) {
+	for name, on := range map[string]bool{"on": true, "off": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeHosts(t)
+			f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+			if on {
+				f.write("src/vms/web/autostart", "")
+			}
+			w := httptest.NewRecorder()
+			handleMigrateWithChecks(w, models.CommandRequest{Action: "MIGRATE", Params: map[string]string{"destination": "192.0.2.20", "migration_transport": "tls", "copy_storage": "true"}}, "web",
+				func(context.Context, string) (string, error) { return "running", nil },
+				func(string, string) error { return nil },
+				func([]string, string, string, string) ([]byte, error) {
+					return nil, os.Rename(filepath.Join(f.dir, "src/vms/web"), filepath.Join(f.dir, "dst/vms/web")) // libvirt drops the flag
+				})
+			if !on && strings.Contains(f.read("log"), "dst autostart") {
+				t.Error("autostart was turned on")
+			}
+			if on && !strings.Contains(f.read("log"), "dst autostart web") {
+				t.Errorf("autostart was not carried over:\n%s", f.read("log"))
+			}
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "old disk files are still on the source") {
+				t.Errorf("%d %s", w.Code, w.Body)
+			}
+		})
 	}
 }

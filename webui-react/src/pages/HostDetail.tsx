@@ -113,7 +113,7 @@ function MaintenanceToggle({ host }: { host: Host }) {
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input type="radio" name="drain-mode" checked={mode === 'offline'} onChange={() => setMode('offline')} />
-                Offline (any state)
+                Offline (any state, but not VMs with snapshots or a virtual TPM)
               </label>
             </div>
           )}
