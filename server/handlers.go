@@ -1310,6 +1310,11 @@ func handleKVMToolsUpdate(store *Store) http.HandlerFunc {
 			return
 		}
 		result, err := store.QueueGuestUpdate(req.ID, req.UUIDs)
+		var repeated guestUpdateRepeated
+		if errors.As(err, &repeated) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, 409, "update request refused or persistence uncertain; inspect the same request_id before retrying")
 			return

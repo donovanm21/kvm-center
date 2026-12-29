@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -37,6 +38,18 @@ type guestUpdateState struct {
 	Requests []guestUpdateRequest `json:"requests"`
 }
 type guestUpdateWire guestUpdateState
+
+// ofThisBuild tells whether a request offers the kvm-tools that this server
+// ships. Others can never be offered again, so they need not be kept.
+func (r guestUpdateRequest) ofThisBuild() bool { return r.Version == Version && r.Revision == GitSHA }
+
+// guestUpdateRepeated names the VMs that already have a request of this build.
+type guestUpdateRepeated []string
+
+func (e guestUpdateRepeated) Error() string {
+	return "this version of kvm-tools was already requested for " + strings.Join(e, ", ") +
+		"; leave these VMs out, or run the installer in the guest to repeat it"
+}
 
 func (s *guestUpdateState) Validate() error {
 	if s == nil {
@@ -124,12 +137,20 @@ func guestUpdateTransition(old, next *guestUpdateState) error {
 	if old == nil {
 		return nil
 	}
-	if next == nil || len(next.Requests) < len(old.Requests) {
+	if next == nil {
 		return errGuestUpdate
 	}
-	for i, r := range old.Requests {
+	i := 0
+	for _, r := range old.Requests {
+		if i == len(next.Requests) || r.ID != next.Requests[i].ID {
+			if r.ofThisBuild() {
+				return errGuestUpdate
+			}
+			continue // the first request of a new build drops the older ones
+		}
 		n := next.Requests[i]
-		if r.ID != n.ID || r.Version != n.Version || r.Revision != n.Revision || len(r.Targets) != len(n.Targets) {
+		i++
+		if r.Version != n.Version || r.Revision != n.Revision || len(r.Targets) != len(n.Targets) {
 			return errGuestUpdate
 		}
 		for j, t := range r.Targets {
@@ -204,12 +225,15 @@ func (s *Store) QueueGuestUpdate(id string, uuids []string) (map[string]any, err
 			return view, nil
 		}
 	}
+	next.Requests = slices.DeleteFunc(next.Requests, func(r guestUpdateRequest) bool { return !r.ofThisBuild() })
+	var repeated guestUpdateRepeated
 	for _, u := range uuids {
-		count := 0
+		count, name := 0, ""
 		for _, vms := range s.vms {
 			for _, v := range vms {
 				if v != nil && strings.EqualFold(v.UUID, u) {
 					count++
+					name = v.Name
 				}
 			}
 		}
@@ -220,11 +244,14 @@ func (s *Store) QueueGuestUpdate(id string, uuids []string) (map[string]any, err
 		for _, r := range next.Requests {
 			for _, t := range r.Targets {
 				if t.UUID == u {
-					s.mu.Unlock()
-					return nil, errGuestUpdate
+					repeated = append(repeated, name)
 				}
 			}
 		}
+	}
+	if len(repeated) > 0 {
+		s.mu.Unlock()
+		return nil, repeated
 	}
 	req := guestUpdateRequest{ID: id, Version: Version, Revision: GitSHA, Targets: []guestUpdateTarget{}}
 	for _, u := range uuids {

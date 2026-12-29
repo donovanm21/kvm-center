@@ -296,3 +296,40 @@ func TestGuestUpdateMigrationVerifiesRetainedLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A guest must get every later release too, and only the same build once.
+func TestGuestUpdateIsPossibleAgainWithTheNextBuild(t *testing.T) {
+	s := updateStore(t, nil)
+	s.vms["fixture"][0].Name = "web"
+	queueUpdateTest(t, s, "first", updateVM1)
+	queueUpdateTest(t, s, "never-fetched", updateVM2)
+	if _, offer, err := s.OfferGuestUpdate(updateVM1, "linux", "amd64", "https://example.invalid/binary"); err != nil || offer == "" {
+		t.Fatalf("first update: %q %v", offer, err)
+	}
+	_, err := s.QueueGuestUpdate("again", []string{updateVM1})
+	if err == nil || !strings.Contains(err.Error(), "requested for web;") {
+		t.Errorf("the same build again: %v, want a refusal that names the VM", err)
+	}
+
+	// The server is replaced by the next version.
+	state := s.guestUpdates.clone()
+	for i := range state.Requests {
+		state.Requests[i].Version = "v0.0.1"
+	}
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := NewJSONBackend(path).Save(t.Context(), &persistData{GuestUpdates: state}); err != nil {
+		t.Fatal(err)
+	}
+	s = updateStore(t, NewJSONBackend(path))
+	if _, err := s.QueueGuestUpdate("second", []string{updateVM1, updateVM2}); err != nil {
+		t.Fatalf("update to the next version: %v", err)
+	}
+	for _, vm := range []string{updateVM1, updateVM2} {
+		if _, offer, err := s.OfferGuestUpdate(vm, "linux", "amd64", "https://example.invalid/binary"); err != nil || offer == "" {
+			t.Errorf("offer of the next version to %s: %q %v", vm, offer, err)
+		}
+	}
+	if n := len(s.guestUpdates.Requests); n != 1 {
+		t.Errorf("%d requests are kept, want only the one of this build", n)
+	}
+}
