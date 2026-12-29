@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { apiGet } from '@/api/client';
 import { BrandLogo } from '@/components/Brand';
-import { ErrorBanner } from '@/components/FormBits';
+import { ErrorBanner, sixDigits } from '@/components/FormBits';
 import { useAuth } from '@/hooks/useAuth';
 
 interface LoginProvider { id: string; name: string; kind: string }
@@ -113,13 +113,12 @@ export function Login() {
                 id="login-totp"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={6}
                 pattern="[0-9]{6}"
                 placeholder="6-digit code"
                 required
                 autoFocus
                 value={totp}
-                onChange={(e) => setTotp(e.target.value)}
+                onChange={(e) => setTotp(sixDigits(e.target.value))}
               />
             </>
           )}

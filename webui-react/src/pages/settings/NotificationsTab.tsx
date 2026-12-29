@@ -274,9 +274,11 @@ export function NotificationsTab() {
               )}
               <ChannelSubscription
                 ch={ch}
+                defaults={form.event_types}
                 allTypes={allTypes}
                 onToggle={(t, on) => {
-                  const next = { ...(ch.event_types || {}) };
+                  // The first change starts from the defaults, which are what is shown.
+                  const next = { ...(isOverride(ch.event_types) ? ch.event_types : form.event_types) };
                   next[t] = on;
                   updateChannel(idx, { event_types: next });
                 }}
@@ -351,17 +353,21 @@ export function NotificationsTab() {
   );
 }
 
+/** As the server sees it: a channel without a list of its own uses the defaults. */
+const isOverride = (types?: Record<string, boolean>) => Object.keys(types ?? {}).length > 0;
+
 function ChannelSubscription({
-  ch, allTypes, onToggle, onResetToDefault, onCopyFromDefault,
+  ch, defaults, allTypes, onToggle, onResetToDefault, onCopyFromDefault,
 }: {
   ch: Channel;
+  defaults: Record<string, boolean>;
   allTypes: string[];
   onToggle: (t: string, on: boolean) => void;
   onResetToDefault: () => void;
   onCopyFromDefault: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const hasOverride = !!ch.event_types && Object.keys(ch.event_types).length > 0;
+  const hasOverride = isOverride(ch.event_types);
   const enabledCount = hasOverride ? Object.values(ch.event_types!).filter(Boolean).length : null;
   return (
     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border)' }}>
@@ -393,7 +399,7 @@ function ChannelSubscription({
             <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-body)' }}>
               <input
                 type="checkbox"
-                checked={!!ch.event_types?.[t]}
+                checked={!!(hasOverride ? ch.event_types! : defaults)[t]}
                 onChange={(e) => onToggle(t, e.target.checked)}
               />
               <span>

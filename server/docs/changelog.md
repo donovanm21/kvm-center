@@ -75,6 +75,9 @@ history for per-commit detail.
 - Creating a storage pool again with the same name and path starts it if it is stopped, instead of failing.
 - With an "Autostart VM is not running" alarm, a hypervisor no longer looks offline while a VM migrates to it. System Health says when reports of a hypervisor are refused, and why: with this alarm, two VMs cannot have the same name.
 - Draining a host follows the rules of a migration: it is refused, and stops, when VM migrations are turned off in Settings → General.
+- Settings → Backup no longer shows a successful run in the year 1 for a schedule that never ran, and says when the first run comes.
+- A notification channel that uses the default events shows them. It showed none, and choosing one more turned all the others off for that channel.
+- Number fields of a VM can be emptied and typed again, **Insert ISO** stays open when the host refuses the file, a sign-in code can be pasted as `123 456`, and links in the documentation open in a new tab with Ctrl.
 - A drain ends when the host leaves maintenance; it went on moving VMs off a host that was back in service. It waits for a migration that is already running on the host. Stopping the server no longer records failed migrations for the VMs it had not moved yet.
 - A live migration that takes longer than 30 minutes, or whose connection to the agent breaks, is no longer recorded as failed while the agent goes on with it.
 - `bootstrap.sh --deploy` and `--update-agents` update the agents when the server has its default certificate, and do so more than once. `--restore` puts the certificate where the server reads it. Both reported success or a wrong reason.

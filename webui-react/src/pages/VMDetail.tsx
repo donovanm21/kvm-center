@@ -25,6 +25,7 @@ import {
 } from '@/hooks/useSnapshots';
 import { useVMCommand, type VMAction } from '@/hooks/useVMCommand';
 import type { Features, GuestFS, Host, Snapshot, VM, VMDisk, VMNetwork, VMPCIDevice } from '@/types';
+import { NumberInput } from '@/components/FormBits';
 import { qk } from '@/queryKeys';
 import { copyText } from '@/utils/clipboard';
 
@@ -1000,7 +1001,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             label="vCPUs"
             meta={`host has ${hostMaxVcpu} logical CPUs`}
           >
-            <select value={vcpus}
+            <select aria-label="vCPUs" value={vcpus}
               onChange={(e) => setVcpus(parseInt(e.target.value) || 1)}
               style={resourceInput}>
               {Array.from({ length: Math.max(hostMaxVcpu, vm.cpu_count) }, (_, i) => i + 1).map((n) => (
@@ -1013,8 +1014,8 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             label="Memory (MB)"
             meta={`host has ${hostMaxMemMB.toLocaleString()} MB`}
           >
-            <input type="number" min={128} step={128} max={hostMaxMemMB} value={memMB}
-              onChange={(e) => setMemMB(Math.min(parseInt(e.target.value) || 128, hostMaxMemMB))}
+            <NumberInput aria-label="Memory (MB)" min={128} step={128} max={hostMaxMemMB} value={memMB}
+              onValue={(n) => setMemMB(Math.min(n, hostMaxMemMB))}
               style={resourceInput} />
             <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
               {[1024, 2048, 4096, 8192, 16384].filter((n) => n <= hostMaxMemMB).map((n) => (
@@ -1032,7 +1033,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             help={offlineOnlyDisabled ? 'VM must be shut off to change the boot device.' : undefined}
             disabled={offlineOnlyDisabled}
           >
-            <select value={bootDev} onChange={(e) => setBootDev(e.target.value)}
+            <select aria-label="Boot device" value={bootDev} onChange={(e) => setBootDev(e.target.value)}
               disabled={offlineOnlyDisabled} style={resourceInput}>
               {withCurrent(BOOT_DEVICES, vm.boot_dev || '').map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
             </select>
@@ -1045,7 +1046,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
               : CPU_MODE_HELP[cpuMode]}
             disabled={offlineOnlyDisabled}
           >
-            <select value={cpuMode} onChange={(e) => setCpuMode(e.target.value)}
+            <select aria-label="CPU mode" value={cpuMode} onChange={(e) => setCpuMode(e.target.value)}
               disabled={offlineOnlyDisabled} style={resourceInput}>
               {withCurrent(CPU_MODES, vm.cpu_mode || '').map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
@@ -1058,7 +1059,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
               : VIDEO_MODEL_HELP[videoModel]}
             disabled={offlineOnlyDisabled}
           >
-            <select value={videoModel} onChange={(e) => setVideoModel(e.target.value)}
+            <select aria-label="Video adapter" value={videoModel} onChange={(e) => setVideoModel(e.target.value)}
               disabled={offlineOnlyDisabled} style={resourceInput}>
               {withCurrent(VIDEO_MODELS, vm.video_model || '').map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
             </select>
@@ -1159,7 +1160,10 @@ function CDROMActions({ vm, disk, canEdit }: { vm: VM; disk: VMDisk; canEdit: bo
       host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name,
       action: 'CHANGE_MEDIA',
       params: { media_action: 'insert', target: disk.target, path: isoPath.trim() },
-    }, { onSuccess: () => { setInsertOpen(false); setIsoPath(''); } });
+    }, { onSuccess: (data) => {
+      if (data?.success === false) return; // the reason is shown; keep what was entered
+      setInsertOpen(false); setIsoPath('');
+    } });
   };
 
   const loaded = !!disk.path;
@@ -1195,7 +1199,7 @@ function CDROMActions({ vm, disk, canEdit }: { vm: VM; disk: VMDisk; canEdit: bo
               /var/lib/libvirt/images/ubuntu-24.04.iso
             </code>).
           </div>
-          <input type="text"
+          <input type="text" aria-label="ISO file"
             placeholder="/var/lib/libvirt/images/..."
             value={isoPath}
             onChange={(e) => setIsoPath(e.target.value)}

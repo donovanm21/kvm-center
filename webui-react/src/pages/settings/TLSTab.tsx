@@ -5,6 +5,7 @@ import { apiGet, apiPost, apiPostForm } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useCopyToken } from '@/hooks/useCopyToken';
 import { useToast } from '@/hooks/useToast';
+import { realTime } from '@/utils/time';
 import { useConfirm } from '@/hooks/useConfirm';
 import { qk } from '@/queryKeys';
 
@@ -529,10 +530,8 @@ interface PendingEnrollment {
   auto_approved?: boolean;
 }
 
-/** The server sends the year 1 for a time that did not come. */
 function decidedAt(p: PendingEnrollment): string {
-  const at = [p.delivered_at, p.approved_at, p.rejected_at].find((t) => t && new Date(t).getFullYear() > 1000);
-  return at ? new Date(at).toLocaleString() : '—';
+  return (realTime(p.delivered_at) ?? realTime(p.approved_at) ?? realTime(p.rejected_at))?.toLocaleString() ?? '—';
 }
 
 function PendingEnrolments({ canManage }: { canManage: boolean }) {
