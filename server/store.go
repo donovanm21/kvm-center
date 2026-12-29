@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"kvm-center/internal/growprotocol"
 	"log"
 	"strings"
@@ -640,6 +641,9 @@ func (s *Store) ApplyGuestTelemetry(p *models.GuestTelemetryPayload) (string, er
 	if !strings.EqualFold(canonical, candidate.VMUUID) {
 		candidate.VMUUID = canonical
 	}
+	if key := strings.ToLower(canonical); s.guestData[key] == nil && !s.knownVMLocked(key) {
+		return "", errUnknownGuestVM
+	}
 	entry := &guestEntry{Payload: candidate, UpdatedAt: time.Now()}
 	if err := s.preflightGuestUpdateLocked(strings.ToLower(canonical), entry); err != nil {
 		return "", err
@@ -666,6 +670,22 @@ func (s *Store) ApplyGuestTelemetry(p *models.GuestTelemetryPayload) (string, er
 		}
 	}
 	return canonical, nil
+}
+
+// errUnknownGuestVM refuses a guest report that matches no VM. Guests have no
+// credentials, so storing such reports would let anyone fill the database. A
+// new VM's guest is accepted once its host has reported the VM.
+var errUnknownGuestVM = errors.New("no VM with this UUID or MAC address is known yet")
+
+func (s *Store) knownVMLocked(uuid string) bool {
+	for _, vms := range s.vms {
+		for _, v := range vms {
+			if strings.EqualFold(v.UUID, uuid) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // clearStaleGuestData wipes fields that came from a misattributed
@@ -701,8 +721,7 @@ func clearStaleGuestData(v *models.VM) {
 //	        globally unique on a non-cloned libvirt stack, so this
 //	        handles "first boot of a freshly cloned guest whose DMI UUID
 //	        doesn't happen to match any existing VM".
-//	Pass 2: neither — store against the client's claim and hope the
-//	        hvnode agent catches up.
+//	Pass 2: neither — return the client's claim; the caller refuses it.
 //
 // Called under s.mu; caller must hold the write lock.
 func (s *Store) resolveCanonicalUUID(p *models.GuestTelemetryPayload) string {
@@ -755,8 +774,7 @@ func (s *Store) resolveCanonicalUUID(p *models.GuestTelemetryPayload) string {
 		return macHits[0].UUID
 	}
 
-	// Pass 2: totally unknown. Store under whatever the payload claimed
-	// — fresh VMs may post telemetry before their hvnode agent has
-	// reported them.
+	// Pass 2: totally unknown. The caller refuses it unless it already has
+	// data under this UUID.
 	return p.VMUUID
 }

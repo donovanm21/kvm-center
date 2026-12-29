@@ -39,6 +39,7 @@ history for per-commit detail.
 - VM names are validated and shell-quoted on the migration path, closing a command-injection surface.
 - The storage browser is confined to real storage-pool paths.
 - Documentation is rendered without raw-HTML passthrough (defense-in-depth XSS hardening).
+- Reports from kvm-tools are stored only for VMs that a host has reported. A new VM's guest data appears with the first report after its host has listed the VM.
 - `kvmctl` and kvm-tools gain a TLS-verification opt-in (`KVMCTL_VERIFY_TLS=1`, `KVM_TOOLS_VERIFY_TLS=1`).
 - SAML sign-in refuses assertions that do not name KVM Center as their audience or carry no bearer subject confirmation; one issued without an audience was previously accepted. Identity providers that omit the audience must be configured to send the SP entity ID.
 - Go, SAML, XML-signature, HTTP/2 and web-router dependencies are updated to versions without known reachable vulnerabilities.
