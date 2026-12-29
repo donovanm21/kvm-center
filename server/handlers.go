@@ -744,12 +744,21 @@ func handleCommand(store *Store) http.HandlerFunc {
 			if action == "MIGRATE" {
 				mode = "live"
 			}
-			destIP := req.Params["destination"]
-			destHost := resolveHostByIP(store, destIP)
+			destHost := resolveHostByIP(store, req.Params["destination"])
+			// The VM and its data go to this address, and the agent puts it into
+			// commands that run as root.
+			if h := store.GetHost(destHost); h == nil || h.IP == "" || h.IP != req.Params["destination"] {
+				refuse("the destination is not the address of a hypervisor in the list")
+				return
+			}
+			if destHost == req.HostID {
+				refuse("the VM is already on this host")
+				return
+			}
 			// Maintenance gate: refuse migrations INTO a host that's
 			// draining for patch/reboot. The whole point of maintenance
 			// mode is to move workload off the host, not onto it.
-			if destHost != "" && store.IsHostInMaintenance(destHost) {
+			if store.IsHostInMaintenance(destHost) {
 				refuse("destination host " + destHost + " is in maintenance mode — pick a different target")
 				return
 			}
