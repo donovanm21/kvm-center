@@ -155,3 +155,15 @@ test('ISO shown after changing host under another install source is the one subm
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]).toMatchObject({ host: HOST_B, body: { iso_path: '/fixture/host-b/install.iso' } });
 });
+
+test('every OS variant of the host can be chosen', async ({ page }) => {
+  // virt-install knows more than a thousand, and Ubuntu and Windows come last.
+  const variants = [...Array.from({ length: 1000 }, (_, i) => `variant-${i}`), 'win11'];
+  const { modal, creates } = await openCreateVM(page, { ...infoB, isos: ['/fixture/host-b/install.iso'], os_variants: variants });
+  await pickHost(modal, HOST_B);
+  await modal.getByText('Advanced', { exact: true }).click();
+  await field(modal, 'OS variant').locator('select').selectOption('win11');
+  await submit(modal);
+  await expect.poll(() => creates.length).toBe(1);
+  expect(creates[0]).toMatchObject({ host: HOST_B, body: { os_variant: 'win11' } });
+});

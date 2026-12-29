@@ -340,7 +340,7 @@ export function CreateVMModal({ open, onClose }: Props) {
         <Field label="OS variant" hint="Optional — detected from the ISO if possible. Choose it for better performance">
           <Select value={osVariant} onChange={(e) => setOsVariant(e.target.value)}>
             <option value="">— auto / skip —</option>
-            {infoVariants.slice(0, 400).map((v) => (
+            {infoVariants.map((v) => (
               <option key={v} value={v}>{v}</option>
             ))}
           </Select>
