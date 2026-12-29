@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Modal } from '@/components/Modal';
+import { emptyChoices } from '@/components/FormBits';
 import { useConfirm } from '@/hooks/useConfirm';
 import {
   useCreateUser,
@@ -215,7 +216,7 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
           items={(roles.data?.roles ?? []).map((r) => ({ id: r.id, label: r.name }))}
           selected={roleIDs}
           onToggle={(id) => toggle(roleIDs, id, setRoleIDs)}
-          empty="No roles defined yet."
+          empty={emptyChoices(roles, 'roles', 'No roles defined yet.')}
         />
       </Field>
       <Field label="Groups">
@@ -223,7 +224,7 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
           items={(groups.data ?? []).map((g) => ({ id: g.id, label: g.name }))}
           selected={groupIDs}
           onToggle={(id) => toggle(groupIDs, id, setGroupIDs)}
-          empty="No groups defined yet."
+          empty={emptyChoices(groups, 'groups', 'No groups defined yet.')}
         />
       </Field>
 

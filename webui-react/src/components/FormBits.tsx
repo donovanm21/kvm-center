@@ -28,6 +28,17 @@ export const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => (
   <select {...props} style={{ ...inputStyle, ...(props.style ?? {}) }} />
 );
 
+/**
+ * Text for a CheckList without items. "None exist" is only true after a
+ * successful answer.
+ */
+export function emptyChoices(query: { data: unknown; error: unknown }, what: string, none: string): string {
+  if (query.data !== undefined) return none;
+  return query.error
+    ? `The list of ${what} failed to load, so it cannot be changed here now. The current selection is kept.`
+    : `Loading ${what}…`;
+}
+
 export function CheckList({
   items,
   selected,
