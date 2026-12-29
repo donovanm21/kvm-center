@@ -222,6 +222,9 @@ func proxyWSToVNC(wsConn net.Conn, wsRW *bufio.ReadWriter, vncAddr string) {
 	<-done
 }
 
+// maxWSFrame is far above what noVNC sends: keys, mouse and pasted text.
+const maxWSFrame = 16 << 20
+
 // readWSFrame reads one WebSocket frame and returns the (unmasked) payload and opcode.
 func readWSFrame(r *bufio.Reader) ([]byte, byte, error) {
 	b0, err := r.ReadByte()
@@ -259,6 +262,9 @@ func readWSFrame(r *bufio.Reader) ([]byte, byte, error) {
 		}
 	}
 
+	if payloadLen < 0 || payloadLen > maxWSFrame {
+		return nil, 0, fmt.Errorf("frame of %d bytes", uint64(payloadLen))
+	}
 	payload := make([]byte, payloadLen)
 	if _, err := io.ReadFull(r, payload); err != nil {
 		return nil, 0, err
