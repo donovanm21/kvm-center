@@ -148,16 +148,10 @@ func vmHasArrived(store *Store, vmName, hostID string) bool {
 	if vmName == "" || hostID == "" {
 		return false
 	}
-	wantHost := strings.ToLower(hostID)
-	wantShort := strings.SplitN(wantHost, ".", 2)[0]
 	wantVM := strings.ToLower(vmName)
 
 	for _, h := range store.GetHosts() {
-		if h == nil {
-			continue
-		}
-		hid := strings.ToLower(h.ID)
-		if hid != wantHost && strings.SplitN(hid, ".", 2)[0] != wantShort {
+		if h == nil || !maySameHost(h.ID, hostID) {
 			continue
 		}
 		for _, vm := range store.GetVMs(h.ID) {

@@ -7,6 +7,8 @@ package main
 
 import (
 	"testing"
+
+	"kvm-center/internal/models"
 )
 
 func TestStore_RetireAndUnretire(t *testing.T) {
@@ -74,5 +76,31 @@ func TestStore_RetirementUpdatePreservesSpellingAndExactUnretire(t *testing.T) {
 	}
 	if !s.UnmarkHostRemoved("retired.example") || !s.IsHostRemoved("retired.other") {
 		t.Fatal("exact unretire changed distinct identity")
+	}
+}
+
+// Two full names are two hosts, whatever they have in common.
+func TestStore_RetiringAHostLeavesItsNamesakesAlone(t *testing.T) {
+	for retired, others := range map[string][]string{
+		"hv1.site-a.test": {"hv1.site-b.test", "hv1.site-a.test.example", "hv10.site-a.test", "hv10"},
+		"192.0.2.5":       {"192.0.2.6", "192.0.3.5"},
+		"hv1":             {"hv10", "hv10.site-a.test"},
+	} {
+		s := newTestStore(t)
+		s.MarkHostRemoved(retired, "u1", "")
+		for _, id := range others {
+			if s.IsHostRemoved(id) {
+				t.Errorf("%s counts as retired with %s", id, retired)
+			}
+			s.hypervisorCerts[id] = &models.HypervisorCert{HostID: id}
+		}
+		if got := s.certsOfHost(retired); len(got) != 0 {
+			t.Errorf("retiring %s takes the certificates of %v", retired, got)
+		}
+		s.hosts["it"] = &models.Host{ID: others[0]}
+		s.vms[others[0]] = []*models.VM{{Name: "web", State: models.VMRunning}}
+		if vmHasArrived(s, "web", retired) {
+			t.Errorf("a VM on %s counts as one on %s", others[0], retired)
+		}
 	}
 }

@@ -45,24 +45,20 @@ import (
 func (s *Store) IsHostRemoved(hostID string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.removedHosts == nil {
-		return false
-	}
-	low := strings.ToLower(hostID)
-	if _, ok := s.removedHosts[low]; ok {
-		return true
-	}
-	// Match short-form against FQDN entries and vice-versa so a
-	// retired "hostD.example.com" also rejects telemetry from
-	// "hostD".
-	short := strings.SplitN(low, ".", 2)[0]
 	for k := range s.removedHosts {
-		k = strings.ToLower(k)
-		if k == short || strings.HasPrefix(k, short+".") {
+		if maySameHost(k, hostID) {
 			return true
 		}
 	}
 	return false
+}
+
+// maySameHost reports whether two host IDs can mean one host: they are equal,
+// or one is the short name of the other ("hostA", "hostA.example.com"). Two
+// full names in different domains are two hosts.
+func maySameHost(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	return a == b || strings.HasPrefix(a, b+".") && !strings.Contains(b, ".") || strings.HasPrefix(b, a+".") && !strings.Contains(a, ".")
 }
 
 // MarkHostRemoved adds a host_id to the deny-list. Idempotent —

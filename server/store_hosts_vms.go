@@ -63,12 +63,10 @@ func (s *Store) DeleteHost(id string) bool {
 // registered. An entry that belongs to another host on record is left out.
 // The caller holds s.mu.
 func (s *Store) certsOfHost(id string) []string {
-	short := strings.SplitN(strings.ToLower(id), ".", 2)[0]
 	var out []string
 	for cid := range s.hypervisorCerts {
-		low := strings.ToLower(cid)
 		_, other := s.hosts[cid]
-		if low == strings.ToLower(id) || !other && (low == short || strings.HasPrefix(low, short+".")) {
+		if strings.EqualFold(cid, id) || !other && maySameHost(cid, id) {
 			out = append(out, cid)
 		}
 	}
