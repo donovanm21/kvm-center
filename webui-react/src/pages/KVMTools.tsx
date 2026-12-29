@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { apiPost } from '@/api/client';
+import { InventoryStatus } from '@/components/InventoryStatus';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { SortableTH, useSort } from '@/components/SortableTH';
 import { LockBadge } from '@/components/StatePill';
@@ -84,6 +85,16 @@ export function KVMTools() {
     return c;
   }, [vms.data, latestVer]);
 
+  // The selection survives filter changes and telemetry, so a selected VM can
+  // become locked, up to date or absent. Only what is eligible now is queued.
+  const eligible = new Set(
+    (vms.data ?? [])
+      .filter((v) => !lockOf(v) && ['outdated', 'missing'].includes(classify(v, latestVer)))
+      .map((v) => v.uuid),
+  );
+  const queueable = Array.from(selected).filter((uuid) => eligible.has(uuid));
+  const dropped = selected.size - queueable.length;
+
   // A VM mid-migration shouldn't be queued for an update — the agent
   // will be busy and the kvm-tools update could land on a partially-
   // moved disk. Drop locked rows from the bulk-select pool.
@@ -132,9 +143,8 @@ export function KVMTools() {
   });
 
   const onUpdateSelected = () => {
-    const uuids = Array.from(selected);
-    if (uuids.length === 0) return;
-    queueUpdate.mutate({ request_id: crypto.randomUUID(), uuids });
+    if (queueable.length === 0) return;
+    queueUpdate.mutate({ request_id: crypto.randomUUID(), uuids: queueable });
   };
 
   return (
@@ -164,19 +174,26 @@ export function KVMTools() {
         />
         <FilterTab label={`Current (${counts.current})`} active={filter === 'current'} onClick={() => setFilter('current')} />
         <div style={{ flex: 1 }} />
+        {dropped > 0 && (
+          <span role="status" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {dropped} selected VM{dropped === 1 ? '' : 's'} left out: up to date, migrating or gone.{' '}
+            <button type="button" className="btn-secondary-sm" onClick={() => setSelected(new Set(queueable))}>Deselect</button>
+          </span>
+        )}
         <button
           type="button"
           className="btn-primary-sm"
           onClick={onUpdateSelected}
-          disabled={!canUpdate || selected.size === 0 || queueUpdate.isPending}
+          disabled={!canUpdate || queueable.length === 0 || queueUpdate.isPending}
           title={!canUpdate ? 'Requires vm.edit' : ''}
         >
-          {queueUpdate.isPending ? 'Queueing…' : `Update ${selected.size} selected`}
+          {queueUpdate.isPending ? 'Queueing…' : `Update ${queueable.length} selected`}
         </button>
       </div>
 
+      <InventoryStatus label="VM inventory" query={vms} />
       <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-        {rows.length === 0 ? (
+        {vms.data === undefined ? null : rows.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
             {filter === 'warning' && counts.outdated + counts.missing + counts.noTools === 0
               ? 'All guests on the latest kvm-tools — nothing to update.'
