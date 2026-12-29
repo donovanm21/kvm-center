@@ -529,6 +529,12 @@ interface PendingEnrollment {
   auto_approved?: boolean;
 }
 
+/** The server sends the year 1 for a time that did not come. */
+function decidedAt(p: PendingEnrollment): string {
+  const at = [p.delivered_at, p.approved_at, p.rejected_at].find((t) => t && new Date(t).getFullYear() > 1000);
+  return at ? new Date(at).toLocaleString() : '—';
+}
+
 function PendingEnrolments({ canManage }: { canManage: boolean }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -681,7 +687,7 @@ function PendingEnrolments({ canManage }: { canManage: boolean }) {
                   </td>
                   <td style={{ fontSize: 11 }}>{p.approved_by || p.rejected_by || '—'}</td>
                   <td style={{ fontSize: 11, color: 'var(--text-faded)' }}>
-                    {p.delivered_at || p.approved_at || p.rejected_at || '—'}
+                    {decidedAt(p)}
                   </td>
                   <td style={{ fontSize: 11, color: 'var(--text-faded)' }}>{p.reason || '—'}</td>
                 </tr>

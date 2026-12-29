@@ -24,3 +24,31 @@ test('docs media endpoint serves an embedded WebP', async ({ request }) => {
   const body = await r.body();
   expect(body.length).toBeGreaterThan(10_000);
 });
+
+test('a link to a section of another page opens that section', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.goto('/docs/migrations');
+  await page.locator('article.docs-prose a[href="/docs/troubleshooting#migrations"]').press('Enter'); // the bar of recent tasks may cover it
+  await expect(page).toHaveURL(/\/docs\/troubleshooting#migrations$/);
+  await expect.poll(() => page.locator('h2#migrations').evaluate(h => Math.abs(h.getBoundingClientRect().top) < 120)).toBe(true);
+});
+
+test('a long page has a way back to its top, and the next page starts at the top', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.goto('/docs/changelog');
+  const title = page.locator('article.docs-prose h1').first();
+  const back = page.getByRole('button', { name: 'Back to top' });
+  await expect(title).toBeInViewport();
+  await expect(back).toHaveCount(0);
+  await page.locator('article.docs-prose > *').last().scrollIntoViewIfNeeded();
+  await back.click();
+  await expect(title).toBeInViewport();
+  await expect(back).toHaveCount(0);
+
+  await page.locator('article.docs-prose > *').last().scrollIntoViewIfNeeded();
+  await page.locator('aside a[href="/docs/troubleshooting"]').press('Enter');
+  await expect(page).toHaveURL(/troubleshooting$/);
+  await expect(title).toHaveText(/Troubleshooting/);
+  await expect(title).toBeInViewport();
+});
