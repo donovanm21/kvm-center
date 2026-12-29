@@ -10,7 +10,7 @@ import { StatePill } from '@/components/StatePill';
 import { useZodForm } from '@/forms/useZodForm';
 import { snapshotFormSchema } from '@/forms/schemas';
 import { InventoryStatus } from '@/components/InventoryStatus';
-import { MigrateModal } from '@/components/MigrateModal';
+import { MigrateModal, PowerCutWarning } from '@/components/MigrateModal';
 import { Modal } from '@/components/Modal';
 import { SnapshotActions } from '@/components/SnapshotActions';
 import { PaginationBar, usePagination } from '@/components/Pagination';
@@ -1101,6 +1101,8 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             "Restart now" fully power-cycles the VM (shutdown → start) so the
             fresh qemu process picks up the new memory cap / vCPU max. The
             VM is unavailable during this cycle.
+            <br /><br />
+            <PowerCutWarning after="a minute" />
           </span>
         </div>
       </Modal>
@@ -1127,6 +1129,8 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
           <br /><br />
           The agent can do it in one step: graceful shutdown → raise cap →
           apply count → start. Expect ~10–30&nbsp;s of downtime.
+          <br /><br />
+          <PowerCutWarning after="a minute" />
         </div>
       </Modal>
     </>

@@ -384,11 +384,13 @@ func stopForMigration(ctx context.Context, vmName string, timeout time.Duration)
 	if err := checkCancel(ctx); err != nil {
 		return err
 	}
-	_, err := localVirsh("destroy", vmName)
-	if state, _ := localVirsh("domstate", vmName); state != "shut off" {
-		return fmt.Errorf("the VM could not be stopped: %v", err)
+	cut, err := cutPower(vmName)
+	if cut {
+		migStatusMu.Lock()
+		migStatus.powerCut = powerCutNote(timeout)
+		migStatusMu.Unlock()
 	}
-	return nil
+	return err
 }
 
 // restartAfterRollback starts a VM again that the migration has stopped.

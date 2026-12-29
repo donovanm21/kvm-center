@@ -12,10 +12,12 @@ over mTLS; offline migrations ship a compressed disk, then define the
 VM on the target.
 
 An offline migration keeps the VM's state. A running VM is shut down,
-moved and started on the target. A VM that was shut off stays off: it
-is started paused for a moment to prove that the target can run it,
-which does not run the guest. The source disks are deleted only after
-that. A VM in another state, for example paused, is refused.
+moved and started on the target. If its system has not shut down after
+two minutes, the power is cut; the result of the migration says so. A
+VM that was shut off stays off: it is started paused for a moment to
+prove that the target can run it, which does not run the guest. The
+source disks are deleted only after that. A VM in another state, for
+example paused, is refused.
 
 While a VM is being migrated, KVM Center refuses every other action for
 it, on both hosts. Wait for the end, or cancel the migration. Scheduled

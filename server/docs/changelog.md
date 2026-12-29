@@ -73,6 +73,7 @@ history for per-commit detail.
 - The newest snapshot can be reverted to. The button was disabled for it, so with one snapshot there was no way back. Revert now asks first, and so does Delete on the VM page.
 - An offline migration creates the destination volume with the disk's real size. With a current qemu-img the agent took the length of the image file instead, which did no harm in folder pools but is too small for a pool with fixed-size volumes.
 - Creating a storage pool again with the same name and path starts it if it is stopped, instead of failing.
+- **Restart now**, raising the vCPU limit and an offline migration say so when a guest did not shut down in time and its power was cut, and the dialogs say it before. They promised a graceful shutdown and reported success. An offline migration over mTLS waits two minutes for the guest, as one over SSH does, instead of one. Upgrade agents to get this.
 - With an "Autostart VM is not running" alarm, a hypervisor no longer looks offline while a VM migrates to it. System Health says when reports of a hypervisor are refused, and why: with this alarm, two VMs cannot have the same name.
 - Draining a host follows the rules of a migration: it is refused, and stops, when VM migrations are turned off in Settings → General.
 - A drain ends when the host leaves maintenance; it went on moving VMs off a host that was back in service. It waits for a migration that is already running on the host. Stopping the server no longer records failed migrations for the VMs it had not moved yet.

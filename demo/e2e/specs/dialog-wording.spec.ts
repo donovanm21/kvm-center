@@ -66,3 +66,43 @@ test('the commands on the deployment page send the token that the server wants',
   await expect(commands).toContainText(/-H "Authorization: Bearer \$TOKEN" \S+\/api\/hosts/);
   await expect(commands).toContainText(/-H "Authorization: Bearer \$TOKEN" \S+\/api\/vms/);
 });
+
+test('dialogs that shut a VM down say what happens to a guest that does not react', async ({ page }) => {
+  const warning = /its power is cut and unsaved data in it is lost/, uuid = '11111111-1111-4111-8111-111111111111';
+  await loginAsAdmin(page);
+  await page.route('**/api/hosts', async route => {
+    const [base] = await (await route.fetch()).json();
+    const host = { ...base, status: 'online', cpu_count: 4, mem_total_mb: 8192, mem_free_mb: 8192, maintenance_mode: false, last_seen: new Date().toISOString() };
+    await route.fulfill({ json: [{ ...host, id: 'fixture-a' }, { ...host, id: 'fixture-b', ip: '192.0.2.21' }] });
+  });
+  await mockGet(page, '**/api/migrations', []);
+  const vms = await mockGet(page, '**/api/vms', [{ uuid, name: 'fixture-vm', host_id: 'fixture-a', state: 'running', guest_agent: false, cpu_count: 1, cpu_usage: 0,
+    mem_total_mb: 1024, mem_usage_mb: 0, disk_total_gb: 1, disk_usage_gb: 0, snapshot_count: 0, networks: [], disks: [], tags: [], boot_dev: 'hd', cpu_mode: 'host-model', video_model: 'virtio' }]);
+  let answer: object = { success: true, message: 'saved', requires_reboot: true };
+  await page.route('**/api/command', route => route.fulfill({ json: answer }));
+  const dialog = page.getByRole('dialog');
+  const raise = async () => {
+    await page.goto(`/vms/${uuid}/hardware`);
+    await page.getByRole('button', { name: 'Edit resources' }).click();
+    await dialog.locator('select').first().selectOption('2');
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+  };
+  await raise();
+  await expect(dialog.getByRole('button', { name: 'Restart now' })).toBeVisible();
+  await expect(dialog).toContainText(warning);
+  answer = { success: false, message: "cannot raise the VM's vCPU cap while it's running" };
+  await raise();
+  await expect(dialog.getByRole('button', { name: /raise cap/ })).toBeVisible();
+  await expect(dialog).toContainText(warning);
+  const migrate = async () => {
+    await page.goto(`/vms/${uuid}`);
+    await page.getByRole('button', { name: /^Actions/ }).click();
+    await page.getByRole('menuitem', { name: /Migrate/ }).click();
+    await expect(dialog).toContainText('Offline migration:');
+  };
+  await migrate();
+  await expect(dialog).toContainText(warning);
+  vms.json = [{ ...(vms.json as object[])[0], state: 'stopped' }];
+  await migrate();
+  await expect(dialog).not.toContainText(warning);
+});

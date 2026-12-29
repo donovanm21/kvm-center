@@ -77,7 +77,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 	var created []string
 	return offlineMove{
 		vmName: vmName, finalName: finalVMName, log: logStep, discardSnapshots: opts.DiscardSnapshots,
-		stopTimeout: time.Minute,
+		stopTimeout: migrationStopWait,
 		dst:         dst, undo: undo,
 		send: func(d migrationDisk, copyPath string) (migrationDisk, error) {
 			size, err := sourceVirtualSize(d.Path, d.Format)
