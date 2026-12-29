@@ -34,7 +34,42 @@ class EvidenceTests(unittest.TestCase):
                      {"stats": {"expected": 1}, "errors": ["server failed"]}):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 validation.browser_evidence(json.dumps(data))
-        self.assertEqual(validation.browser_evidence('{"stats":{"expected":2}}')["expected"], 2)
+
+    @staticmethod
+    def browser_report(*records, **stats):
+        """A Playwright report of (project, status, attempt statuses) records, one spec each."""
+        suites = [{"title": "a.spec.ts", "file": "a.spec.ts", "specs": [], "suites": [{"title": "nested", "specs": [
+            {"id": f"id-{i}", "title": f"test {i}", "file": "a.spec.ts", "tests": [
+                {"projectName": project, "expectedStatus": "passed", "status": status,
+                 "results": [{"status": attempt} for attempt in attempts]}]}]}]}
+            for i, (project, status, attempts) in enumerate(records)]
+        return {"stats": {"expected": len(records), "unexpected": 0, "skipped": 0, "flaky": 0, **stats}, "suites": suites, "errors": []}
+
+    def test_browser_counts_need_matching_test_records(self):
+        ok = [("chromium", "expected", ["passed"]), ("iphone", "expected", ["passed"])]
+        evidence = validation.browser_evidence(json.dumps(self.browser_report(*ok, ok[0])))
+        self.assertEqual(evidence["projects"], {"chromium": 2, "iphone": 1})
+
+        duplicate = self.browser_report(*ok, expected=3)
+        duplicate["suites"].append(duplicate["suites"][0])
+        expected_failure = self.browser_report(*ok)
+        expected_failure["suites"][0]["suites"][0]["specs"][0]["tests"][0]["expectedStatus"] = "failed"
+        no_results = self.browser_report(*ok)
+        del no_results["suites"][0]["suites"][0]["specs"][0]["tests"][0]["results"]
+        for name, data in {
+            "no suites": {"stats": {"expected": 2}},
+            "empty suites": self.browser_report(expected=1),
+            "more counted than recorded": self.browser_report(*ok, expected=3),
+            "fewer counted than recorded": self.browser_report(*ok, expected=1),
+            "only one project": self.browser_report(ok[0], ok[0]),
+            "failed attempt": self.browser_report(ok[0], ok[1], ("chromium", "expected", ["failed", "passed"])),
+            "failed test": self.browser_report(*ok, ("chromium", "unexpected", ["failed"])),
+            "never ran": self.browser_report(*ok, ("chromium", "expected", [])),
+            "duplicate": duplicate, "expected failure": expected_failure, "no results": no_results,
+            "suites of another type": {"stats": {"expected": 1}, "suites": ["x"]}, "not an object": [],
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                validation.browser_evidence(json.dumps(data))
 
     def test_production_urls_are_rejected(self):
         for value in ("mongodb://production:27017", "mongodb://user:pass@localhost", "mongodb://localhost.evil", "mongodb://localhost,remote", "mongodb+srv://localhost", "mongodb://localhost:27017,remote:27017",
