@@ -78,7 +78,7 @@ func runExpiryCheck(store *Store, reloader *CertReloader, ca *ClusterCA, state *
 				store.fireNotification(&models.NotificationEvent{
 					Type:     NotifyTLSExpiring,
 					Title:    titleFor("Server TLS certificate", sev),
-					Message:  "Server cert expires in " + strconv.Itoa(days) + " days (" + c.NotAfter.UTC().Format("2006-01-02") + ").",
+					Message:  "Server cert " + expiry(c.NotAfter, now) + " (" + c.NotAfter.UTC().Format("2006-01-02") + ").",
 					Resource: "tls",
 					Severity: sev,
 					Detail: map[string]string{
@@ -102,7 +102,7 @@ func runExpiryCheck(store *Store, reloader *CertReloader, ca *ClusterCA, state *
 				store.fireNotification(&models.NotificationEvent{
 					Type:     NotifyCAExpiring,
 					Title:    titleFor("Cluster CA", sev),
-					Message:  "Cluster CA expires in " + strconv.Itoa(days) + " days (" + cert.NotAfter.UTC().Format("2006-01-02") + "). Reissuance requires re-enrolling every hypervisor — schedule a maintenance window.",
+					Message:  "Cluster CA " + expiry(cert.NotAfter, now) + " (" + cert.NotAfter.UTC().Format("2006-01-02") + "). Reissuance requires re-enrolling every hypervisor — schedule a maintenance window.",
 					Resource: "ca",
 					Severity: sev,
 					Detail: map[string]string{
@@ -127,7 +127,7 @@ func runExpiryCheck(store *Store, reloader *CertReloader, ca *ClusterCA, state *
 			store.fireNotification(&models.NotificationEvent{
 				Type:     NotifyHypervisorCertExpiring,
 				Title:    titleFor("Hypervisor certificate ("+hc.HostID+")", sev),
-				Message:  "Hypervisor " + hc.HostID + " cert expires in " + strconv.Itoa(days) + " days (" + hc.NotAfter.UTC().Format("2006-01-02") + "). After that, migrations over TLS to and from it fail and its agent no longer counts as certified. Enrol the host again before then.",
+				Message:  "Hypervisor " + hc.HostID + " cert " + expiry(hc.NotAfter, now) + " (" + hc.NotAfter.UTC().Format("2006-01-02") + "). After that, migrations over TLS to and from it fail and its agent no longer counts as certified. Enrol the host again before then.",
 				Resource: "hypervisor:" + hc.HostID,
 				Severity: sev,
 				Detail: map[string]string{

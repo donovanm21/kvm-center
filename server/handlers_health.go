@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -412,14 +413,14 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 					Severity: "red",
 					Source:   "tls",
 					Resource: "server-cert",
-					Summary:  "Server TLS cert expires in " + itoa(days) + " days",
+					Summary:  "Server TLS cert " + expiry(c.NotAfter, nowT),
 				})
 			} else if days < leafWarnDays {
 				probs = append(probs, HealthProblem{
 					Severity: "amber",
 					Source:   "tls",
 					Resource: "server-cert",
-					Summary:  "Server TLS cert expires in " + itoa(days) + " days",
+					Summary:  "Server TLS cert " + expiry(c.NotAfter, nowT),
 				})
 			}
 		}
@@ -432,14 +433,14 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 					Severity: "red",
 					Source:   "tls",
 					Resource: "cluster-ca",
-					Summary:  "Cluster CA expires in " + itoa(days) + " days",
+					Summary:  "Cluster CA " + expiry(cert.NotAfter, nowT),
 				})
 			} else if days < caWarnDays {
 				probs = append(probs, HealthProblem{
 					Severity: "amber",
 					Source:   "tls",
 					Resource: "cluster-ca",
-					Summary:  "Cluster CA expires in " + itoa(days) + " days",
+					Summary:  "Cluster CA " + expiry(cert.NotAfter, nowT),
 				})
 			}
 		}
@@ -463,7 +464,7 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 			continue
 		}
 		p := HealthProblem{Severity: "amber", Source: "hypervisors", Resource: "host/" + c.HostID,
-			Summary: "Enrolment certificate expires in " + itoa(days) + " days; enrol the host again before then"}
+			Summary: "Enrolment certificate " + expiry(c.NotAfter, nowT) + "; enrol the host again before then"}
 		if days < leafCriticalDays {
 			p.Severity = "red"
 		}
@@ -472,18 +473,14 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 		}
 		probs = append(probs, p)
 	}
-	// Stuck migrations (running > 90 min).
 	for _, m := range store.GetMigrations() {
-		if m == nil || m.Status != "running" {
-			continue
-		}
-		age := nowT.Sub(time.Unix(m.StartedAt, 0))
-		if age > 90*time.Minute {
+		if m != nil && store.migrationStuck(m, nowT) {
 			probs = append(probs, HealthProblem{
 				Severity: "red",
 				Source:   "migrations",
 				Resource: "migration/" + m.ID,
-				Summary:  "Running " + age.Round(time.Minute).String() + " — past the 90 min in-flight timeout",
+				Summary: "Running " + strings.TrimSuffix(nowT.Sub(time.Unix(m.StartedAt, 0)).Round(time.Minute).String(), "0s") +
+					", and its source host does not report; check on which host the VM is",
 			})
 		}
 	}
@@ -605,10 +602,10 @@ func checkTLS(ca *ClusterCA, reloader *CertReloader, signer *GrantSigner) Subsys
 			detail["server_cert_not_after"] = c.NotAfter.UTC().Format(time.RFC3339)
 			if days < leafCriticalDays {
 				worst = healthStatusRed
-				headline = fmt.Sprintf("Server cert expires in %d days", days)
+				headline = "Server cert " + expiry(c.NotAfter, nowT)
 			} else if days < leafWarnDays && worst == healthStatusGreen {
 				worst = healthStatusAmber
-				headline = fmt.Sprintf("Server cert expires in %d days", days)
+				headline = "Server cert " + expiry(c.NotAfter, nowT)
 			}
 		}
 	}
@@ -619,10 +616,10 @@ func checkTLS(ca *ClusterCA, reloader *CertReloader, signer *GrantSigner) Subsys
 			detail["ca_not_after"] = cert.NotAfter.UTC().Format(time.RFC3339)
 			if days < caCriticalDays && worst != healthStatusRed {
 				worst = healthStatusRed
-				headline = fmt.Sprintf("Cluster CA expires in %d days", days)
+				headline = "Cluster CA " + expiry(cert.NotAfter, nowT)
 			} else if days < caWarnDays && worst == healthStatusGreen {
 				worst = healthStatusAmber
-				headline = fmt.Sprintf("Cluster CA expires in %d days", days)
+				headline = "Cluster CA " + expiry(cert.NotAfter, nowT)
 			}
 		}
 	}
@@ -727,10 +724,26 @@ func checkGuestTools(store *Store) SubsystemHealth {
 	return SubsystemHealth{Status: status, Headline: headline, Detail: detail, MeasuredAt: now}
 }
 
-// checkMigrations: active count + any records running longer than
-// the 90-min in-flight timeout (the boot reconciler normally
-// catches these, but during the boot-settle window they'll still
-// be visible).
+// migrationStuck reports whether nothing is known about a migration that takes
+// long. A copy may take many hours; while the agent of its source reports, the
+// server follows it to its end.
+func (s *Store) migrationStuck(m *models.MigrationRecord, now time.Time) bool {
+	if m.Status != "running" || now.Sub(time.Unix(m.StartedAt, 0)) <= strandedTimeout {
+		return false
+	}
+	source := s.GetHost(m.SourceHost)
+	return source == nil || source.Status != models.HostOnline
+}
+
+// expiry says when a certificate runs out, or that it has.
+func expiry(notAfter, now time.Time) string {
+	if !now.Before(notAfter) {
+		return "has expired"
+	}
+	return fmt.Sprintf("expires in %d days", daysUntil(notAfter, now))
+}
+
+// checkMigrations: active count + those that nothing is known about.
 func checkMigrations(store *Store) SubsystemHealth {
 	nowT := time.Now()
 	now := nowT.UTC()
@@ -740,7 +753,7 @@ func checkMigrations(store *Store) SubsystemHealth {
 			continue
 		}
 		active++
-		if nowT.Sub(time.Unix(m.StartedAt, 0)) > 90*time.Minute {
+		if store.migrationStuck(m, nowT) {
 			stuck++
 		}
 	}
@@ -750,7 +763,7 @@ func checkMigrations(store *Store) SubsystemHealth {
 	}
 	switch {
 	case stuck > 0:
-		return SubsystemHealth{Status: healthStatusRed, Headline: fmt.Sprintf("%d stuck migration(s) past timeout", stuck), Detail: detail, MeasuredAt: now}
+		return SubsystemHealth{Status: healthStatusRed, Headline: fmt.Sprintf("%d migration(s) without news from the source host", stuck), Detail: detail, MeasuredAt: now}
 	case active > 0:
 		return SubsystemHealth{Status: healthStatusGreen, Headline: fmt.Sprintf("%d migration(s) in flight", active), Detail: detail, MeasuredAt: now}
 	default:
