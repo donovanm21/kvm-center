@@ -27,6 +27,32 @@ history for per-commit detail.
 - VMs that were shut off stay off after an offline migration, an offline drain or a rollback.
 - VMs with raw disks boot after an offline migration over mTLS with the default options. Before, the VM's definition kept the old format. To repair such a VM, set the disk's driver type to `qcow2` with `virsh edit`.
 - Offline migration refuses VMs with disks that are not image files, and options that the chosen transport does not support, instead of ignoring them.
+- An offline migration keeps the VM's UEFI variables (boot entries, Secure Boot keys), and every migration keeps its autostart setting. VMs with a virtual TPM are refused, and VMs with snapshots until you confirm that the snapshots may be lost (`kvmctl vm migrate --discard-snapshots`); an offline drain leaves both on their host. After a live migration that copied the storage, a message says that the old disk files are still on the source host. Upgrade agents to get this.
+- When an agent refuses an offline migration, it ends at once with the agent's reason. It stayed "running" for up to 90 minutes, and both hosts refused other migrations.
+- A migration that is running while the server restarts is followed to its end. It could stay "running" until an administrator ended it, or count as complete too early.
+- The Migrations page says in plain words why a live migration failed, and what to do when the destination has no storage pool for the disk. It showed cut-off JSON. `kvmctl vm migrate --copy-storage` copies local disks; without it such migrations could not work. Upgrade agents to get this.
+- VMs and storage pools with a space in their name are reported with their whole name, so they can be managed. The type of a storage pool is shown. Upgrade agents to get this.
+- SAML sign-in no longer fails when the provider's metadata address is down for a moment: the metadata is kept for five minutes.
+- The storage browser says when a folder is not allowed. It blamed the connection to the agent.
+- VM commands no longer fail now and then with "durable completion is unconfirmed" when the agent stores two things at once. Upgrade agents to get this.
+- Create VM works without an OS variant for PXE, imported disks and ISOs that are not recognised, and offers bridges that nothing is connected to yet. Upgrade agents to get this.
+- Create VM and Migrate can be used with the keyboard alone: install source, host and the choice between offline and live.
+- The Migrate dialog says what happens to a VM that is switched off, and shows when a migration has ended and why it failed.
+- A command for a VM that is no longer on its host says so instead of "exit status 1". Upgrade agents to get this.
+- The newest snapshot can be reverted to. The button was disabled for it, so with one snapshot there was no way back. Revert now asks first, and so does Delete on the VM page.
+- Creating a storage pool again with the same name and path starts it if it is stopped, instead of failing.
+- Agents on hosts without `pciutils` write one log line about it instead of two every 15 seconds.
+- Saving the JSON state takes about half as long. Every save read and validated the whole previous file again, which took more than a second with full performance history.
+- Migrations to a host whose agent was installed with another `--port` than 8081 work. On such hosts, change the port in `/etc/libvirt/hooks/qemu` by hand: the hook asked port 8081 and refused nothing.
+- The installer enrols hosts without a `qemu` group (Debian, Ubuntu), stores the whole certificate after an automatic approval, and keeps the identity of an enrolled host when a new request is refused.
+- Users stay signed in when an agent refuses a request, for example because the clocks differ. The message names the host and says what to check.
+- Agents follow a change of the grant signing key. They refused migrations and their own updates until they were restarted.
+- Guest disks mounted at a path with a space appear in the guest report. Update kvm-tools to get this.
+- Form fields and search boxes have a name for screen readers, and clicking a label focuses its field.
+- `kvmctl vm migrate` refuses an unknown mode instead of migrating live, and waits for migrations that take longer than a minute. `kvmctl config` refuses arguments it would ignore.
+- The login page offers the OIDC, OAuth and SAML providers that are set up. There was no link to start such a sign-in, and a failed one gave no reason.
+- Snapshots with a space in their name are listed, so they can be reverted and deleted. A snapshot list that could not be read is reported as an error instead of "no snapshots", also by snapshot policies, whose retention silently stopped. Upgrade agents to get this.
+- A migration that the server refuses, for example because the target host is in maintenance, no longer locks its VM for up to 45 minutes. Cancelling works for VMs with special characters in their name.
 - Offline migration writes its temporary disk copies below `/var/tmp` instead of `/tmp`, which is held in memory on some hosts. The source host needs free space there for the compressed disk. Upgrade agents to get this.
 - Changing the host in Create VM clears the ISO, import disk, bridge, storage pool and OS variant chosen for the previous host, so they can no longer be submitted to a host that does not have them.
 - VM commands that identify the VM by UUID (start, stop, edit, snapshot, delete and others) work again on real hypervisors. The agent looked the UUID up with a virsh command that only accepts names and refused every such request with a 409.
@@ -55,6 +81,17 @@ history for per-commit detail.
 - The operating system choices of the install snippet can be used with the keyboard, and unknown addresses below Settings and Snapshots lead to their first page instead of an empty one.
 
 ### Security
+- **Before upgrading with SAML sign-in:** set the Public URL in Settings → General (or `KVM_CENTER_PUBLIC_URL`) to the address your identity provider has on record, or enter an SP entity ID in the provider's settings. Without either, SAML sign-in is refused. The server took its own address from the request, so it accepted sign-ins that were meant for another service.
+- **Update agents and guest tools after this upgrade.** Requests to agents are signed whole, with their address and content, and work once. Requests that only read, such as VM screens, need the signature too; scripts that call an agent directly get `401`. Allow port 8081 only from the server and the other hypervisors.
+- An answer from a SAML identity provider signs in once, and one that names a sign-in request must name a current one of this server. Sign-ins that start at the identity provider keep working.
+- kvm-tools installs only updates that are signed by the server it was installed from. If you set up the server anew without its `ca/` directory, run the guest installer again.
+- The installer keeps its downloads in a directory of its own, and uses a local binary only from the directory of the script.
+- Of several first registrations at the same time only one becomes administrator.
+- API tokens with scopes can no longer manage their owner's account: they could create a token without limits. Live updates and task lists now respect the permissions and scopes of who reads them.
+- `X-Forwarded-For` is read from its end, and only entries written by proxies in `KVM_CENTER_TRUSTED_PROXIES` count. If requests pass several proxies, list all of them. Clients could choose the address that is logged and throttled for them.
+- Sign-ins through OIDC, OAuth and SAML providers are recorded in the audit log, also refused ones, and so are the accounts they create or link.
+- Open live updates end when their user signs out or is disabled. Behind a proxy that ends HTTPS, the session cookie is marked `Secure`.
+- A new password set by an administrator, or disabling the account, ends the user's sessions. What failed sign-ins leave behind is limited, and connections that send nothing are closed.
 - Agents identify themselves on telemetry with their enrolment certificate. Existing agents keep reporting until upgraded, but unknown hosts must enrol. After upgrading all agents, replace the agent secret with `POST /api/admin/agent-secret/rotate`; see Deployment.
 - Console tokens are refused for host and VM names that contain `|`.
 - VM deletion retains disk images and attached media. Automatic disk cleanup is disabled until exclusive storage ownership can be verified; API requests with `delete_disks=true` fail before changing the VM.
