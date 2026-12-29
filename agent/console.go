@@ -308,8 +308,8 @@ func writeWSFrame(w io.Writer, opcode byte, payload []byte) error {
 }
 
 // consoleHTML is the noVNC console page served per-VM. noVNC is loaded from jsDelivr CDN.
-// The page connects WebSocket to /ws/{vmname} on the same origin (the agent port)
-// and invokes POST /command for lifecycle actions (existing commander endpoint).
+// The page connects WebSocket to /ws/{vmname} on the same origin (the agent port).
+// It cannot start or stop the VM: the agent takes commands only from the server.
 const consoleHTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -376,7 +376,6 @@ body {
 #vm-state.running::before { box-shadow: 0 0 5px #3FB95066; }
 #vm-state.stopped { background: #21262D; color: #8B949E; }
 #vm-state.error   { background: #3D1E1E; color: #F85149; }
-.spacer { flex: 1; }
 
 .btn {
   background: #161B22;
@@ -407,21 +406,6 @@ body {
 .btn.primary:hover:not(:disabled) {
   background: linear-gradient(180deg, #FF7B3C 0%, #F26419 100%);
 }
-.btn.warn { background: #3d2a00; border-color: #7a5200; color: #ffd080; }
-.btn.warn:hover:not(:disabled) { background: #7a5200; color: #fff; }
-.btn.danger { background: #7A1C1C; border-color: #A02929; color: #FFB3B3; }
-.btn.danger:hover:not(:disabled) { background: #A02929; color: #fff; }
-
-.spinner {
-  display: none;
-  width: 11px; height: 11px;
-  border: 2px solid #ffffff30;
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
-}
-.btn.loading .spinner { display: inline-block; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 #console-wrap {
   flex: 1;
@@ -466,29 +450,6 @@ body {
   color: #C9D1D9;
 }
 #banner.warn { border-color: #ff9800; color: #ffd080; background: #2a1d0a; }
-
-#toast-container {
-  position: fixed;
-  bottom: 16px; right: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 300;
-}
-.toast {
-  padding: 10px 16px;
-  border-radius: 4px;
-  font-size: 12px;
-  min-width: 220px;
-  border-left: 4px solid;
-  animation: slideIn 0.2s ease;
-  background: #161B22;
-  color: #C9D1D9;
-}
-.toast.success { background: #1E3D23; border-color: #3FB950; color: #7EE787; }
-.toast.error   { background: #3D1E1E; border-color: #F85149; color: #FFB3B3; }
-.toast.info    { background: #161B22; border-color: #E3571E; color: #FF8A3C; }
-@keyframes slideIn { from { transform: translateX(120%); } to { transform: translateX(0); } }
 </style>
 </head>
 <body>
@@ -513,13 +474,6 @@ body {
   <span class="sep">|</span>
   <span id="vm-name">{{.VMName}}</span>
   <span id="vm-state">connecting…</span>
-
-  <div class="spacer"></div>
-
-  <button class="btn primary" id="btn-START"     onclick="doAction('START')"><span class="spinner"></span>▶ Start</button>
-  <button class="btn warn"    id="btn-STOP"      onclick="doAction('STOP')"><span class="spinner"></span>■ Shutdown</button>
-  <button class="btn"         id="btn-RESTART"   onclick="doAction('RESTART')"><span class="spinner"></span>↺ Restart</button>
-  <button class="btn danger"  id="btn-FORCESTOP" onclick="doAction('FORCESTOP')"><span class="spinner"></span>⚡ Force Off</button>
 </div>
 
 <div id="console-wrap">
@@ -533,7 +487,6 @@ body {
 </div>
 
 <div id="banner"></div>
-<div id="toast-container"></div>
 
 <script type="module">
 let RFB;
@@ -637,55 +590,6 @@ function setState(s) {
   else if (s === 'stopped') el.classList.add('stopped');
   else if (s === 'error') el.classList.add('error');
 }
-function toast(msg, type) {
-  const c = document.getElementById('toast-container');
-  const el = document.createElement('div');
-  el.className = 'toast ' + (type || 'info');
-  el.textContent = msg;
-  c.appendChild(el);
-  setTimeout(() => el.remove(), 4500);
-}
-
-const btns = {};
-['START','STOP','RESTART','FORCESTOP'].forEach(a => {
-  btns[a] = document.getElementById('btn-' + a);
-});
-function setButtonsDisabled(dis) {
-  Object.values(btns).forEach(b => { b.disabled = dis; });
-}
-
-window.doAction = async function(action) {
-  const btn = btns[action];
-  if (!btn) return;
-  btn.classList.add('loading');
-  setButtonsDisabled(true);
-  try {
-    const resp = await fetch('/command', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: action, vm_name: VMNAME, params: {} }),
-    });
-    const data = await resp.json();
-    if (data.success) {
-      toast(action + ' sent: ' + (data.message || 'OK'), 'success');
-      if (action === 'STOP' || action === 'FORCESTOP') {
-        setTimeout(() => { if (rfb) rfb.disconnect(); }, 1500);
-      } else if (action === 'START') {
-        setTimeout(retryConnect, 2500);
-      } else if (action === 'RESTART') {
-        setTimeout(retryConnect, 3500);
-      }
-    } else {
-      toast(action + ' failed: ' + (data.message || resp.statusText), 'error');
-    }
-  } catch (err) {
-    toast('Network error: ' + err.message, 'error');
-  } finally {
-    btn.classList.remove('loading');
-    setButtonsDisabled(false);
-  }
-};
-
 window.retryConnect = retryConnect;
 connect();
 </script>

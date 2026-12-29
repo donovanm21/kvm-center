@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,5 +91,14 @@ func TestConsoleToken_UnknownSecretRejected(t *testing.T) {
 	r := httptest.NewRequest("GET", fmt.Sprintf("/x?token=%s&exp=%d&nonce=%s", tok, exp, nonce), nil)
 	if err := verifyConsoleToken(r, "vm1"); err == nil {
 		t.Fatal("token signed with unknown secret was accepted")
+	}
+}
+
+// The agent takes commands only from the server, so its page must not offer any.
+func TestConsolePageHasNoCommands(t *testing.T) {
+	for _, s := range []string{"/command", "FORCESTOP", "doAction"} {
+		if strings.Contains(consoleHTML, s) {
+			t.Errorf("the page contains %q", s)
+		}
 	}
 }
