@@ -17,6 +17,12 @@ is started paused for a moment to prove that the target can run it,
 which does not run the guest. The source disks are deleted only after
 that. A VM in another state, for example paused, is refused.
 
+While a VM is being migrated, KVM Center refuses every other action for
+it, on both hosts. Wait for the end, or cancel the migration. Scheduled
+snapshots skip the VM. If somebody starts the VM on the source host or
+changes its disk with another tool during an offline migration, the
+migration fails, the copy is deleted and the VM stays on the source host.
+
 Before the VM is stopped, the agent checks that it can be moved:
 
 - every disk is an image file. LVM volumes and network disks are not

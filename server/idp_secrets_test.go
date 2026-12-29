@@ -163,7 +163,9 @@ func TestIDPEditThatCannotWorkIsRefused(t *testing.T) {
 	s := newTestStore(t)
 	sendIDP(t, handleIDPsCreate(s), "/api/idps/new", `{"id":"oidc1","kind":"oidc","name":"SSO","issuer":"https://a.test","client_id":"c","client_secret":"`+idpTestSecret+`"}`)
 	sendIDP(t, handleIDPsCreate(s), "/api/idps/new", `{"id":"ldap1","kind":"ldap","name":"Directory","ldap":{"url":"ldaps://a.test","bind_dn":"cn=svc","bind_password":"`+idpTestPassword+`"}}`)
+	s.mu.Lock() // a save may still run
 	s.idps["old"] = &models.IdentityProvider{ID: "old", Kind: "oidc", Name: "Incomplete", Enabled: true}
+	s.mu.Unlock()
 
 	for _, tc := range []struct{ id, body, want string }{
 		{"oidc1", `{"name":" "}`, "name required"},

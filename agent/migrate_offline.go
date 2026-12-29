@@ -490,6 +490,33 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 		return err
 	}
 
+	// What is copied must be what is removed at the end.
+	before := map[string]os.FileInfo{}
+	for _, d := range disks {
+		if before[d.Path], err = os.Stat(d.Path); err != nil {
+			return err
+		}
+	}
+	unchanged := func() error {
+		state, err := localVirsh("domstate", m.vmName)
+		if err != nil {
+			return err
+		}
+		if state = strings.TrimSpace(state); state != "shut off" {
+			return fmt.Errorf("the VM is %s on this host again; it stays here", state)
+		}
+		for _, d := range disks {
+			now, err := os.Stat(d.Path)
+			if err != nil {
+				return err
+			}
+			if was := before[d.Path]; !now.ModTime().Equal(was.ModTime()) || now.Size() != was.Size() {
+				return fmt.Errorf("%s changed while it was copied; the VM stays here", d.Path)
+			}
+		}
+		return nil
+	}
+
 	var moved []migrationDisk
 	for i, d := range disks {
 		if err := checkCancel(ctx); err != nil {
@@ -542,6 +569,9 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	if err := checkCancel(ctx); err != nil {
 		return err
 	}
+	if err := unchanged(); err != nil {
+		return err
+	}
 	setMigStatus("define", 88, "Defining VM on the destination")
 	defining = true
 	if err := m.define(definition); err != nil {
@@ -557,6 +587,9 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 		}
 	}
 	m.log("VM verified on the destination")
+	if err := unchanged(); err != nil {
+		return err
+	}
 
 	// The destination has the VM now: from here on nothing is rolled back.
 	setMigStatus("cleanup", 98, "Cleaning up source host")

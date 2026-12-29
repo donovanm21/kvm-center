@@ -463,6 +463,13 @@ func runCommandBody(w http.ResponseWriter, req models.CommandRequest) {
 
 	log.Printf("command: action=%s vm=%s", req.Action, vmTarget)
 
+	// The migration depends on the VM staying as it is. An offline one ends
+	// with the removal of the VM and its disks from this host.
+	if m := getMigStatus(); m.Active && (m.VMName == vmTarget || m.VMName == req.VMName) {
+		respond(w, false, m.VMName+" is being migrated to "+m.Dest+"; wait for the end of the migration or cancel it")
+		return
+	}
+
 	var (
 		out []byte
 		err error

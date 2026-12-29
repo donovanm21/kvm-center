@@ -63,6 +63,11 @@ func (s *Store) addMigrationLocked(r *models.MigrationRecord) (shouldNotify bool
 			shouldNotify = true
 		}
 	}
+	// Not only with the next tick of the timer: after a restart the server
+	// must still know a migration that goes on without it.
+	if !found || isTerminalMigration(r.Status) {
+		s.AsyncSave()
+	}
 	return shouldNotify
 }
 

@@ -87,6 +87,8 @@ FAKE_HOST=dst exec sh -c "$cmd"
 `
 	fakeSCP = `#!/bin/sh
 for a; do from=$to; to=$a; done
+host=dst cmd=scp
+[ -e "$FAKE/hook" ] && . "$FAKE/hook"
 stat -c '%a' "$(dirname "$from")" "$from" >>"$FAKE/copy-modes"; echo "$from" >>"$FAKE/copies"
 cat "$from" >"${to#*:}"
 `
@@ -689,5 +691,51 @@ func TestLiveMigrationKeepsAutostart(t *testing.T) {
 				t.Errorf("%d %s", w.Code, w.Body)
 			}
 		})
+	}
+}
+
+// Somebody starts the VM or changes its disk while it is copied: with virsh,
+// or through a server that does not know better. The copy is worthless then,
+// and the original must not be removed.
+func TestOfflineMigrationWhenTheSourceChangesMeanwhile(t *testing.T) {
+	for label, c := range map[string]struct{ step, change, state, data string }{
+		"started during the copy":     {"vol-upload|scp", `echo running >"$FAKE/src/vms/web/state"`, "running", "guest data"},
+		"written during the copy":     {"vol-upload|scp", `echo QFInewer >"$FAKE/src/images/web.qcow2"`, "shut off", "newer"},
+		"started before the clean-up": {"start", `echo running >"$FAKE/src/vms/web/state"`, "running", "guest data"},
+		"written before the clean-up": {"start", `echo QFInewer >"$FAKE/src/images/web.qcow2"`, "shut off", "newer"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+				f.write("hook", `if [ "$host" = dst ]; then case $cmd in `+c.step+`) [ -e "$FAKE/changed" ] || { : >"$FAKE/changed"; `+c.change+`; } ;; esac; fi
+`)
+				if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), "stays here") {
+					t.Errorf("got %v", err)
+				}
+				f.untouched("src", "web", fakeUUID, c.state, "qcow2", c.data)
+				if left, _ := os.ReadDir(filepath.Join(f.dir, "dst/images")); len(left) != 0 || f.read("dst/vms/web/uuid") != "" {
+					t.Errorf("left on the destination: %v, VM %q", left, f.read("dst/vms/web/uuid"))
+				}
+			})
+		})
+	}
+}
+
+func TestNoCommandDuringAMigration(t *testing.T) {
+	f := newFakeHosts(t)
+	f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+	f.addVM("src", "db", otherUUID, "shut off", "qcow2", "other VM")
+	setLiveMigrateActive("m", "web", "198.51.100.2", true)
+	defer setLiveMigrateActive("m", "web", "", false)
+	run := func(name, uuid string) string {
+		w := httptest.NewRecorder()
+		runCommandBody(w, models.CommandRequest{Action: "START", VMName: name, VMUUID: uuid})
+		return w.Body.String()
+	}
+	if got := run("web", fakeUUID) + run("web", ""); strings.Count(got, "being migrated") != 2 || f.read("src/vms/web/state") != "shut off" {
+		t.Errorf("the VM is %s: %s", f.read("src/vms/web/state"), got)
+	}
+	if got := run("db", otherUUID); strings.Contains(got, "being migrated") {
+		t.Errorf("another VM: %s", got)
 	}
 }
