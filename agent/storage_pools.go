@@ -93,9 +93,8 @@ func systemDirectoryRefusal(path string) string {
 }
 
 // handlePoolDefine creates and starts a directory-type pool, optionally
-// flipping it to autostart. Best-effort: if the pool already exists
-// the call returns success=true so a retry from the server is
-// idempotent (cheap to re-confirm a desired state).
+// flipping it to autostart. A pool of that name in the same directory is
+// started if needed, so the same request can be sent again.
 func handlePoolDefine(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -124,6 +123,16 @@ func handlePoolDefine(w http.ResponseWriter, r *http.Request) {
 		respond(w, false, "pool path refused: "+reason)
 		return
 	}
+	// Asking for a pool that is there already finishes what an earlier attempt
+	// left undone. libvirt itself refuses to define the same name twice.
+	existing, err := exec.Command("virsh", "pool-dumpxml", req.Name).Output()
+	if err == nil {
+		path := extractPoolPath(string(existing))
+		if filepath.Clean(path) != filepath.Clean(req.Path) {
+			respond(w, false, fmt.Sprintf("a pool named '%s' exists already, at %s; choose another name", req.Name, path))
+			return
+		}
+	}
 	// Ensure the host directory exists so pool-build doesn't fail
 	// on a missing target. Best-effort — pool-build will surface a
 	// permission error here if we can't write.
@@ -131,20 +140,16 @@ func handlePoolDefine(w http.ResponseWriter, r *http.Request) {
 		respond(w, false, "mkdir "+req.Path+": "+err.Error())
 		return
 	}
-	// pool-define-as is idempotent on the libvirt side: re-running
-	// against an existing pool just refreshes the inactive XML.
-	if out, err := exec.Command("virsh", "pool-define-as", req.Name, "dir", "--target", req.Path).CombinedOutput(); err != nil {
-		// "Storage pool '<name>' already defined" comes back on
-		// stderr but with exit 1 — treat as success-with-warning
-		// so the operator can re-submit the form without scary errors.
-		if !strings.Contains(string(out), "already defined") {
+	if err != nil {
+		if out, err := exec.Command("virsh", "pool-define-as", req.Name, "dir", "--target", req.Path).CombinedOutput(); err != nil {
 			respond(w, false, fmt.Sprintf("pool-define-as %s: %s", req.Name, strings.TrimSpace(string(out))))
 			return
 		}
+		// pool-build wires up the on-disk directory (mkdir -p + relabel
+		// where applicable). Not for a pool that was there before: for other
+		// types it formats devices.
+		exec.Command("virsh", "pool-build", req.Name).Run()
 	}
-	// pool-build wires up the on-disk directory (mkdir -p + relabel
-	// where applicable). Safe to no-op when the target exists.
-	exec.Command("virsh", "pool-build", req.Name).Run()
 	if out, err := exec.Command("virsh", "pool-start", req.Name).CombinedOutput(); err != nil {
 		if !strings.Contains(string(out), "already active") {
 			respond(w, false, fmt.Sprintf("pool-start %s: %s", req.Name, strings.TrimSpace(string(out))))
