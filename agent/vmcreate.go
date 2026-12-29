@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,20 +116,21 @@ func handleVMCreateInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out, _ = exec.Command("ip", "link", "show", "type", "bridge").Output()
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && strings.Contains(line, "state UP") {
-			name := strings.TrimRight(fields[1], ":")
-			if name != "" {
-				bridgeSet[name] = struct{}{}
-			}
-		}
+	connected, empty := parseBridges(string(out))
+	for _, name := range connected {
+		bridgeSet[name] = struct{}{}
 	}
-	bridges := make([]string, 0, len(bridgeSet))
+	bridges := make([]string, 0, len(bridgeSet)+len(empty))
 	for b := range bridgeSet {
 		bridges = append(bridges, b)
 	}
 	sort.Strings(bridges)
+	// The form selects the first one, so those nobody uses yet come last.
+	for _, name := range empty {
+		if _, ok := bridgeSet[name]; !ok {
+			bridges = append(bridges, name)
+		}
+	}
 	info["bridges"] = bridges
 
 	// Storage pools.
@@ -323,4 +325,26 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 		"message": fmt.Sprintf("VM '%s' created successfully", req.Name),
 		"output":  output,
 	})
+}
+
+// parseBridges reads the output of "ip link show type bridge". It returns the
+// bridges that are switched on, those without a connected port separately.
+func parseBridges(out string) (connected, empty []string) {
+	for _, line := range strings.Split(out, "\n") {
+		// 3: br0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 … state DOWN …
+		fields := strings.Fields(line)
+		if len(fields) < 3 || !strings.HasPrefix(fields[2], "<") {
+			continue
+		}
+		name, _, _ := strings.Cut(strings.TrimSuffix(fields[1], ":"), "@")
+		flags := strings.Split(strings.Trim(fields[2], "<>"), ",")
+		switch {
+		case strings.Contains(line, "state UP"):
+			connected = append(connected, name)
+		case slices.Contains(flags, "UP"):
+			empty = append(empty, name)
+		}
+	}
+	sort.Strings(empty)
+	return connected, empty
 }
