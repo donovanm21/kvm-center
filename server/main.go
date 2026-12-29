@@ -707,12 +707,7 @@ func main() {
 				handler.ServeHTTP(w, r)
 				return
 			}
-			host := r.Host
-			if i := strings.Index(host, ":"); i > 0 {
-				host = host[:i]
-			}
-			target := "https://" + host + *tlsAddr + r.URL.RequestURI()
-			http.Redirect(w, r, target, http.StatusPermanentRedirect)
+			http.Redirect(w, r, httpsAddress(r.Host, *tlsAddr)+r.URL.RequestURI(), http.StatusPermanentRedirect)
 		})
 		log.Printf("kvm-center server plain-HTTP on %s (legacy opt-in via KVM_CENTER_LEGACY_HTTP=1)", *addr)
 		if lifecycle != nil {
@@ -904,4 +899,15 @@ func dirOf(path string) string {
 		}
 	}
 	return "."
+}
+
+// httpsAddress is where a browser that asked for host over plain HTTP finds the
+// TLS listener. The listener's own address may name an interface.
+func httpsAddress(host, tlsAddr string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	_, port, _ := net.SplitHostPort(tlsAddr)
+	return "https://" + net.JoinHostPort(host, port)
 }

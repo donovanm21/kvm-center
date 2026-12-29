@@ -116,9 +116,10 @@ func runExpiryCheck(store *Store, reloader *CertReloader, ca *ClusterCA, state *
 	}
 
 	// Hypervisor leaf certs. Skip revoked entries — those are already
-	// unusable and operator action is documented elsewhere.
+	// unusable and operator action is documented elsewhere — and those of
+	// removed hosts, which nobody would enrol again.
 	for _, hc := range store.listHypervisorCerts() {
-		if hc == nil || !hc.RevokedAt.IsZero() {
+		if hc == nil || !hc.RevokedAt.IsZero() || store.IsHostRemoved(hc.HostID) {
 			continue
 		}
 		days := daysUntil(hc.NotAfter, now)

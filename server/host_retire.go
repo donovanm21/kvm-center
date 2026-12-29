@@ -28,10 +28,12 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,6 +126,9 @@ func (s *Store) ListRemovedHosts() []*models.RemovedHost {
 		cp := *rh
 		out = append(out, &cp)
 	}
+	slices.SortFunc(out, func(a, b *models.RemovedHost) int {
+		return cmp.Or(b.RemovedAt.Compare(a.RemovedAt), strings.Compare(a.HostID, b.HostID))
+	})
 	return out
 }
 

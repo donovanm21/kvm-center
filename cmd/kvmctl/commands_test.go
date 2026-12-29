@@ -114,3 +114,15 @@ func TestSavingTightensAnExistingConfig(t *testing.T) {
 		t.Errorf("mode %v", info.Mode())
 	}
 }
+
+func TestAnAnswerThatIsCutOffIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte(`[{"uuid":"u1"}`))
+	}))
+	defer srv.Close()
+	out, err := apiCall(Config{Server: srv.URL, Token: "kvmc_test.secret"}, "GET", "/api/vms", nil)
+	if err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("answer %q, error %v", out, err)
+	}
+}
