@@ -1,127 +1,130 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
-// reconcileStrandedMigrations runs once at boot to clean up migration
-// records left in "running" status by a server restart mid-flight.
-//
-// Scenario: the server dispatches MIGRATE to an agent, the agent runs
-// `virsh migrate` synchronously (minutes), and in between the server
-// process is replaced (deploy, crash, etc.). The agent eventually
-// returns 200, but that HTTP response goes to a closed socket —
-// finalizeMigration never runs, and the Mongo record stays
-// Status="running" forever. The UI shows it flashing indefinitely.
-//
-// Reconciler heuristic:
-//   - If the VM is currently on the destination host (per the fresh
-//     telemetry we already have cached by the time this runs),
-//     mark the record complete.
-//   - Otherwise, if the record's started_at is older than the
-//     in-flight migration timeout (90 minutes), mark it failed.
-//   - Anything newer is left running — either the agent is still
-//     mid-migration or a subsequent telemetry tick will provide the
-//     answer.
+var (
+	strandedPollInterval = 5 * time.Second
+	// How long the destination may take to report a VM that has arrived.
+	strandedArrivalGrace = time.Minute
+)
+
+const strandedTimeout = 90 * time.Minute
+
+// reconcileStrandedMigrations follows the migrations that were running when
+// the server stopped until each has ended. Nothing else does: the request or
+// drain that started them is gone, and while a record says "running" both of
+// its hosts refuse other migrations.
 func reconcileStrandedMigrations(store *Store) {
-	// Wait a minute so hypervisor telemetry has a chance to arrive —
-	// GetVMs returns empty until agents have checked in. Without this
-	// delay we'd wrongly mark "complete" records as "failed" simply
-	// because the destination host hadn't reported its VM list yet.
-	select {
-	case <-serverContext().Done():
-		return
-	case <-time.After(60 * time.Second):
-	}
-
-	const inflightTimeout = 90 * time.Minute
-	now := time.Now()
-	fixed := 0
+	var stranded []*models.MigrationRecord
 	for _, rec := range store.GetMigrations() {
-		if rec == nil || rec.Status != "running" {
-			continue
+		if rec != nil && store.migrationRunning(rec) {
+			stranded = append(stranded, rec)
 		}
-		age := now.Sub(time.Unix(rec.StartedAt, 0))
-
-		if vmIsOnHost(store, rec.VMName, rec.DestHost) {
-			finalizeMigration(store, rec, "complete",
-				"Reconciled at server boot — VM confirmed on destination host")
-			log.Printf("migrations: reconciled %s as complete (vm=%s on %s)",
-				rec.ID, rec.VMName, rec.DestHost)
-			fixed++
-			continue
-		}
-
-		if age > inflightTimeout {
-			finalizeMigration(store, rec, "failed",
-				"Stranded by server restart — exceeded in-flight timeout while the server was down")
-			log.Printf("migrations: reconciled %s as failed (age=%s, vm=%s not on %s)",
-				rec.ID, age.Truncate(time.Second), rec.VMName, rec.DestHost)
-			fixed++
-			continue
-		}
-		// Within the 90-min window but ask the source agent whether it
-		// actually has work in flight. If the agent says active=false,
-		// the migration was killed (most commonly by an agent restart
-		// during a deploy — v5.29.0 hit this). Mark failed so the UI
-		// stops showing a stuck progress bar.
-		if agentReportsNoActiveMigration(store, rec.SourceHost) {
-			finalizeMigration(store, rec, "failed",
-				"Source agent reports no active migration — transfer was interrupted (agent restart?). Disk/record cleanup may be needed.")
-			log.Printf("migrations: reconciled %s as failed (agent idle, vm=%s src=%s)",
-				rec.ID, rec.VMName, rec.SourceHost)
-			fixed++
-			continue
-		}
-		// Agent says active=true OR agent unreachable — leave as-is.
-		// The next boot of the reconciler (or the sync HTTP completion)
-		// will finish the job.
 	}
-	if fixed > 0 {
-		log.Printf("migrations: reconciler resolved %d stranded record(s) at boot", fixed)
+	idleSince := map[string]time.Time{}
+	for len(stranded) > 0 {
+		select {
+		case <-serverContext().Done():
+			return
+		case <-time.After(strandedPollInterval):
+		}
+		stranded = slices.DeleteFunc(stranded, func(rec *models.MigrationRecord) bool {
+			return !store.migrationRunning(rec) || settleStrandedMigration(store, rec, idleSince)
+		})
 	}
 }
 
-// agentReportsNoActiveMigration hits the source agent's /migrate-status
-// endpoint. Returns true only when the response clearly says no
-// migration is in flight — a network error or unexpected response
-// returns false so we don't fail a live migration on a flaky probe.
-func agentReportsNoActiveMigration(store *Store, sourceHost string) bool {
-	if sourceHost == "" {
-		return false
+// settleStrandedMigration ends the record when its outcome is known.
+func settleStrandedMigration(store *Store, rec *models.MigrationRecord, idleSince map[string]time.Time) bool {
+	end := func(status, detail string) bool {
+		log.Printf("migrations: reconciled %s as %s (vm=%s): %s", rec.ID, status, rec.VMName, detail)
+		finalizeMigration(store, rec, status, detail)
+		return true
 	}
-	addr := store.GetHostAgentAddr(sourceHost)
-	if addr == "" {
-		return false
-	}
-	client := store.newAgentClient(sourceHost, 3*time.Second)
-	url := fmt.Sprintf("http://%s/migrate-status", addr)
-	resp, err := client.Get(url)
+	s, err := readMigrationStatus(store, rec.SourceHost)
 	if err != nil {
+		if vmHasArrived(store, rec.VMName, rec.DestHost) {
+			return end("complete", "Reconciled after a server restart — VM confirmed on destination host")
+		}
+		if time.Since(time.Unix(rec.StartedAt, 0)) > strandedTimeout {
+			return end("failed", "Stranded by server restart — the source agent cannot be reached; check on which host the VM is")
+		}
 		return false
+	}
+	// Agents that do not know the ID are matched by the VM's name.
+	if s.ID == rec.ID || s.ID == "" && s.VMName == rec.VMName {
+		if s.Active {
+			delete(idleSince, rec.ID)
+			if s.Detail != "" { // live migrations report no progress here
+				store.UpdateMigrationProgress(rec, s.Phase, s.Progress, s.Detail)
+			}
+			return false
+		}
+		switch s.Phase {
+		case "complete":
+			return end("complete", s.Detail)
+		case "failed":
+			return end("failed", cmp.Or(s.Error, s.Detail))
+		}
+	}
+	// The agent is done with it but no longer knows the outcome: it forgets a
+	// live migration at its end, and every migration when it restarts.
+	if vmHasArrived(store, rec.VMName, rec.DestHost) {
+		return end("complete", "Reconciled after a server restart — VM confirmed on destination host")
+	}
+	if idleSince[rec.ID].IsZero() {
+		idleSince[rec.ID] = time.Now()
+	}
+	if time.Since(idleSince[rec.ID]) < strandedArrivalGrace {
+		return false
+	}
+	return end("failed", "Source agent reports no active migration and the VM is not on the destination — the transfer failed or was interrupted. Disk/record cleanup may be needed.")
+}
+
+type agentMigration struct {
+	Active   bool   `json:"active"`
+	ID       string `json:"migration_id"`
+	VMName   string `json:"vm_name"`
+	Phase    string `json:"phase"`
+	Progress int    `json:"progress"`
+	Detail   string `json:"detail"`
+	Error    string `json:"error"`
+}
+
+// readMigrationStatus asks an agent about its most recent migration.
+func readMigrationStatus(store *Store, hostID string) (s agentMigration, err error) {
+	addr := store.GetHostAgentAddr(hostID)
+	if addr == "" {
+		return s, errors.New("no agent address")
+	}
+	resp, err := store.newAgentClient(hostID, 3*time.Second).Get("http://" + addr + "/migrate-status")
+	if err != nil {
+		return s, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false
+		return s, fmt.Errorf("agent returned %d", resp.StatusCode)
 	}
-	var body struct {
-		Active bool `json:"active"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return false
-	}
-	return !body.Active
+	return s, json.NewDecoder(resp.Body).Decode(&s)
 }
 
-// vmIsOnHost checks the in-memory telemetry cache for the given VM on
-// the given host. Name compare is case-insensitive and tolerant of
+// vmHasArrived checks the in-memory telemetry cache for the given VM on
+// the given host. A paused one does not count: that is how the destination
+// reports a VM whose live transfer is still running. Name compare is case-insensitive and tolerant of
 // FQDN vs short host IDs.
-func vmIsOnHost(store *Store, vmName, hostID string) bool {
+func vmHasArrived(store *Store, vmName, hostID string) bool {
 	if vmName == "" || hostID == "" {
 		return false
 	}
@@ -138,7 +141,7 @@ func vmIsOnHost(store *Store, vmName, hostID string) bool {
 			continue
 		}
 		for _, vm := range store.GetVMs(h.ID) {
-			if vm != nil && strings.ToLower(vm.Name) == wantVM {
+			if vm != nil && strings.ToLower(vm.Name) == wantVM && vm.State != models.VMPaused {
 				return true
 			}
 		}
