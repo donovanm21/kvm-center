@@ -53,7 +53,14 @@ func TestSelfUpdateRefusedWhileBusy(t *testing.T) {
 		t.Error("did not wait for the running work")
 	case <-time.After(50 * time.Millisecond):
 	}
+	setLiveMigrateActive("m1", "web", "198.51.100.2", true)
 	done()
+	select {
+	case <-waited:
+		t.Error("did not wait for the running migration")
+	case <-time.After(50 * time.Millisecond):
+	}
+	setLiveMigrateActive("m1", "web", "198.51.100.2", false)
 	select {
 	case <-waited:
 	case <-time.After(5 * time.Second):

@@ -46,9 +46,10 @@ func runningWork() string {
 	return strings.Join(agentWork.running, ", ")
 }
 
-// waitForWork returns when nothing runs any more.
+// waitForWork returns when nothing runs any more. An offline migration goes on
+// after its command has been answered.
 func waitForWork(poll time.Duration) {
-	for runningWork() != "" {
+	for runningWork() != "" || getMigStatus().Active {
 		time.Sleep(poll)
 	}
 }
