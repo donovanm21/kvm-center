@@ -1804,13 +1804,11 @@ func handleMigrateStatus(store *Store) http.HandlerFunc {
 //
 // v5.60.15 → v5.60.19 contract (post-back-compat fix):
 //
-//   - HTTP 200 when serving (overall green or amber). Tools that
-//     historically grepped {"status":"ok"} keep working — the
-//     field is still "ok" whenever the server is up and answering.
-//   - HTTP 503 when overall=red (Mongo unreachable, cert critical,
-//     etc.). Body's `status` becomes "down". Container orchestrators
-//     and uptime probes notice without needing the admin-gated
-//     /api/system-health route.
+//   - HTTP 200 with {"status":"ok"} whenever the server is up and can
+//     reach its database.
+//   - HTTP 503 with {"status":"down"} when it cannot. What a restart of
+//     the server does not repair, such as a hypervisor that is off, does
+//     not count here.
 //   - The depth signal lives in the new `overall` field
 //     (green | amber | red), so a tool that wants per-subsystem
 //     state can read it without an extra round-trip.
@@ -1827,7 +1825,9 @@ func handleHealth(store *Store, ca *ClusterCA, reloader *CertReloader, signer *G
 		}
 		status := http.StatusOK
 		bodyStatus := "ok"
-		if overall == "red" {
+		// This is a liveness probe: containers are restarted by it. A
+		// hypervisor that is off or an old certificate is no reason for that.
+		if h != nil && h.Database.Status == healthStatusRed {
 			status = http.StatusServiceUnavailable
 			bodyStatus = "down"
 		}

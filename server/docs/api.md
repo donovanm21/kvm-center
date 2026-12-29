@@ -423,5 +423,5 @@ keyed by category. Used by the UI to populate the role editor.
 ## Versioning + health
 
 - `GET /api/version` — `{"version": "vX.Y.Z"}`. Public.
-- `GET /health` — `{"status": "ok"}`. Public.
+- `GET /health` — `{"status": "ok", "overall": "green", "version": "…"}`. Public. Answers 503 with `"status": "down"` only when the database cannot be reached. `overall` is the state of the whole system: it is `red` when, for example, a hypervisor is offline.
 - `GET /downloads/*` — agent / kvm-tools / kvmctl binaries + install scripts (unauthenticated; enrollment token is the real gate on cluster access).
