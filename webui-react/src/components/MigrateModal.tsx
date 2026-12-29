@@ -364,7 +364,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         </>
       }
     >
-      <div style={modeBarStyle}>
+      <div style={modeBarStyle} role="tablist" aria-label="Migration mode">
         <ModeTab label="Offline (Recommended)" active={mode === 'offline'} onClick={() => setMode('offline')} tone="accent" />
         <ModeTab label="Live" active={mode === 'live'} onClick={() => setMode('live')} tone="warn" />
       </div>
@@ -720,7 +720,8 @@ function ModeTab({
 }) {
   const color = tone === 'accent' ? '#E3571E' : '#ff9800';
   return (
-    <div
+    <button
+      type="button"
       onClick={onClick}
       role="tab"
       aria-selected={active}
@@ -728,12 +729,15 @@ function ModeTab({
         cursor: 'pointer',
         padding: '6px 14px',
         fontSize: 12,
+        fontFamily: 'inherit',
+        background: 'none',
+        border: 'none',
         borderBottom: `2px solid ${active ? color : 'transparent'}`,
         color: active ? 'var(--text-strong)' : 'var(--text-muted)',
       }}
     >
       {label}
-    </div>
+    </button>
   );
 }
 

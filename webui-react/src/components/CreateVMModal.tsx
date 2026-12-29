@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useId } from 'react';
 
 import { ErrorBanner, Field, Select, TextInput } from '@/components/FormBits';
 import { Modal } from '@/components/Modal';
@@ -251,7 +251,7 @@ export function CreateVMModal({ open, onClose }: Props) {
       </div>
 
       <Field label="Install source">
-        <div style={radioGroup}>
+        <div style={radioGroup} role="radiogroup" aria-label="Install source">
           <RadioPill label="From ISO" active={source === 'iso'} onClick={() => setSource('iso')} />
           <RadioPill label="Import existing disk" active={source === 'import'} onClick={() => setSource('import')} />
           <RadioPill label="PXE boot" active={source === 'pxe'} onClick={() => setSource('pxe')} />
@@ -395,6 +395,10 @@ function HostPicker({
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0); // the option the arrow keys are on
+  const listID = useId();
+  const show = (text = '') => { setOpen(true); setQuery(text); setActive(0); };
+  const choose = (id: string) => { onChange(id); setOpen(false); };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -423,17 +427,39 @@ function HostPicker({
       <TextInput
         aria-label="Host"
         value={open ? query : (selected ? `${selected.id} (${selected.ip}) — ${(selected.mem_free_mb / 1024).toFixed(1)} GB free` : '')}
-        onFocus={() => { setOpen(true); setQuery(''); }}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls={open ? listID : undefined}
+        aria-activedescendant={open && filtered[active] ? `${listID}-${active}` : undefined}
+        onFocus={() => show()}
         onBlur={() => {
           // Defer so an onMouseDown on the option below has a chance
           // to fire before the popover unmounts.
           setTimeout(() => setOpen(false), 120);
         }}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          // While the list is closed the field shows the selected host, so
+          // only the new character counts.
+          show(open ? e.target.value : (e.nativeEvent as InputEvent).data ?? '');
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!open) show();
+            else if (filtered.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + filtered.length) % filtered.length);
+          } else if (e.key === 'Enter' && open && filtered[active]) {
+            e.preventDefault();
+            choose(filtered[active].id);
+          }
+        }}
         placeholder={selected ? '' : `Search ${hosts.length} hosts…`}
       />
       {open && (
         <div
+          id={listID}
+          role="listbox"
+          aria-label="Hosts"
           style={{
             position: 'absolute',
             top: '100%',
@@ -454,20 +480,23 @@ function HostPicker({
               No host matches “{query}”.
             </div>
           ) : (
-            filtered.map((h) => (
+            filtered.map((h, i) => (
               <div
                 key={h.id}
-                onMouseDown={() => { onChange(h.id); setOpen(false); }}
+                id={`${listID}-${i}`}
+                role="option"
+                aria-selected={h.id === value}
+                ref={i === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                onMouseDown={() => choose(h.id)}
+                onMouseEnter={() => setActive(i)}
                 style={{
                   padding: '6px 10px',
                   cursor: 'pointer',
                   fontSize: 12,
-                  background: h.id === value ? 'var(--accent-subtle)' : 'transparent',
+                  background: i === active ? 'var(--bg-input-hover)' : h.id === value ? 'var(--accent-subtle)' : 'transparent',
                   color: h.id === value ? 'var(--accent-hover)' : 'var(--text-body)',
                   borderBottom: '1px solid var(--panel-border)',
                 }}
-                onMouseEnter={(e) => { if (h.id !== value) (e.currentTarget as HTMLDivElement).style.background = 'var(--bg-input-hover)'; }}
-                onMouseLeave={(e) => { if (h.id !== value) (e.currentTarget as HTMLDivElement).style.background = 'transparent'; }}
               >
                 <div style={{ fontFamily: "'SF Mono', monospace" }}>{h.id}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-faded)' }}>
@@ -489,11 +518,13 @@ function HostPicker({
 
 function RadioPill({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
-    <div
+    <button
+      type="button"
       role="radio"
       aria-checked={active}
       onClick={onClick}
       style={{
+        fontFamily: 'inherit',
         padding: '6px 14px',
         borderRadius: 4,
         fontSize: 12,
@@ -504,7 +535,7 @@ function RadioPill({ label, active, onClick }: { label: string; active: boolean;
       }}
     >
       {label}
-    </div>
+    </button>
   );
 }
 
