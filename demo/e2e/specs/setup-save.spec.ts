@@ -100,3 +100,16 @@ test('skipping saves nothing, and a failed finish is reported', async ({ page })
   await expect(page.getByRole('alert')).toContainText('Setup could not be finished: ');
   await expect(page.getByRole('button', { name: 'Open the dashboard →' })).toBeEnabled();
 });
+
+test('the wizard hides an enrolment token when the host ID changes', async ({ page }) => {
+  await wizard(page, 'First hypervisor');
+  await page.route('**/api/ca/enroll', route => route.fulfill({ json: { enroll_token: 'enroll_fixture' } }));
+  const host = page.getByLabel('Hypervisor host ID (FQDN)');
+  await host.fill('one.fixture');
+  await page.getByRole('button', { name: 'Mint enrollment token' }).click();
+  const command = page.locator('pre', { hasText: 'enroll_fixture' });
+  await expect(command).toContainText('/downloads/install.sh | sudo bash -s --');
+  await expect(command).toContainText('--mode agent');
+  await host.fill('two.fixture'); // the token would be refused for this host
+  await expect(command).toHaveCount(0);
+});

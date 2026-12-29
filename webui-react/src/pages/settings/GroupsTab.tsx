@@ -66,7 +66,7 @@ export function GroupsTab() {
                     <button
                       className="btn-danger-sm"
                       onClick={async () => {
-                        if (await confirmFn({ title: 'Delete group?', body: <>Delete <code>{g.name}</code>? Members will lose their membership.</> })) del.mutate(g.id);
+                        if (await confirmFn({ title: 'Delete group?', body: <>Delete <code>{g.name}</code>? Members will lose their membership.</>, confirmLabel: 'Delete' })) del.mutate(g.id);
                       }}
                     >
                       Delete

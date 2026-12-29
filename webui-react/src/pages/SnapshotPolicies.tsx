@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { apiGet, apiPost } from '@/api/client';
+import { apiDelete, apiGet, apiPost, apiPut } from '@/api/client';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useVMs } from '@/hooks/useInventory';
@@ -85,9 +85,7 @@ export function SnapshotPolicies() {
 
   const remove = useMutation({
     mutationFn: (id: string) =>
-      fetch(`/api/snapshot-policies/${encodeURIComponent(id)}`, {
-        method: 'DELETE', credentials: 'same-origin',
-      }).then(async (r) => { if (!r.ok) throw new Error(await r.text()); }),
+      apiDelete(`/api/snapshot-policies/${encodeURIComponent(id)}`),
     onSuccess: () => {
       toast('success', 'Policy deleted');
       qc.invalidateQueries({ queryKey: qk.snapshotPolicies() });
@@ -188,7 +186,7 @@ export function SnapshotPolicies() {
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button type="button" className="btn-secondary-sm" disabled={!canManage} onClick={() => setEditing(p)}>Edit</button>
                       <button type="button" className="btn-secondary-sm" disabled={!canManage} onClick={() => p.id && runNow.mutate(p.id)}>Run now</button>
-                      <button type="button" className="btn-danger-sm" disabled={!canManage} onClick={async () => { if (p.id && await confirmFn({ title: 'Delete snapshot policy?', body: <>Delete policy <code>{p.name}</code>? VMs covered by this policy will stop receiving scheduled snapshots.</> })) remove.mutate(p.id); }}>Delete</button>
+                      <button type="button" className="btn-danger-sm" disabled={!canManage} onClick={async () => { if (p.id && await confirmFn({ title: 'Delete snapshot policy?', body: <>Delete policy <code>{p.name}</code>? VMs covered by this policy will stop receiving scheduled snapshots.</>, confirmLabel: 'Delete' })) remove.mutate(p.id); }}>Delete</button>
                     </div>
                   </td>
                 </tr>
@@ -236,17 +234,9 @@ function PolicyEditor({
   const isEdit = Boolean(initial.id);
 
   const save = useMutation({
-    mutationFn: async () => {
-      const url = isEdit ? `/api/snapshot-policies/${encodeURIComponent(initial.id!)}` : '/api/snapshot-policies';
-      const method = isEdit ? 'PUT' : 'POST';
-      const r = await fetch(url, {
-        method, credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      if (!r.ok) throw new Error(await r.text());
-      return r.json();
-    },
+    mutationFn: () => (isEdit
+      ? apiPut(`/api/snapshot-policies/${encodeURIComponent(initial.id!)}`, form)
+      : apiPost('/api/snapshot-policies', form)),
     onSuccess: () => {
       toast('success', `Policy ${isEdit ? 'updated' : 'created'}`);
       onSaved();

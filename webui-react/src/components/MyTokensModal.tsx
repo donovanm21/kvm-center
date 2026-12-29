@@ -8,6 +8,7 @@ import { PERMISSIONS } from '@/api/permissions';
 import { useZodForm } from '@/forms/useZodForm';
 import { tokenFormSchema } from '@/forms/schemas';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useCopyToken } from '@/hooks/useCopyToken';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 
@@ -37,6 +38,7 @@ const PRESETS: { label: string; days: number }[] = [
 
 export function MyTokensModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { toast } = useToast();
+  const copyToken = useCopyToken();
   const confirm = useConfirm();
   const qc = useQueryClient();
   const [secret, setSecret] = useState<string | null>(null);
@@ -156,7 +158,7 @@ export function MyTokensModal({ open, onClose }: { open: boolean; onClose: () =>
           <div style={{ display: 'flex', gap: 6 }}>
             <button
               className="btn-secondary-sm"
-              onClick={() => { navigator.clipboard.writeText(secret); toast('success', 'Token copied'); }}
+              onClick={() => { void copyToken(secret); }}
             >
               Copy
             </button>
@@ -208,7 +210,7 @@ export function MyTokensModal({ open, onClose }: { open: boolean; onClose: () =>
                     {!t.revoked && (
                       <button
                         className="btn-danger-sm"
-                        onClick={async () => { if (await confirm({ title: 'Revoke API token?', body: <>Revoke <code>{t.name}</code>? Any client still using it will fail with 401 on the next call.</> })) revoke.mutate(t.id); }}
+                        onClick={async () => { if (await confirm({ title: 'Revoke API token?', body: <>Revoke <code>{t.name}</code>? Any client still using it will fail with 401 on the next call.</>, confirmLabel: 'Revoke' })) revoke.mutate(t.id); }}
                       >
                         Revoke
                       </button>

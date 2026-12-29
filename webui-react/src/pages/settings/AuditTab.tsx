@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { apiGet, apiPost } from '@/api/client';
+import { apiGet, apiPost, apiPut } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
@@ -128,15 +128,7 @@ function ShippingPanel() {
 
   const save = useMutation({
     mutationFn: (f: AuditShippingCfg) =>
-      fetch('/api/settings/audit-shipping', {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(f),
-      }).then(async (r) => {
-        if (!r.ok) throw new Error(await r.text());
-        return r.json();
-      }),
+      apiPut('/api/settings/audit-shipping', f),
     onSuccess: (_, sent) => {
       toast('success', 'Shipping config saved');
       saved(sent);

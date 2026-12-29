@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { apiGet, apiPost } from '@/api/client';
+import { apiGet, apiPost, apiPostForm } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useCopyToken } from '@/hooks/useCopyToken';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { qk } from '@/queryKeys';
@@ -67,15 +68,7 @@ export function TLSTab() {
       const form = new FormData();
       form.append('cert', cert);
       form.append('key', key);
-      const resp = await fetch('/api/tls/upload', { method: 'POST', credentials: 'same-origin', body: form });
-      if (!resp.ok) {
-        const body = await resp.text();
-        try {
-          throw new Error(JSON.parse(body).error || body);
-        } catch {
-          throw new Error(body);
-        }
-      }
+      await apiPostForm('/api/tls/upload', form);
     },
     onSuccess: () => {
       toast('success', 'New TLS cert installed — it is active on the next handshake');
@@ -181,7 +174,7 @@ export function TLSTab() {
           disabled={!canManage || regenerate.isPending}
           title={!canManage ? 'Requires tls.manage' : ''}
           onClick={async () => {
-            if (await confirmFn({ title: 'Regenerate TLS cert?', body: 'Overwrite the current cert and key with a fresh self-signed pair? Existing browsers and kvmctl clients will see a cert change and may need to re-trust.' })) {
+            if (await confirmFn({ title: 'Regenerate TLS cert?', body: 'Overwrite the current cert and key with a fresh self-signed pair? Existing browsers and kvmctl clients will see a cert change and may need to re-trust.', confirmLabel: 'Regenerate' })) {
               regenerate.mutate();
             }
           }}
@@ -288,6 +281,8 @@ function RetiredHosts({ canManage }: { canManage: boolean }) {
                       if (
                         await confirmFn({
                           title: `Unretire ${h.host_id}?`,
+                          confirmLabel: 'Unretire',
+                          destructive: false,
                           body: `Clears ${h.host_id} from the deny-list so it can submit a fresh enrolment request. The host stays out of inventory until install.sh runs on it. Continue?`,
                         })
                       ) {
@@ -325,6 +320,7 @@ interface PKIList {
 
 function HypervisorPKI({ canManage }: { canManage: boolean }) {
   const { toast } = useToast();
+  const copyToken = useCopyToken();
   const qc = useQueryClient();
   const [hostID, setHostID] = useState('');
   const [enrollToken, setEnrollToken] = useState<string | null>(null);
@@ -360,7 +356,7 @@ function HypervisorPKI({ canManage }: { canManage: boolean }) {
       <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
         Issue and revoke hypervisor identity certificates. Agents report with them, and migrations between hosts use them.
         Enrollment tokens are one-time and valid for 10 minutes — redeem them from the agent host with{' '}
-        <code>install-agent.sh --enroll-token &lt;token&gt; --server https://kvm-center</code>.
+        <code>install.sh --mode agent --enroll-token &lt;token&gt; --server https://kvm-center</code>.
       </p>
 
       {list.data?.ca && (
@@ -407,7 +403,7 @@ function HypervisorPKI({ canManage }: { canManage: boolean }) {
             type="button"
             className="btn-secondary-sm"
             style={{ alignSelf: 'flex-start' }}
-            onClick={() => { navigator.clipboard.writeText(enrollToken); toast('success', 'Token copied'); }}
+            onClick={() => { void copyToken(enrollToken); }}
           >
             Copy
           </button>
@@ -619,6 +615,7 @@ function PendingEnrolments({ canManage }: { canManage: boolean }) {
               onClick={async () => {
                 const ok = await confirmFn({
                   title: `Reject enrolment of ${p.host_id}?`,
+                  confirmLabel: 'Reject',
                   body: (
                     <>
                       The agent will get an HTTP 410 on its next poll and stop trying.

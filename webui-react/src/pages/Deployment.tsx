@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { copyText } from '@/utils/clipboard';
+
 type OS = 'rhel' | 'debian' | 'windows';
 
 /**
@@ -336,11 +338,14 @@ function VerifyCard({ serverURL }: { serverURL: string }) {
   const snippet = `# 1. Server liveness
 curl -sk ${serverURL}/health
 
+# The next two need an API token: user menu → My API tokens
+TOKEN='<your API token>'
+
 # 2. List all hosts the server knows about
-curl -sk ${serverURL}/api/hosts | python3 -m json.tool
+curl -sk -H "Authorization: Bearer $TOKEN" ${serverURL}/api/hosts | python3 -m json.tool
 
 # 3. List all VMs (look for guest_agent: true after kvm-tools install)
-curl -sk ${serverURL}/api/vms | python3 -m json.tool`;
+curl -sk -H "Authorization: Bearer $TOKEN" ${serverURL}/api/vms | python3 -m json.tool`;
   return (
     <div className="panel" style={{ padding: 22 }}>
       <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text-strong)', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -366,34 +371,7 @@ function CopyBlock({ body }: { body: string }) {
     setState(s);
     setTimeout(() => setState('idle'), 1800);
   };
-  const copy = async () => {
-    if (window.isSecureContext && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(body);
-        flash('copied');
-        return;
-      } catch {
-        // permission denied (rare) — fall through to the textarea path
-      }
-    }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = body;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '0';
-      ta.style.left = '0';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      flash(ok ? 'copied' : 'failed');
-    } catch {
-      flash('failed');
-    }
-  };
+  const copy = async () => flash(await copyText(body) ? 'copied' : 'failed');
   return (
     <div style={{ position: 'relative', marginTop: 10 }}>
       <pre style={preStyle}>{body}</pre>
