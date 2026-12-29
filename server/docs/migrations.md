@@ -29,6 +29,9 @@ Before the VM is stopped, the agent checks that it can be moved:
 
 - every disk is an image file. LVM volumes and network disks are not
   copied;
+- the VM has no devices of the host (PCI or USB passthrough). On the
+  target it would take whatever has the same address there, which can be
+  the target's own network card. Remove them with `virsh edit` first;
 - no other VM on the source host uses the disks, for example as the base
   of a linked clone, because they are deleted there at the end;
 - the target has no other VM with the same name.

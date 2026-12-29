@@ -818,7 +818,7 @@ function HardwareTab({ vm }: { vm: VM }) {
             </tbody>
           </table>
           <div style={{ marginTop: 10, fontSize: 11, color: '#ff9800' }}>
-            ⚠ PCI passthrough prevents live migration — the VM must be shut down to move.
+            ⚠ PCI passthrough prevents a migration, live or offline: the devices belong to this host. Remove them from the VM first.
           </div>
         </div>
       )}
