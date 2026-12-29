@@ -220,7 +220,9 @@ func replaceVideoModel(in, newType string) (string, error) {
 func applyXMLEdits(vmTarget string, edits map[string]string) error {
 	// Use --inactive so we edit the persisted config, not the live
 	// snapshot. Both forms are the same for a shut-off VM anyway.
-	raw, err := exec.Command("virsh", "dumpxml", "--inactive", vmTarget).Output()
+	// Without --security-info libvirt leaves out the passwords of the VNC and
+	// SPICE consoles, and the VM would have none after the definition.
+	raw, err := exec.Command("virsh", "dumpxml", "--inactive", "--security-info", vmTarget).Output()
 	if err != nil {
 		return fmt.Errorf("dumpxml: %w", err)
 	}

@@ -171,6 +171,7 @@ history for per-commit detail.
 - `X-Forwarded-For` is read from its end, and only entries written by proxies in `KVM_CENTER_TRUSTED_PROXIES` count. If requests pass several proxies, list all of them. Clients could choose the address that is logged and throttled for them.
 - Sign-ins through OIDC, OAuth and SAML providers are recorded in the audit log, also refused ones, and so are the accounts they create or link.
 - Open live updates end when their user signs out or is disabled. Behind a proxy that ends HTTPS, the session cookie is marked `Secure`.
+- A VNC or SPICE password in a VM's definition is kept when the boot device, CPU mode or video adapter is changed, and in an offline migration. KVM Center does not set such passwords itself. If you did, check these VMs with `virsh dumpxml --security-info` and set lost passwords again.
 - A new password set by an administrator, or disabling the account, ends the user's sessions. What failed sign-ins leave behind is limited, and connections that send nothing are closed.
 - Agents identify themselves on telemetry with their enrolment certificate. Existing agents keep reporting until upgraded, but unknown hosts must enrol. After upgrading all agents, replace the agent secret with `POST /api/admin/agent-secret/rotate`; see Deployment.
 - Console tokens are refused for host and VM names that contain `|`.
