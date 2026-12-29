@@ -26,6 +26,7 @@ history for per-commit detail.
 - Changing the host in Create VM clears the ISO, import disk, bridge, storage pool and OS variant chosen for the previous host, so they can no longer be submitted to a host that does not have them.
 - Server Compose services use an init process and a bounded in-process TLS health probe, avoiding external TLS helper processes. Health status alone does not automatically restart an unhealthy container.
 - MongoDB saves replace retained records without clearing the collection first. Obsolete users relinquish usernames needed by recreated identities; retained IDs are never deleted by that cleanup. Saves remain nontransactional across records and collections.
+- Pages no longer present data that is still loading or failed to load as empty or zero: migration history, snapshots, the phone pages, the documentation list, the Metrics and Notifications settings, and the group and user editors. They say what is unavailable, and keep the last known data and unsaved edits when a refresh fails.
 - Backups and JSON persistence retain all control-plane state, including pairing and enrolment credentials, without exposing private fields through API model JSON. Configured security material must be readable before a backup succeeds.
 - A damaged or unreadable `data.key` stops the server with recovery instructions. It was silently replaced, which made stored LDAP bind passwords permanently unreadable.
 - Failed persistence writes retain their pending changes for retry; taking a backup no longer consumes pending database updates.
