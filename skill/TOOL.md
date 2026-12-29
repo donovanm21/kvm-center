@@ -29,7 +29,8 @@ a migration target.
 
 **Params:**
 - `host` — optional; filter to one hypervisor's VMs.
-- `search` — optional; case-insensitive substring match on name/UUID.
+- `search` — optional; case-insensitive substring match on name, UUID,
+  host ID and tags.
 
 **Returns:** `[VM]` with `uuid`, `name`, `host_id`, `state`,
 `cpu_count`, `mem_total_mb`, `disk_total_gb`, `disk_usage_gb`,
@@ -55,6 +56,7 @@ a migration target.
 **Body:**
 ```json
 {
+  "request_id": "a new unique value for every intended action",
   "host_id":   "host-b",
   "vm_uuid":   "uuid-...",
   "vm_name":   "VM1",
@@ -69,12 +71,17 @@ a migration target.
 
 Key `params`:
 - `SNAPSHOT`: `name` (auto-generated if omitted — `snap-<unix>`).
-- `MIGRATE` / `OFFLINE_MIGRATE`: `destination` (IP or host ID).
-- `EDIT_VM`: `vcpus`, `mem_mb`, etc.
+- `MIGRATE` / `OFFLINE_MIGRATE`: `destination` (the `ip` of the host from
+  `list_hosts`).
+- `EDIT_VM`: `vcpus`, `mem_mb`, `autostart`, etc. With
+  `allow_shutdown: "true"` a running VM is shut down and started again when
+  the change needs it.
 - `CHANGE_MEDIA`: `media_action` (`eject`|`insert`), `target`, `path`.
 
-**Idempotency:** server auto-injects a `request_id`. Retries will
-short-circuit to the cached outcome; no double-execute.
+**Idempotency:** a repeated call with the same `request_id` returns the
+outcome of the first one and executes nothing. If you leave it out, the
+server makes up a new one for each call, and a repeated call is executed
+again.
 
 **Returns:** `{success, message, requires_reboot?, updated_fields?,
 request_id, replayed?}`.
@@ -83,14 +90,15 @@ request_id, replayed?}`.
 
 ## `list_migrations`
 
-**HTTP:** `GET /api/migrations[?status=running|complete|failed]`
+**HTTP:** `GET /api/migrations`
 
-**Returns:** `[MigrationRecord]` with `id`, `vm_name`, `source_host`,
+**Returns:** all known `[MigrationRecord]`, newest first; filter them
+yourself by `status` (`running`, `complete`, `failed`, `cancelled`). With `id`, `vm_name`, `source_host`,
 `dest_host`, `mode` (live/offline), `transport` (ssh/tls), `status`,
 `started_at`, `completed_at`, `elapsed_sec`, `progress`, `phase`,
 `error`.
 
-Live migrations also carry `progress_pct` updated in real time.
+`progress` (percent) is updated while a migration runs.
 
 ---
 
@@ -98,8 +106,8 @@ Live migrations also carry `progress_pct` updated in real time.
 
 **HTTP:** `GET /api/vms/snapshots?host=<host>&vm=<name>`
 
-**Returns:** `[Snapshot]` — `{name, description, parent, state,
-creation_time}`.
+**Returns:** `[Snapshot]` — `{name, domain, parent, state,
+creation_time, is_current}`.
 
 ---
 
@@ -129,14 +137,16 @@ Cache: server caches 15 s internally; polling is cheap.
 
 ## `audit_search`
 
-**HTTP:** `GET /api/audit?actor=<id>&action=<verb>&from=<ts>&limit=<n>`
+**HTTP:** `GET /api/audit?actor=<id>&action=<verb>&since=<unix>&until=<unix>&limit=<n>&offset=<n>`
 
-**Params:** All optional. `limit` caps at 500 by default.
+**Params:** All optional; also `resource` and `success=true|false`. `limit`
+is 100 when omitted and 500 at most.
 
-**Returns:** `[AuditEvent]` — `{id, at, actor_id, actor_name,
-action, resource, detail, success, error}`.
+**Returns:** `{events: [AuditEvent], total, offset, limit}`, newest first —
+an event has `{id, at, actor_id, actor_name, action, resource, detail,
+success, error}`.
 
-**Admin-only.**
+Needs `audit.view`.
 
 ---
 

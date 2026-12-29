@@ -355,6 +355,21 @@ func handleTOTPDisable(store *Store) http.HandlerFunc {
 
 // ── Users / Groups / Roles CRUD ────────────────────────────────────
 
+// listOrCreate serves a collection: GET lists it, POST adds to it. The web UI
+// posts to the older address with /new.
+func listOrCreate(list, create http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			list(w, r)
+		case http.MethodPost:
+			create(w, r)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "GET or POST only")
+		}
+	}
+}
+
 func handleUsersList(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		us := store.ListUsers()

@@ -284,7 +284,7 @@ Newest-first list of running, completed, failed migrations.
 ### `POST /api/migrations/cancel?id=<id>`
 Graceful abort. Requires `vm.migrate`.
 
-### `GET /api/migrate-status`
+### `GET /api/migrate-status?host=<id>`
 Live progress from the current source agent.
 
 ## Snapshots
@@ -360,17 +360,14 @@ Create a new local user. Body: `{"username", "email", "password",
 "role_ids": ["role_admin"], "enabled": true}`.
 
 ### `PUT /api/users/<id>`
-Update name, email, enabled flag, or role list. Cannot disable
-the last enabled admin — `409` is returned in that case.
+Change what the body names and keep the rest: `email`, `enabled`,
+`role_ids`, `group_ids`, `password` (a new one, without knowing the old
+one), `totp_enabled` (only `false`, for a lost device). The last enabled
+admin cannot be disabled or lose the role: `400`. The change is audited
+as the acting user, not the target.
 
 ### `DELETE /api/users/<id>`
-Delete a user. Same last-admin guard as `PUT`. Audit row written.
-
-### `POST /api/users/<id>/reset-password`
-Set a new password without knowing the old one. Body:
-`{"password": "..."}`. The acting user (token or session) needs
-`user.manage`; the change is audited as the acting user, not the
-target.
+Delete a user. The last enabled admin cannot be deleted: `403`.
 
 ## Group + role management
 
@@ -383,9 +380,8 @@ A role is a name + a list of permission strings (`vm.console`,
 `host.manage`, etc.). The built-in roles (`role_admin`,
 `role_operator`, `role_viewer`) are read-only.
 
-### `GET /api/permissions`
-Static list of every permission string the server knows about,
-keyed by category. Used by the UI to populate the role editor.
+`GET /api/roles` answers `{"roles": […], "permissions": […]}`; the second
+list holds every permission string the server knows.
 
 ## Settings
 
@@ -397,11 +393,13 @@ keyed by category. Used by the UI to populate the role editor.
   Stored secrets read as `(configured)`. Leave them out or send them like that
   to keep them, send `""` to remove them. For another server they have to be
   entered again.
-- `GET /api/settings/database/status` — backend kind (mongo / json),
-  connection state, last-write timestamp, store size in bytes
-- `POST /api/settings/database/test` — pings the configured backend
-- `POST /api/settings/database/migrate` — admin-only; trigger a
-  one-shot JSON → Mongo migration (no-op if already on Mongo)
+- `GET /api/settings/database` — backend kind (mongo / json), address,
+  whether it answers, last change, size in bytes
+- `POST /api/settings/database/test` — connects to the MongoDB named in the
+  body: `{"url": "mongodb://…", "db": "kvm-center"}`
+- `POST /api/settings/database/migrate` — writes a copy of the current data to
+  another backend: `{"to": "mongo", "url": "…", "db": "…"}` or
+  `{"to": "json", "path": "…"}`. The running server keeps the one it has.
 
 ## TLS management
 
