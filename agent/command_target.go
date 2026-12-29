@@ -67,8 +67,24 @@ func resolveNativeCommandTarget(req models.CommandRequest) (models.CommandReques
 		cmd := exec.CommandContext(ctx, "virsh", verb, "--", target)
 		cmd.WaitDelay = time.Second
 		raw, err := cmd.Output()
-		return string(raw), err
+		return string(raw), explainLookup(err)
 	})
+}
+
+// explainLookup replaces "exit status 1" with what virsh said.
+func explainLookup(err error) error {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return err
+	}
+	said := strings.TrimSpace(string(exit.Stderr))
+	if strings.Contains(said, "failed to get domain") {
+		return errors.New("the VM is not on this host; it may have been moved or deleted")
+	}
+	if said == "" {
+		return err
+	}
+	return errors.New(strings.Join(strings.Fields(said), " "))
 }
 
 // Only synchronous power dispatch has a UUID-based native execution contract.
