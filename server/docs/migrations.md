@@ -8,8 +8,23 @@ order: 50
 
 kvm-center supports live and offline migration between any two
 enrolled hypervisors. Live migrations stream the running VM state
-over mTLS; offline migrations ship a compressed disk then define +
-start on the target.
+over mTLS; offline migrations ship a compressed disk, then define the
+VM on the target.
+
+An offline migration keeps the VM's state. A running VM is shut down,
+moved and started on the target. A VM that was shut off stays off: it
+is started paused for a moment to prove that the target can run it,
+which does not run the guest. The source disks are deleted only after
+that. A VM in another state, for example paused, is refused.
+
+Before the VM is stopped, the agent checks that it can be moved:
+
+- every disk is an image file. LVM volumes and network disks are not
+  copied;
+- the target has no other VM with the same name.
+
+Existing files on the target are never replaced. If a disk name is
+taken, the new disk gets a number, such as `web-vda-2.qcow2`.
 
 An offline migration from the UI, with the progress bar running:
 
@@ -45,7 +60,9 @@ hypervisor from bypassing kvm-center's authorization layer.
 
 ## Advanced offline options
 
-Offline-only, under the Migrate modal's **Advanced** section:
+Offline-only, under the Migrate modal's **Advanced** section. They need
+the mTLS transport and a disk that ends up as qcow2; otherwise the
+migration is refused:
 
 - **Target storage pool** — pick from pools discovered via telemetry
   on the destination. Defaults to "default" if present, else the

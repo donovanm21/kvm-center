@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"log"
@@ -282,7 +281,7 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 		if transport == "tls" && !keepRaw {
 			err = offlineMigrateMTLS(ctx, vmName, dest, mtlsOptions)
 		} else {
-			err = offlineMigrate(ctx, vmName, dest, keepRaw)
+			err = offlineMigrate(ctx, vmName, dest, keepRaw, mtlsOptions)
 		}
 		migStatusMu.Lock()
 		switch {
@@ -336,16 +335,6 @@ func newMigrationDir() (string, error) {
 	return os.MkdirTemp(migrationWorkDir, "kvmc-migrate-*")
 }
 
-// diskFormat is the format that qemu-img has to assume for a disk: the one in
-// the VM's definition, or libvirt's default. Never let qemu-img detect it, the
-// content of a raw disk belongs to the guest.
-func diskFormat(driverType string) string {
-	if driverType == "" {
-		return "raw"
-	}
-	return driverType
-}
-
 const vc = "virsh -c qemu:///system"
 
 // checkCancel returns errCancelled if the operator has cancelled. Cheap
@@ -357,343 +346,98 @@ func checkCancel(ctx context.Context) error {
 	return nil
 }
 
-func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool) error {
+func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts MTLSOptions) error {
 	// Defense in depth: never run the remote-shell interpolation below
 	// with an unvalidated name, even if a future caller skips
 	// startOfflineMigrate's guard.
 	if err := validVMName(vmName); err != nil {
 		return err
 	}
-	logStep := func(msg string) {
-		log.Printf("offline-migrate %s→%s: %s", vmName, dest, msg)
-	}
-
-	// Track state so rollback knows what to undo.
-	wasRunning := false
-	vmShutDown := false           // true once we've stopped the VM
-	var sourceDiskPaths []string  // original disk paths for cleanup on success
-	var transferredFiles []string // remote paths to clean up on rollback
-	definedOnTarget := false
-	workDir, err := newMigrationDir()
-	if err != nil {
-		return fmt.Errorf("cannot create a folder for the disk copies: %w", err)
-	}
-	defer os.RemoveAll(workDir)
-
-	// ── Rollback helper ──────────────────────────────────────
-	rollback := func(reason string) {
-		logStep("ROLLBACK: " + reason)
-		setMigStatus("failed", 0, "Rolling back: "+reason)
-
-		// 1. Remove transferred disk files on target.
-		for _, f := range transferredFiles {
-			sshMigrator(dest, "rm -f "+shellQuote(f), "")
-		}
-		// 2. Undefine on target if defined. The glob's '*' must stay
-		// outside the quotes so the remote shell still expands it; only
-		// the operator-controlled name is quoted.
-		if definedOnTarget {
-			sshMigrator(dest, "fuser -k "+imageDir+"/"+shellQuote(vmName)+"-*.qcow2 2>/dev/null; sleep 1", "")
-			sshMigrator(dest, vc+" destroy "+shellQuote(vmName)+" 2>/dev/null; "+vc+" undefine "+shellQuote(vmName)+" 2>/dev/null", "")
-		}
-		// 3. Restart VM on source if we stopped it.
-		if vmShutDown {
-			logStep("ROLLBACK: restarting VM on source")
-			if out, err := exec.Command("virsh", "start", vmName).CombinedOutput(); err != nil {
-				logStep("ROLLBACK: failed to restart source VM: " + strings.TrimSpace(string(out)))
-			} else {
-				logStep("ROLLBACK: source VM restarted")
-			}
-		}
-	}
-
-	// ── 1. Check source state ─────────────────────────────────
-	stateOut, err := exec.Command("virsh", "domstate", vmName).Output()
-	if err != nil {
-		return fmt.Errorf("cannot read VM state: %w", err)
-	}
-	state := strings.TrimSpace(string(stateOut))
-	wasRunning = (state == "running")
-
-	// ── 2. Shut down if running ───────────────────────────────
-	if wasRunning {
-		setMigStatus("shutdown", 5, "Shutting down "+vmName)
-		logStep("shutting down VM")
-		if out, err := exec.Command("virsh", "shutdown", vmName).CombinedOutput(); err != nil {
-			return fmt.Errorf("shutdown failed: %s", strings.TrimSpace(string(out)))
-		}
-		for i := 0; i < 60; i++ {
-			if err := checkCancel(ctx); err != nil {
-				rollback("cancelled while waiting for shutdown")
-				return err
-			}
-			time.Sleep(migrationPoll)
-			s, _ := exec.Command("virsh", "domstate", vmName).Output()
-			if strings.TrimSpace(string(s)) == "shut off" {
-				break
-			}
-			setMigStatus("shutdown", 5+i/6, fmt.Sprintf("Waiting for shutdown (%ds)", (i+1)*2))
-			if i == 59 {
-				exec.Command("virsh", "destroy", vmName).Run()
-				logStep("force-stopped after 120s timeout")
-			}
-		}
-	}
-	vmShutDown = true
-	setMigStatus("shutdown", 15, vmName+" is shut off")
-	logStep("VM is shut off")
-
-	// ── 3. Dump XML ───────────────────────────────────────────
-	xmlData, err := exec.Command("virsh", "dumpxml", "--inactive", vmName).Output()
-	if err != nil {
-		rollback("dumpxml failed")
-		return fmt.Errorf("dumpxml failed: %w", err)
-	}
-
-	// ── 4. Parse disks from XML ───────────────────────────────
-	type domDisk struct {
-		Device string `xml:"device,attr"`
-		Driver struct {
-			Type string `xml:"type,attr"`
-		} `xml:"driver"`
-		Source struct {
-			File string `xml:"file,attr"`
-		} `xml:"source"`
-		Target struct {
-			Dev string `xml:"dev,attr"`
-		} `xml:"target"`
-	}
-	type domXML struct {
-		XMLName xml.Name  `xml:"domain"`
-		Disks   []domDisk `xml:"devices>disk"`
-	}
-	var dom domXML
-	if err := xml.Unmarshal(xmlData, &dom); err != nil {
-		rollback("XML parse failed")
-		return fmt.Errorf("parse XML: %w", err)
-	}
-
-	var diskCount int
-	for _, d := range dom.Disks {
-		if d.Device == "disk" && d.Source.File != "" {
-			diskCount++
-		}
-	}
-	if diskCount == 0 {
-		diskCount = 1
-	}
-
-	// ── 5. Convert + transfer each disk ───────────────────────
-	// If the source disk is raw and keepRaw is true, the disk is still
-	// transferred as a compressed qcow2 intermediate (much smaller), then
-	// converted back to raw on the target. This gives the best of both:
-	// fast transfer + raw format on the destination.
-	xmlStr := string(xmlData)
-	diskIdx := 0
-	for _, d := range dom.Disks {
-		if d.Device != "disk" || d.Source.File == "" {
-			continue
-		}
-		srcPath := d.Source.File
-		sourceDiskPaths = append(sourceDiskPaths, srcPath)
-		isRaw := d.Driver.Type == "raw"
-		wantRaw := isRaw && keepRaw
-
-		var destExt string
-		if wantRaw {
-			destExt = ".img"
-		} else {
-			destExt = ".qcow2"
-		}
-		flatName := vmName + "-" + d.Target.Dev + destExt
-		tmpQcow := filepath.Join(workDir, d.Target.Dev+".qcow2")
-		destPath := imageDir + "/" + flatName
-
-		// Convert to compressed qcow2 for transfer (always, even for raw→raw).
-		convertBase := 15 + (35*diskIdx)/diskCount
-		convertEnd := 15 + (35*(diskIdx+1))/diskCount
-		setMigStatus("convert", convertBase, fmt.Sprintf("Compressing %s (qemu-img convert -c)", d.Target.Dev))
-		logStep(fmt.Sprintf("converting %s → compact qcow2", srcPath))
-		if err := checkCancel(ctx); err != nil {
-			rollback("cancelled before disk conversion")
-			return err
-		}
-		start := time.Now()
-		out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-f", diskFormat(d.Driver.Type), "-c", "-O", "qcow2", srcPath, tmpQcow).CombinedOutput()
-		if err != nil {
-			os.Remove(tmpQcow)
-			rollback(fmt.Sprintf("qemu-img convert failed for %s", d.Target.Dev))
-			return fmt.Errorf("qemu-img convert failed for %s: %s", d.Target.Dev, strings.TrimSpace(string(out)))
-		}
-
-		fi, _ := os.Stat(tmpQcow)
-		sizeMB := int64(0)
-		if fi != nil {
-			sizeMB = fi.Size() / (1024 * 1024)
-		}
-		setMigStatus("convert", convertEnd, fmt.Sprintf("Compressed %s to %d MB in %ds", d.Target.Dev, sizeMB, int(time.Since(start).Seconds())))
-		logStep(fmt.Sprintf("compressed %s to %d MB in %ds", d.Target.Dev, sizeMB, int(time.Since(start).Seconds())))
-
-		// Transfer the compressed qcow2 to the target.
-		transferBase := 50 + (35*diskIdx)/diskCount
-		transferEnd := 50 + (35*(diskIdx+1))/diskCount
-		// If we need raw on target, scp to a .qcow2 tmp path, then convert remotely.
-		remoteScpDest := destPath
-		if wantRaw {
-			remoteScpDest = imageDir + "/" + vmName + "-" + d.Target.Dev + ".qcow2.tmp"
-		}
-		setMigStatus("transfer", transferBase, fmt.Sprintf("Transferring %s (%d MB) to %s", d.Target.Dev, sizeMB, dest))
-		logStep(fmt.Sprintf("transferring %s to %s", flatName, dest))
-		if err := checkCancel(ctx); err != nil {
-			os.Remove(tmpQcow)
-			rollback("cancelled before disk transfer")
-			return err
-		}
-		// Unlink any pre-existing disk at the target. Once a VM boots,
-		// libvirt tightens the disk file to qemu:qemu 0600, which
-		// scp-running-as-kvm-migrator can't overwrite. kvm-migrator IS
-		// in the qemu group and the images dir is group-writable, so
-		// it can unlink (though not directly rewrite). This turns a
-		// second migration of the same VM from a hard failure into a
-		// clean overwrite.
-		_, _ = sshMigrator(dest, "rm -f "+shellQuote(remoteScpDest), "")
-		start = time.Now()
-		out, err = exec.CommandContext(ctx,
-			"scp", "-i", migratorKey, "-o", sshStrictHostKeyOpt(),
-			tmpQcow, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remoteScpDest),
-		).CombinedOutput()
-		os.Remove(tmpQcow)
-		if err != nil {
-			rollback(fmt.Sprintf("transfer failed for %s", d.Target.Dev))
-			return fmt.Errorf("transfer failed for %s: %s", d.Target.Dev, strings.TrimSpace(string(out)))
-		}
-		transferredFiles = append(transferredFiles, remoteScpDest)
-
-		// If keepRaw: convert the qcow2 back to raw on the target, then remove the tmp.
-		if wantRaw {
-			setMigStatus("transfer", transferEnd-2, fmt.Sprintf("Converting %s back to raw on target", d.Target.Dev))
-			logStep(fmt.Sprintf("converting %s back to raw on target", d.Target.Dev))
-			rawOut, rawErr := sshMigrator(dest, fmt.Sprintf("qemu-img convert -f qcow2 -O raw %s %s && rm -f %s",
-				shellQuote(remoteScpDest), shellQuote(destPath), shellQuote(remoteScpDest)), "")
-			if rawErr != nil {
-				rollback(fmt.Sprintf("raw conversion failed on target for %s", d.Target.Dev))
-				return fmt.Errorf("raw conversion on target failed for %s: %s", d.Target.Dev, rawOut)
-			}
-			// Update tracked files: replace tmp with final.
-			for i, f := range transferredFiles {
-				if f == remoteScpDest {
-					transferredFiles[i] = destPath
-				}
-			}
-		}
-
-		setMigStatus("transfer", transferEnd, fmt.Sprintf("Transferred %s in %ds", d.Target.Dev, int(time.Since(start).Seconds())))
-		logStep(fmt.Sprintf("transferred %s in %ds", d.Target.Dev, int(time.Since(start).Seconds())))
-
-		// Update XML: replace source path and driver type.
-		xmlStr = strings.ReplaceAll(xmlStr, srcPath, destPath)
-		if wantRaw {
-			// Keep driver type='raw' in the XML (it's already raw, just path changed).
-		} else if isRaw {
-			// Source was raw but user chose qcow2: update driver type.
-			xmlStr = strings.ReplaceAll(xmlStr, `type='raw'`, `type='qcow2'`)
-			xmlStr = strings.ReplaceAll(xmlStr, `type="raw"`, `type="qcow2"`)
-		}
-		diskIdx++
-	}
-
-	// Remove backingStore elements from the XML (flattened by qemu-img convert).
-	for {
-		start := strings.Index(xmlStr, "<backingStore")
-		if start < 0 {
-			break
-		}
-		end := strings.Index(xmlStr[start:], "</backingStore>")
-		if end < 0 {
-			end = strings.Index(xmlStr[start:], "/>")
-			if end < 0 {
-				break
-			}
-			xmlStr = xmlStr[:start] + xmlStr[start+end+2:]
-		} else {
-			xmlStr = xmlStr[:start] + xmlStr[start+end+len("</backingStore>"):]
-		}
-	}
-
-	// ── 6. Prepare target ─────────────────────────────────────
-	setMigStatus("define", 88, "Preparing target environment")
-	logStep("preparing target")
-	sshMigrator(dest, "for f in /etc/qemu-kvm/bridge.conf /etc/qemu/bridge.conf; do [ -d $(dirname $f) ] && grep -q 'allow br0' $f 2>/dev/null || echo 'allow br0' >> $f; done", "")
-
-	// ── 7. Define VM on target ────────────────────────────────
-	if err := checkCancel(ctx); err != nil {
-		rollback("cancelled before defining VM on target")
+	dst := sshVirsh(dest)
+	if err := checkSSHOptions(opts, dst); err != nil {
 		return err
 	}
-	setMigStatus("define", 90, "Defining VM on target")
-	logStep("defining VM on target")
-
-	// sshd may hand over a socket, which cannot be opened again as /dev/stdin.
-	out, err := sshMigrator(dest, "cat | "+vc+" define /dev/stdin", xmlStr)
-	if err != nil {
-		rollback("virsh define failed on target")
-		return fmt.Errorf("virsh define on target: %s", out)
-	}
-	definedOnTarget = true
-
-	// ── 8. Start on target ────────────────────────────────────
-	setMigStatus("start", 93, "Starting "+vmName+" on target")
-	logStep("starting VM on target")
-	sshMigrator(dest, "fuser -k "+imageDir+"/"+shellQuote(vmName)+"-*.qcow2 2>/dev/null; sleep 1", "")
-	out, err = sshMigrator(dest, vc+" start "+shellQuote(vmName), "")
-	if err != nil {
-		rollback("virsh start failed on target: " + out)
-		return fmt.Errorf("virsh start on target: %s", out)
-	}
-
-	// ── 9. Verify VM is running on target ─────────────────────
-	setMigStatus("verify", 95, "Verifying "+vmName+" is running on target")
-	logStep("verifying VM on target")
-	verified := false
-	for i := 0; i < 10; i++ {
-		time.Sleep(migrationPoll)
-		stateOut, err := sshMigrator(dest, vc+" domstate "+shellQuote(vmName), "")
-		if err == nil && strings.TrimSpace(stateOut) == "running" {
-			verified = true
-			logStep("VM verified running on target")
-			break
+	var created []string
+	create := func(base, ext string) (string, error) {
+		path, err := createRemoteFile(dest, base, ext)
+		if err != nil {
+			return "", fmt.Errorf("create a disk file on the destination: %w", err)
 		}
-		setMigStatus("verify", 95+i/2, fmt.Sprintf("Waiting for VM to start (%ds)", (i+1)*2))
+		created = append(created, path)
+		return path, nil
 	}
-	if !verified {
-		rollback("VM failed to reach running state on target after 20s")
-		return fmt.Errorf("VM did not reach running state on target")
+	remove := func(path string) { _, _ = sshMigrator(dest, "rm -f "+shellQuote(path), "") }
+
+	return offlineMove{
+		vmName: vmName, finalName: vmName,
+		log:         func(msg string) { log.Printf("offline-migrate %s→%s: %s", vmName, dest, msg) },
+		stopTimeout: 2 * time.Minute,
+		dst:         dst, undo: dst,
+		// The disk travels as compressed qcow2 in any case. To keep it raw, it is
+		// converted back on the destination.
+		send: func(d migrationDisk, copyPath string) (migrationDisk, error) {
+			base := vmName + "-" + d.Dev
+			raw := keepRaw && d.Format == "raw"
+			ext := ".qcow2"
+			if raw {
+				ext = ".transfer"
+			}
+			remote, err := create(base, ext)
+			if err != nil {
+				return d, err
+			}
+			out, err := exec.CommandContext(ctx,
+				"scp", "-i", migratorKey, "-o", sshStrictHostKeyOpt(),
+				copyPath, fmt.Sprintf("%s@%s:%s", migratorUser, dest, remote),
+			).CombinedOutput()
+			if err != nil {
+				return d, fmt.Errorf("transfer failed for %s: %s", d.Dev, strings.TrimSpace(string(out)))
+			}
+			if !raw {
+				return migrationDisk{d.Dev, remote, "qcow2"}, nil
+			}
+			final, err := create(base, ".img")
+			if err != nil {
+				return d, err
+			}
+			if _, err := sshOutput(dest, fmt.Sprintf("qemu-img convert -f qcow2 -O raw %s %s", shellQuote(remote), shellQuote(final))); err != nil {
+				return d, fmt.Errorf("raw conversion on the destination failed for %s: %w", d.Dev, err)
+			}
+			remove(remote)
+			return migrationDisk{d.Dev, final, "raw"}, nil
+		},
+		discard: func() {
+			for _, path := range created {
+				remove(path)
+			}
+		},
+		edit: func(definition string) string { return definition },
+		define: func(definition string) error {
+			_, _ = sshMigrator(dest, "for f in /etc/qemu-kvm/bridge.conf /etc/qemu/bridge.conf; do [ -d $(dirname $f) ] && grep -q 'allow br0' $f 2>/dev/null || echo 'allow br0' >> $f; done", "")
+			// sshd may hand over a socket, which cannot be opened again as /dev/stdin.
+			if out, err := sshMigrator(dest, "cat | "+vc+" define /dev/stdin", definition); err != nil {
+				return errors.New(out)
+			}
+			return nil
+		},
+	}.run(ctx)
+}
+
+// checkSSHOptions refuses what this path cannot do, instead of ignoring it.
+func checkSSHOptions(opts MTLSOptions, dst virshFunc) error {
+	if opts.NewVMName != "" || opts.RegenerateMAC {
+		return errors.New("renaming the VM and new MAC addresses need the mTLS transport and conversion to qcow2")
 	}
-
-	// ── 10. Cleanup source (VM confirmed running on target) ───
-	setMigStatus("cleanup", 98, "Cleaning up source host")
-	logStep("cleaning up source — VM confirmed running on target")
-
-	// Undefine the VM on source. Match the flags DELETE_VM uses so
-	// EFI-firmware VMs (NVRAM present) and VMs with managed-save or
-	// snapshot metadata don't leave a ghost "shut off" entry behind,
-	// which was the v5.2 Test VM bug. Log the error rather than
-	// swallowing — the operator can't fix what they don't see.
-	if out, err := exec.Command("virsh", "undefine", vmName,
-		"--nvram", "--managed-save", "--snapshots-metadata").CombinedOutput(); err != nil {
-		logStep(fmt.Sprintf("warning: virsh undefine on source failed: %s — ghost may remain, clean up manually",
-			strings.TrimSpace(string(out))))
+	if opts.TargetPool == "" {
+		return nil
 	}
-
-	// Delete source disk files (the originals, not backing files from snapshots).
-	for _, path := range sourceDiskPaths {
-		if err := os.Remove(path); err != nil {
-			logStep(fmt.Sprintf("warning: could not remove source disk %s: %v", path, err))
-		} else {
-			logStep(fmt.Sprintf("removed source disk: %s", path))
-		}
+	pool, err := dst("pool-dumpxml", opts.TargetPool)
+	if err != nil {
+		return fmt.Errorf("cannot read storage pool %s on the destination: %w", opts.TargetPool, err)
 	}
-
+	if path := extractPoolPath(pool); filepath.Clean(path) != imageDir {
+		return fmt.Errorf("this migration can only write to %s; storage pool %s needs the mTLS transport and conversion to qcow2", imageDir, opts.TargetPool)
+	}
 	return nil
 }
 

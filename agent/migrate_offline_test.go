@@ -18,6 +18,8 @@ host=${FAKE_HOST:-src}
 if [ "$1" = -c ]; then case $2 in qemu+tls:*) host=dst ;; esac; shift 2; fi
 echo "$host $*" >>"$FAKE/log"
 vms=$FAKE/$host/vms; cmd=$1; shift
+[ -e "$FAKE/hook" ] && . "$FAKE/hook"
+case $cmd in destroy|undefine) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; done ;; esac
 last() { for a; do :; done; echo "$a"; }
 known() { [ -d "$vms/$1" ] || { echo "error: failed to get domain '$1'" >&2; exit 1; }; }
 case $cmd in
@@ -27,6 +29,7 @@ shutdown|destroy) known "$1"; echo "shut off" >"$vms/$1/state" ;;
 start)
   state=running; [ "$1" = --paused ] && { state=paused; shift; }
   known "$1"
+  [ "$host" = dst ] && [ -e "$FAKE/bin/unstartable" ] && { echo "error: cannot start" >&2; exit 1; }
   tr '\n' ' ' <"$vms/$1/xml" | sed 's/<disk /\n&/g' | grep "^<disk .*device='disk'" >"$FAKE/disks"
   while read -r disk; do
     file=$(echo "$disk" | sed -n "s/.*<source file='\([^']*\)'.*/\1/p" | sed 's/&amp;/\&/g')
@@ -162,8 +165,8 @@ func eachTransport(t *testing.T, test func(t *testing.T, f fakeHosts, migrate fu
 		})
 	})
 	t.Run("ssh", func(t *testing.T) {
-		test(t, newFakeHosts(t), func(MTLSOptions) error {
-			return offlineMigrate(context.Background(), "web", "198.51.100.2", false)
+		test(t, newFakeHosts(t), func(o MTLSOptions) error {
+			return offlineMigrate(context.Background(), "web", "198.51.100.2", false, o)
 		})
 	})
 }
@@ -227,5 +230,283 @@ func TestOfflineMigrationStatesTheDiskFormat(t *testing.T) {
 				t.Errorf("no conversion: %v", calls)
 			}
 		})
+	}
+}
+
+const otherUUID = "22222222-2222-4222-8222-222222222222"
+
+// untouched fails the test if the VM is not as addVM left it.
+func (f fakeHosts) untouched(host, name, uuid, state, format, data string) {
+	f.t.Helper()
+	if format == "qcow2" {
+		data = "QFI" + data
+	}
+	for file, want := range map[string]string{
+		"/vms/" + name + "/uuid": uuid, "/vms/" + name + "/state": state, "/images/" + name + "." + format: data,
+	} {
+		if got := f.read(host + file); got != want {
+			f.t.Errorf("%s%s is %q, want %q", host, file, got, want)
+		}
+	}
+}
+
+func TestOfflineMigrationNeverTouchesAnotherVM(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.addVM("dst", "web", otherUUID, "shut off", "qcow2", "other VM")
+		f.write("dst/images/web-vda.qcow2", "QFIdisk of the other VM")
+		if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), "another VM") {
+			t.Errorf("name already in use: %v", err)
+		}
+		f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.untouched("dst", "web", otherUUID, "shut off", "qcow2", "other VM")
+		if got := f.read("dst/images/web-vda.qcow2"); got != "QFIdisk of the other VM" {
+			t.Errorf("the other VM's disk is now %q", got)
+		}
+		if strings.Contains(f.read("log"), "src shutdown") {
+			t.Error("the VM was stopped before the destination was checked")
+		}
+	})
+}
+
+func TestOfflineMigrationKeepsExistingFiles(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.write("dst/images/web-vda.qcow2", "QFIsomeone's file")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.read("dst/images/web-vda.qcow2"); got != "QFIsomeone's file" {
+			t.Errorf("the existing file is now %q", got)
+		}
+		if got := f.read("dst/images/web-vda-2.qcow2"); got != "QFIguest data" {
+			t.Errorf("migrated disk: %q", got)
+		}
+	})
+}
+
+func TestOfflineMigrationToTheSameHostIsRefused(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		if err := os.RemoveAll(filepath.Join(f.dir, "dst")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("src", filepath.Join(f.dir, "dst")); err != nil {
+			t.Fatal(err)
+		}
+		if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), "same host") {
+			t.Errorf("got %v", err)
+		}
+		f.untouched("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+	})
+}
+
+func TestOfflineMigrationKeepsAStoppedVMStopped(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		// Started paused as proof that it can run, then stopped again.
+		if got := f.read("dst/started"); got != "web paused" {
+			t.Errorf("started on the destination as %q", got)
+		}
+		if got := f.read("dst/vms/web/state"); got != "shut off" {
+			t.Errorf("state on the destination: %q", got)
+		}
+		if f.read("src/vms/web/uuid") != "" || f.read("src/images/web.qcow2") != "" {
+			t.Error("the source was not cleaned up")
+		}
+	})
+}
+
+func TestOfflineMigrationRollbackRestoresTheState(t *testing.T) {
+	for _, state := range []string{"running", "shut off"} {
+		t.Run(state, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, state, "qcow2", "guest data")
+				f.write("bin/unstartable", "")
+				if err := migrate(MTLSOptions{}); err == nil {
+					t.Fatal("a VM that cannot start on the destination was accepted")
+				}
+				f.untouched("src", "web", fakeUUID, state, "qcow2", "guest data")
+				if left, _ := os.ReadDir(filepath.Join(f.dir, "dst/images")); len(left) != 0 || f.read("dst/vms/web/uuid") != "" {
+					t.Errorf("left on the destination: %v, VM %q", left, f.read("dst/vms/web/uuid"))
+				}
+			})
+		})
+	}
+}
+
+func TestOfflineMigrationRefusesWhatItCannotMove(t *testing.T) {
+	const file = "type='file' device='disk'"
+	for label, c := range map[string]struct{ state, from, to, want string }{
+		"paused VM":      {"paused", "", "", "paused"},
+		"block device":   {"running", file, "type='block' device='disk'", "not an image file"},
+		"no disk at all": {"running", file, "type='file' device='cdrom'", "no disk"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, c.state, "qcow2", "guest data")
+				if c.from != "" {
+					f.write("src/vms/web/xml", strings.Replace(f.read("src/vms/web/xml"), c.from, c.to, 1))
+				}
+				if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("got %v", err)
+				}
+				f.untouched("src", "web", fakeUUID, c.state, "qcow2", "guest data")
+				if log := f.read("log"); strings.Contains(log, "src shutdown") || strings.Contains(log, "dst define") {
+					t.Errorf("something was changed:\n%s", log)
+				}
+			})
+		})
+	}
+}
+
+func TestOfflineMigrationOfARawDisk(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "raw", "guest data")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		xml := f.read("dst/vms/web/xml")
+		if strings.Count(xml, "type='qcow2'") != 1 || strings.Count(xml, "type='raw'") != 1 {
+			t.Errorf("only the disk becomes qcow2, not the CD drive:\n%s", xml)
+		}
+		if got := f.read("dst/images/web-vda.qcow2"); got != "QFIguest data" {
+			t.Errorf("disk on the destination: %q", got)
+		}
+	})
+	t.Run("kept raw", func(t *testing.T) {
+		f := newFakeHosts(t)
+		f.addVM("src", "web", fakeUUID, "running", "raw", "guest data")
+		if err := offlineMigrate(context.Background(), "web", "198.51.100.2", true, MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.read("dst/images/web-vda.img"); got != "guest data" {
+			t.Errorf("disk on the destination: %q", got)
+		}
+		if left, _ := os.ReadDir(filepath.Join(f.dir, "dst/images")); len(left) != 1 {
+			t.Errorf("files on the destination: %v", left)
+		}
+	})
+}
+
+func TestOfflineMigrationUnderANewName(t *testing.T) {
+	const pool = "default"
+	f := newFakeHosts(t)
+	f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+	f.addVM("dst", "web", otherUUID, "running", "qcow2", "other VM")
+	f.write("dst/images/web-vda.qcow2", "QFIdisk of the other VM")
+	if err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", MTLSOptions{NewVMName: "web2", TargetPool: pool}); err != nil {
+		t.Fatal(err)
+	}
+	f.untouched("dst", "web", otherUUID, "running", "qcow2", "other VM")
+	if f.read("dst/images/web-vda.qcow2") != "QFIdisk of the other VM" || f.read("dst/images/web2-vda.qcow2") != "QFIguest data" ||
+		f.read("dst/vms/web2/uuid") != fakeUUID || f.read("dst/vms/web2/state") != "running" {
+		t.Error("the renamed VM did not arrive beside the other one")
+	}
+
+	// The SSH path cannot rename, and says so before it does anything.
+	f = newFakeHosts(t)
+	f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+	for _, o := range []MTLSOptions{{NewVMName: "web2"}, {RegenerateMAC: true}} {
+		if err := offlineMigrate(context.Background(), "web", "198.51.100.2", false, o); err == nil || !strings.Contains(err.Error(), "mTLS") {
+			t.Errorf("%+v: %v", o, err)
+		}
+	}
+	f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+	if err := offlineMigrate(context.Background(), "web", "198.51.100.2", false, MTLSOptions{TargetPool: pool}); err != nil {
+		t.Errorf("pool that this path does write to: %v", err)
+	}
+}
+
+// Cancelling at any virsh command leaves the source as it was and nothing on
+// the destination.
+func TestOfflineMigrationCancelled(t *testing.T) {
+	for _, step := range []string{"src shutdown", "dst vol-upload", "dst define", "dst start"} {
+		for _, state := range []string{"running", "shut off"} {
+			t.Run(step+"/"+state, func(t *testing.T) {
+				f := newFakeHosts(t)
+				f.addVM("src", "web", fakeUUID, state, "qcow2", "guest data")
+				if state == "shut off" && step == "src shutdown" {
+					t.Skip("nothing to shut down")
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				// The command waits until the test has cancelled the migration.
+				f.write("hook", `if [ "$host $cmd" = "`+step+`" ] && [ ! -e "$FAKE/cancelled" ]; then
+: >"$FAKE/reached"; while [ ! -e "$FAKE/cancelled" ]; do sleep 0.01; done; fi
+`)
+				go func() {
+					for i := 0; i < 1000; i++ {
+						if _, err := os.Stat(filepath.Join(f.dir, "reached")); err == nil {
+							break
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+					cancel()
+					_ = os.WriteFile(filepath.Join(f.dir, "cancelled"), nil, 0o600)
+				}()
+				if err := offlineMigrateMTLS(ctx, "web", "198.51.100.2", MTLSOptions{}); err == nil {
+					t.Fatal("a cancelled migration was completed")
+				}
+				f.untouched("src", "web", fakeUUID, state, "qcow2", "guest data")
+				if left, _ := os.ReadDir(filepath.Join(f.dir, "dst/images")); len(left) != 0 || f.read("dst/vms/web/uuid") != "" {
+					t.Errorf("left on the destination: %v, VM %q", left, f.read("dst/vms/web/uuid"))
+				}
+			})
+		}
+	}
+}
+
+func TestOfflineMigrationWhenTheDestinationKnowsTheVM(t *testing.T) {
+	for state, allowed := range map[string]bool{"shut off": true, "running": false} {
+		t.Run(state, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+				f.addVM("dst", "web", fakeUUID, state, "qcow2", "leftover")
+				err := migrate(MTLSOptions{})
+				if (err == nil) != allowed {
+					t.Fatalf("got %v", err)
+				}
+				if got := f.read("dst/images/web.qcow2"); got != "QFIleftover" {
+					t.Errorf("leftover disk is now %q", got)
+				}
+				if !allowed {
+					f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+				}
+			})
+		})
+	}
+}
+
+func TestRewriteDisks(t *testing.T) {
+	const in = `<domain><name>web</name><devices>
+<disk type='file' device='disk' snapshot='external'>
+  <driver name="qemu" type="raw" cache='none'/>
+  <source file="/img/a&amp;b.img" index='1'/>
+  <backingStore type='file'><format type='raw'/><source file='/img/base.img'/><backingStore/></backingStore>
+  <target dev='vda' bus='virtio'/>
+</disk>
+<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='/img/a&amp;b.img.2'/><backingStore/><target dev='vdb'/></disk>
+<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/iso/a.iso'/><target dev='sda'/></disk>
+</devices></domain>`
+	const want = `<domain><name>web</name><devices>
+<disk type='file' device='disk' snapshot='external'>
+  <driver name="qemu" type='qcow2' cache='none'/>
+  <source file='/new/$1&amp;a.qcow2' index='1'/>
+  
+  <target dev='vda' bus='virtio'/>
+</disk>
+<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='/new/b.qcow2'/><target dev='vdb'/></disk>
+<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/iso/a.iso'/><target dev='sda'/></disk>
+</devices></domain>`
+	got, err := rewriteDisks(in, []migrationDisk{{"vda", "/new/$1&a.qcow2", "qcow2"}, {"vdb", "/new/b.qcow2", "qcow2"}})
+	if err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+	if _, err := rewriteDisks(in, []migrationDisk{{"vdc", "/new/c.qcow2", "qcow2"}}); err == nil {
+		t.Error("a disk that is not in the definition was accepted")
 	}
 }

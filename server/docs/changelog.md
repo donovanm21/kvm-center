@@ -23,6 +23,10 @@ history for per-commit detail.
 - Administrators can record an observed success or failure for a stranded (`unknown`) command through `POST /api/admin/command-log/resolve`. Resolutions retain the actor and note, wait for persistence before acknowledgement, and prevent late agent outcomes from replacing the decision.
 
 ### Fixed
+- Offline migration no longer deletes or overwrites files on the destination, and refuses to start if the destination has another VM with that name. It could delete that VM's disk. Migrating to the same host is refused too. Upgrade agents to get this and the next three changes.
+- VMs that were shut off stay off after an offline migration, an offline drain or a rollback.
+- VMs with raw disks boot after an offline migration over mTLS with the default options. Before, the VM's definition kept the old format. To repair such a VM, set the disk's driver type to `qcow2` with `virsh edit`.
+- Offline migration refuses VMs with disks that are not image files, and options that the chosen transport does not support, instead of ignoring them.
 - Offline migration writes its temporary disk copies below `/var/tmp` instead of `/tmp`, which is held in memory on some hosts. The source host needs free space there for the compressed disk. Upgrade agents to get this.
 - Changing the host in Create VM clears the ISO, import disk, bridge, storage pool and OS variant chosen for the previous host, so they can no longer be submitted to a host that does not have them.
 - VM commands that identify the VM by UUID (start, stop, edit, snapshot, delete and others) work again on real hypervisors. The agent looked the UUID up with a virsh command that only accepts names and refused every such request with a 409.
