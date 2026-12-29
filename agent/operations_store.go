@@ -128,9 +128,11 @@ func OpenOperationsStore(path string) (*OperationsStore, error) {
 }
 
 func openOpsDB(path string) (*OperationsStore, error) {
-	// pragma=journal_mode=WAL via DSN doesn't always stick on the
-	// modernc driver; we exec the PRAGMAs manually after open.
-	db, err := sql.Open("sqlite", path)
+	// SQLite keeps these settings per connection, so they belong in the DSN:
+	// executed once after open they would reach a single connection of the
+	// pool, and the others would answer "database is locked" at once instead
+	// of waiting for the writer in front of them.
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return nil, fmt.Errorf("ops.db: sql.Open: %w", err)
 	}
@@ -141,16 +143,10 @@ func openOpsDB(path string) (*OperationsStore, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), opsDBOpenTimeout)
 	defer cancel()
-	for _, p := range []string{
-		`PRAGMA journal_mode=WAL`,
-		`PRAGMA synchronous=FULL`,
-		`PRAGMA foreign_keys=ON`,
-		`PRAGMA busy_timeout=5000`,
-	} {
-		if _, err := db.ExecContext(ctx, p); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("ops.db: pragma %q: %w", p, err)
-		}
+	// WAL is a property of the file, so setting it once is enough.
+	if _, err := db.ExecContext(ctx, `PRAGMA journal_mode=WAL`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ops.db: journal_mode=WAL: %w", err)
 	}
 	if err := applyOpsSchema(ctx, db); err != nil {
 		db.Close()
