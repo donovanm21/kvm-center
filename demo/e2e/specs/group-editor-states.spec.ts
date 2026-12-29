@@ -98,6 +98,28 @@ test('the user editor reports failed roles and groups', async ({ page }) => {
   expect(api.saved['/api/users/alice']).toMatchObject({ role_ids: ['r1'], group_ids: ['g1'] });
 });
 
+test('an administrator can turn off two-factor authentication for a user', async ({ page }) => {
+  const api = await setup(page);
+  api.users.json = users.map(u => ({ ...u, totp_enabled: u.id === 'alice' }));
+  await page.goto('/settings/users');
+  const edit = (name: RegExp) => page.getByRole('row', { name }).getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog');
+  const off = dialog.getByRole('checkbox', { name: /Turn off two-factor/ });
+  await edit(/bob/);
+  await expect(dialog).toBeVisible();
+  await expect(off).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await edit(/alice/);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(api.saved['/api/users/alice']).not.toHaveProperty('totp_enabled');
+  await edit(/alice/);
+  await off.check();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(api.saved['/api/users/alice']).toMatchObject({ totp_enabled: false });
+});
+
 test('a new group whose members failed to save is not created twice', async ({ page }) => {
   const api = await setup(page);
   const calls: string[] = [];

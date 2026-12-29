@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,25 +57,49 @@ func totpCode(secret string, t time.Time) (string, error) {
 	return fmt.Sprintf("%0*d", totpDigits, val%mod), nil
 }
 
-// verifyTOTP checks the submitted code against the current window and the
-// one on either side, tolerating small clock drift between the server and
-// the authenticator app (±30 s).
+// verifyTOTP reports whether code is valid for secret now.
 func verifyTOTP(secret, code string) bool {
+	_, ok := totpStep(secret, code)
+	return ok
+}
+
+// totpStep returns the time step a code belongs to. It accepts ±1 step of
+// clock drift between the server and the user's authenticator.
+func totpStep(secret, code string) (int64, bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits {
-		return false
+		return 0, false
 	}
-	now := time.Now()
-	for _, delta := range []time.Duration{-totpStepSecs * time.Second, 0, totpStepSecs * time.Second} {
-		expected, err := totpCode(secret, now.Add(delta))
+	now := time.Now().Unix() / totpStepSecs
+	for _, step := range []int64{now - 1, now, now + 1} {
+		expected, err := totpCode(secret, time.Unix(step*totpStepSecs, 0))
 		if err != nil {
-			return false
+			return 0, false
 		}
 		if hmac.Equal([]byte(expected), []byte(code)) {
-			return true
+			return step, true
 		}
 	}
-	return false
+	return 0, false
+}
+
+// totpUsed holds the time step of the last code each user signed in with.
+var totpUsed = struct {
+	sync.Mutex
+	step map[string]int64
+}{step: map[string]int64{}}
+
+// useTOTP accepts a code for one sign-in only: somebody who saw it being typed
+// cannot use it again while it is still valid (RFC 6238, section 5.2).
+func useTOTP(userID, secret, code string) bool {
+	step, ok := totpStep(secret, code)
+	totpUsed.Lock()
+	defer totpUsed.Unlock()
+	if !ok || step <= totpUsed.step[userID] {
+		return false
+	}
+	totpUsed.step[userID] = step
+	return true
 }
 
 // otpauthURI returns the otpauth:// URI that authenticator apps scan.

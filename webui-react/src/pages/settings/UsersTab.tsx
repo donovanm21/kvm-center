@@ -125,6 +125,7 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
   const [roleIDs, setRoleIDs] = useState<string[]>(existing?.role_ids ?? []);
   const [groupIDs, setGroupIDs] = useState<string[]>(existing?.group_ids ?? []);
+  const [totpOff, setTotpOff] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const roles = useRoles();
@@ -173,6 +174,7 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
         group_ids: groupIDs,
       };
       if (password) payload.password = password;
+      if (totpOff) payload.totp_enabled = false;
       await update.mutateAsync({ id: existing!.id, payload });
       onClose();
     } catch {
@@ -234,6 +236,12 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span style={{ fontSize: 12, color: 'var(--text-body)' }}>User is enabled (can sign in)</span>
       </label>
+      {existing?.totp_enabled && (
+        <label style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+          <input type="checkbox" checked={totpOff} onChange={(e) => setTotpOff(e.target.checked)} />
+          <span style={{ fontSize: 12, color: 'var(--text-body)' }}>Turn off two-factor authentication (lost device)</span>
+        </label>
+      )}
 
       {err && (
         <div className="tone-panel danger" style={{ marginTop: 10, padding: '8px 12px', borderRadius: 4, fontSize: 12 }}>

@@ -138,54 +138,41 @@ func handleAuthLogin(store *Store) http.HandlerFunc {
 		}
 		u := store.GetUserByUsername(req.Username)
 		localOK := u != nil && u.Enabled && u.PasswordHash != "" && verifyPassword(req.Password, u.PasswordHash)
+		via := "local"
 		if !localOK {
 			// Fall through to any enabled LDAP/AD providers. Each is tried
-			// in order; first success wins. LDAP auth skips the local
-			// TOTP check because the directory is the authoritative source.
+			// in order; first success wins.
 			ldapUser, ldapErr := tryLDAPLogin(store, r, req.Username, req.Password)
-			if ldapErr == nil && ldapUser != nil {
-				sess, err := store.CreateSession(ldapUser.ID, r.UserAgent())
-				if err != nil {
-					writeError(w, http.StatusInternalServerError, "could not create session")
-					return
+			if ldapErr != nil || ldapUser == nil {
+				loginThrottleRecordFailure(req.Username, ip)
+				// Single audit row per failed attempt. Tag it `ldap` only
+				// when LDAP was actually consulted and returned an error;
+				// "tried LDAP, no provider" still surfaces as a plain local
+				// failure so operators don't see a phantom LDAP row.
+				detail := "invalid credentials"
+				if ldapErr != nil {
+					via = "ldap"
+					detail = ldapErr.Error()
 				}
-				setSessionCookie(w, r, sess)
-				store.AsyncSave()
-				loginThrottleClear(req.Username, ip)
-				auditAs(store, r, ldapUser.ID, ldapUser.Username, AuditLogin, "session", map[string]string{"via": "ldap"}, true, "")
-				writeJSON(w, http.StatusOK, map[string]any{
-					"user":        sanitizeUser(ldapUser),
-					"permissions": permListFromMap(effectivePermissions(store, ldapUser)),
-				})
+				auditAs(store, r, "", req.Username, AuditLogin, "session", map[string]string{"via": via}, false, detail)
+				writeError(w, http.StatusUnauthorized, "invalid credentials")
 				return
 			}
-			loginThrottleRecordFailure(req.Username, ip)
-			// Single audit row per failed attempt. Tag it `ldap` only
-			// when LDAP was actually consulted and returned an error;
-			// "tried LDAP, no provider" still surfaces as a plain local
-			// failure so operators don't see a phantom LDAP row.
-			via := "local"
-			detail := "invalid credentials"
-			if ldapErr != nil {
-				via = "ldap"
-				detail = ldapErr.Error()
-			}
-			auditAs(store, r, "", req.Username, AuditLogin, "session", map[string]string{"via": via}, false, detail)
-			writeError(w, http.StatusUnauthorized, "invalid credentials")
-			return
+			u, via = ldapUser, "ldap"
 		}
 		// Second factor, if enrolled. We signal "need code" with a distinct
 		// status so the UI can prompt for it without revealing whether the
 		// password itself was valid to an unauthenticated caller — the
 		// password check already succeeded here, so it's fine to surface.
+		// A directory only checks a password, so its users need the code too.
 		if u.TOTPEnabled {
 			if req.TOTPCode == "" {
 				writeJSON(w, http.StatusAccepted, map[string]any{"totp_required": true})
 				return
 			}
-			if !verifyTOTP(u.TOTPSecret, req.TOTPCode) {
+			if !useTOTP(u.ID, u.TOTPSecret, req.TOTPCode) {
 				loginThrottleRecordFailure(req.Username, ip)
-				auditAs(store, r, u.ID, u.Username, AuditLogin, "session", map[string]string{"via": "local"}, false, "invalid TOTP")
+				auditAs(store, r, u.ID, u.Username, AuditLogin, "session", map[string]string{"via": via}, false, "invalid TOTP")
 				writeError(w, http.StatusUnauthorized, "invalid authentication code")
 				return
 			}
@@ -198,7 +185,7 @@ func handleAuthLogin(store *Store) http.HandlerFunc {
 		setSessionCookie(w, r, sess)
 		store.AsyncSave()
 		loginThrottleClear(req.Username, ip)
-		auditAs(store, r, u.ID, u.Username, AuditLogin, "session", map[string]string{"via": "local"}, true, "")
+		auditAs(store, r, u.ID, u.Username, AuditLogin, "session", map[string]string{"via": via}, true, "")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user":        sanitizeUser(u),
 			"permissions": permListFromMap(effectivePermissions(store, u)),
@@ -339,7 +326,13 @@ func handleTOTPDisable(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		if !verifyPassword(req.Password, u.PasswordHash) {
+		ip := clientIP(r)
+		if loginThrottleCheck(u.Username, ip) > 0 {
+			writeError(w, http.StatusTooManyRequests, "too many failed attempts — try again later")
+			return
+		}
+		if !isOwnPassword(store, u, req.Password) {
+			loginThrottleRecordFailure(u.Username, ip)
 			audit(store, r, AuditTOTPDisable, "user/"+u.ID, map[string]string{"username": u.Username}, false, "incorrect password")
 			writeError(w, http.StatusUnauthorized, "incorrect password")
 			return
@@ -444,9 +437,14 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 			Password *string   `json:"password,omitempty"`
 			RoleIDs  *[]string `json:"role_ids,omitempty"`
 			GroupIDs *[]string `json:"group_ids,omitempty"`
+			TOTP     *bool     `json:"totp_enabled,omitempty"` // only false, for a lost device
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		if req.TOTP != nil && *req.TOTP {
+			writeError(w, http.StatusBadRequest, "only the user can turn two-factor authentication on")
 			return
 		}
 		// Hoist the "last admin" guards OUT of the UpdateUser callback —
@@ -489,6 +487,9 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 			if req.GroupIDs != nil {
 				u.GroupIDs = *req.GroupIDs
 			}
+			if req.TOTP != nil {
+				u.TOTPEnabled, u.TOTPSecret = false, ""
+			}
 			return nil
 		})
 		if err != nil {
@@ -514,6 +515,9 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 		}
 		if req.Password != nil && *req.Password != "" {
 			detail["password"] = "changed"
+		}
+		if req.TOTP != nil {
+			detail["totp_enabled"] = "false"
 		}
 		audit(store, r, AuditUserUpdate, "user/"+id, detail, true, "")
 		recordOperatorTask(store, r, AuditUserUpdate, "user/"+id, detail, true, "")

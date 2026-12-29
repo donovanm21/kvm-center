@@ -121,7 +121,7 @@ export function SecurityModal({ open, onClose }: Props) {
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-strong)' }}>Two-factor authentication</div>
             <div style={{ fontSize: 11, color: 'var(--text-faded)', marginTop: 4, lineHeight: 1.5 }}>
               {totpOn
-                ? 'Enabled — a 6-digit code from your authenticator app is required at sign-in.'
+                ? 'Enabled — a 6-digit code from your authenticator app is required when you sign in with a password.'
                 : "Off — anyone with your password can sign in. Enable TOTP for an extra factor."}
             </div>
           </div>
