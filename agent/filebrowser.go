@@ -72,8 +72,9 @@ func storageBrowseAllowedRoots() []string {
 // collapsed before the check, defeating traversal that would otherwise
 // climb above a root. When the path exists on disk its symlinks are
 // resolved too, so a symlink planted inside a root cannot point the
-// browser back out of the jail. An empty root set rejects everything
-// (fail closed).
+// browser back out of the jail. Roots are resolved as well, because an
+// image directory is often itself a link to a data disk. An empty root
+// set rejects everything (fail closed).
 func pathWithinAllowedRoots(path string, roots []string) bool {
 	if path == "" {
 		return false
@@ -84,17 +85,26 @@ func pathWithinAllowedRoots(path string, roots []string) bool {
 	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
 		clean = resolved
 	}
+	within := func(root string) bool {
+		// Separator-aware containment: root + "/" must prefix clean.
+		return clean == root || strings.HasPrefix(clean, root+string(filepath.Separator))
+	}
 	for _, root := range roots {
 		root = filepath.Clean(root)
-		if clean == root {
+		if within(root) {
 			return true
 		}
-		// Separator-aware containment: root + "/" must prefix clean.
-		if strings.HasPrefix(clean, root+string(filepath.Separator)) {
+		if resolved, err := filepath.EvalSymlinks(root); err == nil && within(resolved) {
 			return true
 		}
 	}
 	return false
+}
+
+func storageError(w http.ResponseWriter, code int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
 // handleStorageBrowse lists files in a directory on the hypervisor.
@@ -170,7 +180,8 @@ func handleStorageBrowse(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(BrowseResponse{Path: dirPath, Entries: files})
 }
 
-// handleStorageUpload receives a multipart file upload and writes it to the target directory.
+// handleStorageUpload receives a multipart file upload and writes it to the
+// target directory, which is jailed exactly like handleStorageBrowse.
 // POST /storage-upload?path=/var/lib/libvirt/images
 func handleStorageUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -178,9 +189,14 @@ func handleStorageUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dirPath := filepath.Clean(r.URL.Query().Get("path"))
+	dirPath := r.URL.Query().Get("path")
 	if dirPath == "" {
 		http.Error(w, "path required", http.StatusBadRequest)
+		return
+	}
+	dirPath = filepath.Clean(dirPath)
+	if !pathWithinAllowedRoots(dirPath, storageBrowseAllowedRoots()) {
+		storageError(w, http.StatusForbidden, "path outside allowed storage roots: "+dirPath)
 		return
 	}
 
@@ -205,11 +221,14 @@ func handleStorageUpload(w http.ResponseWriter, r *http.Request) {
 	destName := filepath.Base(header.Filename)
 	destPath := filepath.Join(dirPath, destName)
 
-	// Prevent path traversal.
-	if !strings.HasPrefix(destPath, dirPath) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "invalid filename"})
+	if destName == "." || destName == ".." || destName == string(filepath.Separator) {
+		storageError(w, http.StatusBadRequest, "invalid filename")
+		return
+	}
+	// os.Create follows a symlink, even a dangling one, so an existing link
+	// (or device node) could carry the write outside the allowed roots.
+	if info, err := os.Lstat(destPath); err == nil && !info.Mode().IsRegular() {
+		storageError(w, http.StatusForbidden, "refusing to write over "+destName+": not a regular file")
 		return
 	}
 
@@ -241,7 +260,9 @@ func handleStorageUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleStorageDelete removes a file from the hypervisor.
+// handleStorageDelete removes a file from the hypervisor. The directory
+// holding it is jailed exactly like handleStorageBrowse; a symlink there is
+// removed itself, never its target.
 // DELETE /storage-file?path=/var/lib/libvirt/images/old.iso
 func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
@@ -252,6 +273,11 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 	filePath := filepath.Clean(r.URL.Query().Get("path"))
 	if filePath == "" || filePath == "/" || filePath == "." {
 		http.Error(w, "path required", http.StatusBadRequest)
+		return
+	}
+
+	if !pathWithinAllowedRoots(filepath.Dir(filePath), storageBrowseAllowedRoots()) {
+		storageError(w, http.StatusForbidden, "path outside allowed storage roots: "+filePath)
 		return
 	}
 
@@ -266,6 +292,10 @@ func handleStorageDelete(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": "cannot delete directories"})
+		return
+	}
+	if !info.Mode().IsRegular() {
+		storageError(w, http.StatusBadRequest, "not a regular file")
 		return
 	}
 

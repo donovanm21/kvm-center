@@ -31,6 +31,59 @@ type PoolDefineRequest struct {
 	Autostart bool   `json:"autostart"`
 }
 
+// Directories KVM Center never turns into a pool. Files in a pool can be
+// written and deleted through the API as root, so a pool over one of these
+// would hand anyone with storage.upload the whole host. An administrator who
+// does want one can define it on the host with virsh.
+var (
+	poolSystemTrees = []string{
+		"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/boot", "/dev",
+		"/proc", "/sys", "/run", "/root", "/tmp", "/var", "/snap", "/opt/kvm-center",
+	}
+	poolSystemTreeExceptions = []string{"/var/lib/libvirt/images", "/var/lib/libvirt/boot"}
+)
+
+// poolPathRefusal explains why a directory may not become a pool, or returns
+// "" if it may. It judges the directory the path really leads to.
+func poolPathRefusal(path string) string {
+	// The directory may not exist yet: resolve the part that does.
+	existing, rest := filepath.Clean(path), ""
+	for {
+		resolved, err := filepath.EvalSymlinks(existing)
+		if err == nil {
+			return systemDirectoryRefusal(filepath.Join(resolved, rest))
+		}
+		parent := filepath.Dir(existing)
+		if _, statErr := os.Lstat(existing); statErr == nil || parent == existing {
+			return "cannot resolve " + existing + ": " + err.Error()
+		}
+		rest = filepath.Join(filepath.Base(existing), rest)
+		existing = parent
+	}
+}
+
+func systemDirectoryRefusal(path string) string {
+	under := func(tree string) bool { return path == tree || strings.HasPrefix(path, tree+"/") }
+	for _, tree := range poolSystemTreeExceptions {
+		if under(tree) {
+			return ""
+		}
+	}
+	for _, tree := range poolSystemTrees {
+		if under(tree) {
+			return path + " is a system directory"
+		}
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	switch {
+	case path == "/", path == "/opt", parts[0] == "home" && len(parts) < 3:
+		return path + " holds system or user files; choose a directory used only for images"
+	case strings.Contains(path, "/."):
+		return path + " is a hidden directory"
+	}
+	return ""
+}
+
 // handlePoolDefine creates and starts a directory-type pool, optionally
 // flipping it to autostart. Best-effort: if the pool already exists
 // the call returns success=true so a retry from the server is
@@ -53,6 +106,14 @@ func handlePoolDefine(w http.ResponseWriter, r *http.Request) {
 	}
 	if !filepath.IsAbs(req.Path) {
 		respond(w, false, "pool path must be absolute")
+		return
+	}
+	if strings.HasPrefix(req.Name, "-") {
+		respond(w, false, "pool name must not start with '-'")
+		return
+	}
+	if reason := poolPathRefusal(req.Path); reason != "" {
+		respond(w, false, "pool path refused: "+reason)
 		return
 	}
 	// Ensure the host directory exists so pool-build doesn't fail
