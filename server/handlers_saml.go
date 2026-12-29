@@ -51,13 +51,17 @@ func handleSAMLACS(store *Store) http.HandlerFunc {
 			oidcFail(w, r, "unknown or disabled provider")
 			return
 		}
+		fail := func(msg string) {
+			auditFederatedLogin(store, r, p, nil, msg)
+			oidcFail(w, r, msg)
+		}
 		sp, err := samlServiceProvider(store, r, p)
 		if err != nil {
-			oidcFail(w, r, err.Error())
+			fail(err.Error())
 			return
 		}
 		if err := r.ParseForm(); err != nil {
-			oidcFail(w, r, "parse form: "+err.Error())
+			fail("parse form: " + err.Error())
 			return
 		}
 		// Accept unsolicited assertions (IdP-initiated) by passing nil for
@@ -67,10 +71,10 @@ func handleSAMLACS(store *Store) http.HandlerFunc {
 		if err != nil {
 			// InvalidResponseError wraps a more detailed PrivateErr.
 			if ire, ok := err.(*saml.InvalidResponseError); ok && ire.PrivateErr != nil {
-				oidcFail(w, r, "SAML validation: "+ire.PrivateErr.Error())
+				fail("SAML validation: " + ire.PrivateErr.Error())
 				return
 			}
-			oidcFail(w, r, "SAML validation: "+err.Error())
+			fail("SAML validation: " + err.Error())
 			return
 		}
 		// Extract claims.
@@ -140,18 +144,18 @@ func handleSAMLACS(store *Store) http.HandlerFunc {
 			}
 		}
 
-		u, err := federatedLogin(store, p, claims)
+		u, err := federatedLogin(store, r, p, claims)
 		if err != nil {
-			oidcFail(w, r, err.Error())
+			fail(err.Error())
 			return
 		}
 		sess, err := store.CreateSession(u.ID, r.UserAgent())
 		if err != nil {
-			oidcFail(w, r, "could not create session")
+			fail("could not create session")
 			return
 		}
 		setSessionCookie(w, r, sess)
-		store.AsyncSave()
+		auditFederatedLogin(store, r, p, u, "")
 		http.Redirect(w, r, "/", http.StatusFound)
 	}
 }

@@ -111,29 +111,33 @@ func handleOIDCCallback(store *Store) http.HandlerFunc {
 			oidcFail(w, r, "provider no longer enabled")
 			return
 		}
+		fail := func(msg string) {
+			auditFederatedLogin(store, r, p, nil, msg)
+			oidcFail(w, r, msg)
+		}
 		// One-shot cookie.
 		http.SetCookie(w, &http.Cookie{
 			Name: oidcStateCookie, Value: "", Path: "/api/auth/oidc/", MaxAge: -1,
 		})
 		_, tokenURL, userinfoURL, err := resolveEndpoints(p)
 		if err != nil {
-			oidcFail(w, r, err.Error())
+			fail(err.Error())
 			return
 		}
 		redirectURI := absoluteURL(r, "/api/auth/oidc/callback")
 		tok, err := exchangeCode(p, tokenURL, code, redirectURI)
 		if err != nil {
-			oidcFail(w, r, err.Error())
+			fail(err.Error())
 			return
 		}
 		claims, err := fetchUserinfo(userinfoURL, tok)
 		if err != nil {
-			oidcFail(w, r, err.Error())
+			fail(err.Error())
 			return
 		}
-		u, err := federatedLogin(store, p, claims)
+		u, err := federatedLogin(store, r, p, claims)
 		if err != nil {
-			oidcFail(w, r, err.Error())
+			fail(err.Error())
 			return
 		}
 		// Federated logins skip the local TOTP check on purpose — the IdP
@@ -141,11 +145,11 @@ func handleOIDCCallback(store *Store) http.HandlerFunc {
 		// it at the IdP.
 		sess, err := store.CreateSession(u.ID, r.UserAgent())
 		if err != nil {
-			oidcFail(w, r, "could not create session")
+			fail("could not create session")
 			return
 		}
 		setSessionCookie(w, r, sess)
-		store.AsyncSave()
+		auditFederatedLogin(store, r, p, u, "")
 		http.Redirect(w, r, "/", http.StatusFound)
 	}
 }
@@ -153,7 +157,7 @@ func handleOIDCCallback(store *Store) http.HandlerFunc {
 // federatedLogin finds or creates the local account linked to the claim
 // set returned by the IdP, applies the provider's default role on first
 // provisioning, and returns the (live) user.
-func federatedLogin(store *Store, p *models.IdentityProvider, claims map[string]any) (*models.User, error) {
+func federatedLogin(store *Store, r *http.Request, p *models.IdentityProvider, claims map[string]any) (*models.User, error) {
 	subjectClaim := p.SubjectClaim
 	if subjectClaim == "" {
 		subjectClaim = "sub"
@@ -216,6 +220,7 @@ func federatedLogin(store *Store, p *models.IdentityProvider, claims map[string]
 			}); err != nil {
 				return nil, err
 			}
+			auditAs(store, r, u.ID, u.Username, AuditUserUpdate, "user/"+u.ID, map[string]string{"linked_provider": p.Name}, true, "")
 			return store.GetUserByID(u.ID), nil
 		}
 		if disabled {
@@ -248,7 +253,22 @@ func federatedLogin(store *Store, p *models.IdentityProvider, claims map[string]
 	if err := store.CreateUser(u); err != nil {
 		return nil, err
 	}
+	auditAs(store, r, u.ID, u.Username, AuditUserCreate, "user/"+u.ID, map[string]string{"username": u.Username, "provider": p.Name}, true, "")
 	return u, nil
+}
+
+// auditFederatedLogin records a sign-in through an identity provider that
+// uses a redirect. u is nil when it failed; the reason may repeat parts of
+// what the caller sent, so only its start is kept.
+func auditFederatedLogin(store *Store, r *http.Request, p *models.IdentityProvider, u *models.User, reason string) {
+	id, name := "", ""
+	if u != nil {
+		id, name = u.ID, u.Username
+	}
+	if len(reason) > 300 {
+		reason = strings.ToValidUTF8(reason[:300], "") + "…"
+	}
+	auditAs(store, r, id, name, AuditLogin, "session", map[string]string{"via": p.Kind, "provider": p.Name}, u != nil, reason)
 }
 
 // emailIsTrusted reports whether the email in claims proves who the user is.
