@@ -32,6 +32,11 @@ interface Props {
   onClose: () => void;
 }
 
+const matchesFilter = (h: Host, filter: string) => {
+  const q = filter.trim().toLowerCase();
+  return [h.id, h.ip, h.cpu_model || ''].some((text) => text.toLowerCase().includes(q));
+};
+
 /**
  * Pre-flight migration dialog. Picks a target host from the online peers
  * (excluding the VM's current one) and runs the same set of compatibility
@@ -49,15 +54,10 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     [hosts, vm.host_id],
   );
   const [targetFilter, setTargetFilter] = useState('');
-  const filteredPeers = useMemo(() => {
-    const q = targetFilter.trim().toLowerCase();
-    if (!q) return onlinePeers;
-    return onlinePeers.filter((h) =>
-      h.id.toLowerCase().includes(q) ||
-      h.ip.toLowerCase().includes(q) ||
-      (h.cpu_model || '').toLowerCase().includes(q),
-    );
-  }, [onlinePeers, targetFilter]);
+  const filteredPeers = useMemo(
+    () => onlinePeers.filter((h) => matchesFilter(h, targetFilter)),
+    [onlinePeers, targetFilter],
+  );
   const [mode, setMode] = useState<Mode>('offline');
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -126,9 +126,23 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
       .sort((a, b) => b.started_at - a.started_at)[0];
   }, [migrations.data, vm.name, submittedAt, knownIDs]);
 
-  const effectiveTarget = targetID || filteredPeers[0]?.id || onlinePeers[0]?.id;
+  // The first match becomes the choice, and stays it: a host that comes online
+  // while the dialog is open must not take its place.
+  const firstMatch = filteredPeers[0]?.id ?? '';
+  useEffect(() => {
+    if (open && !hosts.some((h) => h.id === targetID)) setTargetID(firstMatch);
+  }, [open, hosts, targetID, firstMatch]);
+  const effectiveTarget = targetID || firstMatch;
   const sourceHost = hosts.find((h) => h.id === vm.host_id);
   const target = hosts.find((h) => h.id === effectiveTarget);
+  // The list always holds the chosen host. Without it, the browser would show
+  // another one as chosen.
+  const listedPeers = filteredPeers.slice(0, 5);
+  if (target && !listedPeers.some((h) => h.id === target.id)) listedPeers.push(target);
+  const changeFilter = (text: string) => {
+    setTargetFilter(text);
+    if (target && !matchesFilter(target, text)) setTargetID('');
+  };
 
   // Pool list comes from the telemetry-backed /api/storage endpoint
   // so what the operator sees here is exactly what the Storage page
@@ -355,7 +369,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
           <button
             className="btn-primary-sm"
             onClick={submit}
-            disabled={!allOk || cmd.isPending || !!blockingMigration}
+            disabled={!target || !allOk || cmd.isPending || !!blockingMigration}
             title={blockingMigration
               ? `Blocked: ${blockingMigration.vm_name} is already migrating ${blockingMigration.source_host} → ${blockingMigration.dest_host}`
               : ''}
@@ -408,7 +422,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
             aria-label="Filter destination hosts"
             placeholder={`Filter ${onlinePeers.length} online host${onlinePeers.length === 1 ? '' : 's'}…`}
             value={targetFilter}
-            onChange={(e) => setTargetFilter(e.target.value)}
+            onChange={(e) => changeFilter(e.target.value)}
             style={{
               padding: '6px 10px', fontSize: 13,
               background: 'var(--bg-input)', border: '1px solid var(--border)',
@@ -416,25 +430,25 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
             }}
           />
           <select
-            value={effectiveTarget ?? ''}
+            value={effectiveTarget}
             onChange={(e) => setTargetID(e.target.value)}
             style={selectStyle}
           >
-            {filteredPeers.length === 0 && (
+            {!target && (
               <option value="" disabled>No hosts match "{targetFilter}"</option>
             )}
             {/* Cap the native popup at 5 rows — browsers render the
                 dropdown with one scroll region beyond that. Keeps the
                 list compact while the filter narrows the set. */}
-            {filteredPeers.slice(0, 5).map((h) => (
+            {listedPeers.map((h) => (
               <option key={h.id} value={h.id}>
-                {h.id} ({h.ip}) — {(h.mem_free_mb / 1024).toFixed(1)} GB free
+                {h.id} ({h.ip}) — {h.status === 'online' ? '' : `${h.status}, `}{(h.mem_free_mb / 1024).toFixed(1)} GB free
                 {h.mtls_ready ? ' · mTLS' : ''}
               </option>
             ))}
-            {filteredPeers.length > 5 && (
+            {filteredPeers.length > listedPeers.length && (
               <option value="" disabled>
-                …{filteredPeers.length - 5} more — narrow the filter
+                …{filteredPeers.length - listedPeers.length} more — narrow the filter
               </option>
             )}
           </select>

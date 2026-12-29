@@ -2,14 +2,14 @@ import { test, expect, type Page } from '@playwright/test';
 import { loginAsAdmin } from './_helpers';
 
 const uuid = '11111111-1111-4111-8111-111111111111';
-async function fixture(page: Page, state: string, status = 'online', age = 0, migrations: () => unknown[] = () => []) {
+async function fixture(page: Page, state: string, status = 'online', age = 0, migrations: () => unknown[] = () => [], targets = () => [{ id: 'fixture-target', status: 'online' }]) {
   const observed = Date.now() - age;
   await page.route('**/api/hosts', async route => {
     const response = await route.fetch();
     const [base] = await response.json();
     await route.fulfill({ json: [
       { ...base, id: 'fixture-source', ip: '192.0.2.10', status, last_seen: new Date(observed).toISOString(), maintenance_mode: false },
-      { ...base, id: 'fixture-target', ip: '192.0.2.20', status: 'online', last_seen: new Date(observed).toISOString(), maintenance_mode: false, mem_free_mb: 8192 },
+      ...targets().map((target, i) => ({ ...base, ip: `192.0.2.${20 + i}`, last_seen: new Date(observed).toISOString(), maintenance_mode: false, mem_free_mb: 8192, ...target })),
     ] });
   });
   await page.route('**/api/vms', async route => {
@@ -99,4 +99,42 @@ for (const result of [
   await modal.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(modal).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(uuid));
+});
+
+test('the VM goes to the host that the target list shows', async ({ page }) => {
+  await page.clock.install();
+  let status = 'online';
+  const destinations: string[] = [];
+  await page.route('**/api/command', async route => {
+    destinations.push(route.request().postDataJSON().params.destination);
+    await route.fulfill({ status: 409, json: { error: 'Synthetic request intercepted' } });
+  });
+  const targets = () => ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'b1'].map(id => ({ id, status: id === 'a2' ? status : 'online' }));
+  const modal = await fixture(page, 'stopped', 'online', 0, undefined, targets);
+  const list = modal.locator('select').first();
+  const filter = modal.getByLabel('Filter destination hosts');
+  const migrate = modal.getByRole('button', { name: 'Migrate', exact: true });
+  const submitted = async (ip: string) => { destinations.length = 0; await migrate.click(); await expect.poll(() => destinations).toEqual([ip]); };
+
+  // A filter that leaves out the chosen host chooses another one.
+  await list.selectOption('a2');
+  await filter.fill('b1');
+  await expect(list).toHaveValue('b1');
+  await submitted('192.0.2.26');
+  // The choice stays, although it is not one of the first five hosts.
+  await filter.fill('');
+  await expect(list).toHaveValue('b1');
+  await submitted('192.0.2.26');
+  // No match, no target.
+  await filter.fill('nothing');
+  await expect(modal.getByText('No hosts match "nothing"')).toHaveCount(1);
+  await expect(migrate).toBeDisabled();
+  // A chosen host that goes offline is not replaced by another one.
+  await filter.fill('');
+  await list.selectOption('a2');
+  await expect(migrate).toBeEnabled();
+  status = 'offline';
+  await page.clock.fastForward(61_000);
+  await expect(migrate).toBeDisabled();
+  await expect(list).toHaveValue('a2');
 });
