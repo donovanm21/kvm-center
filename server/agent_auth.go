@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"kvm-center/internal/agentauth"
@@ -59,7 +63,25 @@ func (t *agentAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 			r.Header.Set(agentauth.HeaderNonce, nonce)
 		}
 	}
-	return base.RoundTrip(r)
+	resp, err := base.RoundTrip(r)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+		resp.Body.Close()
+		msg := "The agent on " + t.hostID + " refused the signature of this server. Compare the clocks of the two machines. If the agent secret was replaced, wait for the agent's next report."
+		body, _ := json.Marshal(map[string]any{"success": false, "error": msg, "message": msg})
+		resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+		resp.Header.Set("Content-Type", "application/json")
+		resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	}
+	return resp, err
+}
+
+// relayedStatus is the status for the browser after an agent answered with
+// status. A 401 there means that the user's session has ended.
+func relayedStatus(status int) int {
+	if status == http.StatusUnauthorized {
+		return http.StatusBadGateway
+	}
+	return status
 }
 
 // newAgentClient returns an HTTP client that signs requests to hostID's agent

@@ -83,7 +83,7 @@ func handleCommandCancel(store *Store) http.HandlerFunc {
 			return
 		}
 		if resp.StatusCode >= 400 {
-			writeError(w, resp.StatusCode, "agent rejected cancel: "+string(respBody))
+			writeError(w, relayedStatus(resp.StatusCode), "agent rejected cancel: "+string(respBody))
 			return
 		}
 

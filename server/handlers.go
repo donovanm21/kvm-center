@@ -914,7 +914,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(respBody)
 	}
 }
@@ -1277,7 +1277,7 @@ func handleVMSnapshots(store *Store) http.HandlerFunc {
 
 		body, _ := io.ReadAll(resp.Body)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(body)
 	}
 }
@@ -1333,7 +1333,7 @@ func handleStorageBrowse(store *Store) http.HandlerFunc {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(body)
 	}
 }
@@ -1396,7 +1396,7 @@ func proxyStorageChange(store *Store, w http.ResponseWriter, r, req *http.Reques
 	}
 	audit(store, r, action, "host/"+hostID, detail, ok, errMsg)
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(resp.StatusCode)
+	w.WriteHeader(relayedStatus(resp.StatusCode))
 	w.Write(body)
 }
 
@@ -1453,7 +1453,7 @@ func handleVMCreateInfo(store *Store) http.HandlerFunc {
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(body)
 	}
 }
@@ -1517,7 +1517,7 @@ func handleVMCreate(store *Store) http.HandlerFunc {
 		}
 		audit(store, r, AuditVMCreate, "vm/"+meta.Name, map[string]string{"host_id": hostID}, ok, errMsg)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(body)
 	}
 }
@@ -1688,7 +1688,7 @@ func handleVMScreenshot(store *Store) http.HandlerFunc {
 				w.Header().Set(h, v)
 			}
 		}
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		_, _ = io.Copy(w, resp.Body)
 	}
 }
@@ -1715,7 +1715,7 @@ func handleMigrateStatus(store *Store) http.HandlerFunc {
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
+		w.WriteHeader(relayedStatus(resp.StatusCode))
 		w.Write(body)
 	}
 }
