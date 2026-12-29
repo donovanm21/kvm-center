@@ -896,7 +896,10 @@ func handleCommand(store *Store) http.HandlerFunc {
 		// Live migrations are synchronous in the agent — the response
 		// arrives only when virsh migrate finishes (or errors). Offline
 		// migrations return immediately and the poller takes over from
-		// here.
+		// here, unless the agent refused.
+		if migRec != nil && action == "OFFLINE_MIGRATE" && auditOutcome == "failed" {
+			finalizeMigration(store, migRec, "failed", auditMessage)
+		}
 		if migRec != nil && action == "MIGRATE" && resp.StatusCode != http.StatusAccepted {
 			if resp.StatusCode >= 400 {
 				finalizeMigration(store, migRec, "failed", strings.TrimSpace(string(respBody)))
@@ -1007,6 +1010,12 @@ func releaseMigrationPoller(id string) {
 	delete(migrationPollerClaims.m, id)
 }
 
+var (
+	migrationPollInterval = time.Second
+	// How long an agent may take from accepting a migration to reporting it.
+	migrationStartGrace = 30 * time.Second
+)
+
 // migration record. Stops when the agent reports the migration is no
 // longer Active, or after a 90-minute safety net.
 func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr string) {
@@ -1026,7 +1035,9 @@ func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr st
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	deadline := time.Now().Add(90 * time.Minute)
+	started := time.Now()
+	deadline := started.Add(90 * time.Minute)
+	seen := false
 	client := store.newAgentClient(rec.SourceHost, 4*time.Second)
 	url := fmt.Sprintf("http://%s/migrate-status", agentAddr)
 	for time.Now().Before(deadline) {
@@ -1034,7 +1045,10 @@ func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr st
 		case <-ctx.Done():
 			log.Printf("migration-poller: context cancelled mid-poll id=%s vm=%s", rec.ID, rec.VMName)
 			return
-		case <-time.After(1 * time.Second):
+		case <-time.After(migrationPollInterval):
+		}
+		if !store.migrationRunning(rec) {
+			return // the agent refused it, or reported its end another way
 		}
 		resp, err := client.Get(url)
 		if err != nil {
@@ -1042,6 +1056,7 @@ func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr st
 		}
 		var s struct {
 			Active   bool   `json:"active"`
+			ID       string `json:"migration_id"`
 			VMName   string `json:"vm_name"`
 			Phase    string `json:"phase"`
 			Progress int    `json:"progress"`
@@ -1050,12 +1065,21 @@ func pollMigrationStatus(store *Store, rec *models.MigrationRecord, agentAddr st
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&s)
 		resp.Body.Close()
-		// The agent reports a single most-recent migration — only mirror
-		// updates that match this record's VM, otherwise a follow-up
-		// migration on the same agent could clobber an unrelated record.
-		if s.VMName != "" && s.VMName != rec.VMName {
+		// The agent reports only its most recent migration. Before this one
+		// begins, and after another one has begun, that is not ours. Agents
+		// that do not know the ID are matched by the VM's name.
+		if s.ID != rec.ID && (s.ID != "" || s.VMName != rec.VMName) {
+			if seen {
+				finalizeMigration(store, rec, "failed", "the agent no longer reports this migration; check on which host the VM is")
+				return
+			}
+			if time.Since(started) > migrationStartGrace {
+				finalizeMigration(store, rec, "failed", "the agent did not start this migration")
+				return
+			}
 			continue
 		}
+		seen = true
 		if !s.Active {
 			switch s.Phase {
 			case "complete":

@@ -200,6 +200,12 @@ func trimMigrations(s []*models.MigrationRecord, cap int) []*models.MigrationRec
 	return out
 }
 
+func (s *Store) migrationRunning(rec *models.MigrationRecord) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !isTerminalMigration(rec.Status)
+}
+
 // GetMigrations returns all migration records, newest first.
 func (s *Store) GetMigrations() []*models.MigrationRecord {
 	s.mu.RLock()
