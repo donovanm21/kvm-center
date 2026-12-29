@@ -28,6 +28,7 @@ history for per-commit detail.
 - VM commands that identify the VM by UUID (start, stop, edit, snapshot, delete and others) work again on real hypervisors. The agent looked the UUID up with a virsh command that only accepts names and refused every such request with a 409.
 - Server Compose services use an init process and a bounded in-process TLS health probe, avoiding external TLS helper processes. Health status alone does not automatically restart an unhealthy container.
 - Create VM and Change media take disk images and ISOs from storage pools only. To use files from elsewhere, define their directory as a pool first. An image that refers to files outside the pools, or a link that leads out of them, is refused. Upgrade agents to get this.
+- Create VM refuses a name whose disk file already exists in the pool. Deleted VMs keep their disks, and a new VM of the same name was installed over the old one's disk. Upgrade agents to get this.
 - Create VM works with operating systems that have several names, such as Debian. The list offered a combined name that `virt-install` did not accept.
 - Agents can report command progress again. Their reports were refused because agents have no user session; they are now identified by their enrolment certificate, and accepted from the hypervisor that runs the command.
 - MongoDB saves replace retained records without clearing the collection first. Obsolete users relinquish usernames needed by recreated identities; retained IDs are never deleted by that cleanup. Saves remain nontransactional across records and collections.

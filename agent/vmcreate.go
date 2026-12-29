@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -239,6 +242,19 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// virt-install uses an existing file as it is. Deleting a VM keeps its disk,
+	// so an earlier VM of this name may have left one.
+	diskPath := filepath.Join(req.PoolPath, req.Name+"."+req.DiskFormat)
+	if req.ImportDisk == "" {
+		if _, err := os.Lstat(diskPath); err == nil {
+			storageError(w, http.StatusConflict, "the disk file "+diskPath+" already exists, perhaps from a deleted VM; choose another VM name, or import that disk to use it")
+			return
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			storageError(w, http.StatusInternalServerError, "cannot check for an existing disk: "+err.Error())
+			return
+		}
+	}
+
 	args := []string{
 		"--name", req.Name,
 		"--memory", strconv.Itoa(req.Memory),
@@ -266,7 +282,6 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 		// Import existing disk image.
 		args = append(args, "--disk", req.ImportDisk+",bus=virtio", "--import")
 	} else {
-		diskPath := filepath.Join(req.PoolPath, req.Name+"."+req.DiskFormat)
 		diskSpec := fmt.Sprintf("path=%s,size=%d,format=%s,bus=virtio",
 			diskPath, req.DiskSizeGB, req.DiskFormat)
 		args = append(args, "--disk", diskSpec)
