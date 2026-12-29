@@ -652,7 +652,7 @@ func firstNonEmpty(vs ...string) string {
 // countSnapshots returns the number of snapshots for the given VM.
 // Returns 0 if the VM has no snapshots or the disk format doesn't support them.
 func countSnapshots(name string) int {
-	out, err := exec.Command("virsh", "snapshot-list", name, "--name").Output()
+	out, err := exec.Command("virsh", "snapshot-list", "--name", "--", name).Output()
 	if err != nil {
 		return 0
 	}
