@@ -307,7 +307,7 @@ export function NotificationsTab() {
               !gw.data || !gw.data.enabled
                 ? 'Configure + enable the Discord Gateway panel below first.'
                 : gw.data.status !== 'healthy'
-                  ? 'Channel will queue events until the gateway is healthy. Status: ' + (gw.data.status || 'unknown')
+                  ? 'Events are dropped until the gateway is healthy. Status: ' + (gw.data.status || 'unknown')
                   : ''
             }
             onClick={() => addChannel('discord-gateway')}

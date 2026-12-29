@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -150,6 +151,35 @@ func (s *Store) patchDiscordGateway(mut func(*models.DiscordGateway)) {
 	s.AsyncSave()
 }
 
+// patchPairing is patchDiscordGateway for the answer to a request that was made
+// with was. The operator can change or revoke the gateway in the meantime; the
+// answer says nothing about the new one and is dropped.
+func (s *Store) patchPairing(was *models.DiscordGateway, mut func(*models.DiscordGateway)) {
+	s.mu.Lock()
+	g := s.discordGateway
+	if g == nil || g.Enabled != was.Enabled || g.Host != was.Host || g.Port != was.Port || g.TLS != was.TLS ||
+		g.RegistrationID != was.RegistrationID || g.WebhookID != was.WebhookID || g.Token != was.Token {
+		s.mu.Unlock()
+		return
+	}
+	mut(g)
+	s.mu.Unlock()
+	s.AsyncSave()
+}
+
+// moveStatus sets the status, and why, unless something else set it first.
+func (s *Store) moveStatus(was *models.DiscordGateway, status, reason string) {
+	s.patchPairing(was, func(g *models.DiscordGateway) {
+		if g.Status != was.Status {
+			return
+		}
+		g.Status = status
+		if reason != "" {
+			g.LastHealthError = reason
+		}
+	})
+}
+
 // dgEndpoint composes the base URL from the persisted config. Returns
 // "" if not enough fields are set to talk to the gateway. Free fn
 // rather than a method because models is a sibling package — we
@@ -170,6 +200,8 @@ func dgEndpoint(cfg *models.DiscordGateway) string {
 // default is verify=false (with a periodic warn-log nag).
 func (c *gatewayClient) httpClient(cfg *models.DiscordGateway) *http.Client {
 	tr := &http.Transport{
+		// The transport is used for one call. Its connection must not stay open.
+		DisableKeepAlives: true,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: !cfg.VerifyTLS, //nolint:gosec // operator-opt-in for self-signed gateway
 		},
@@ -191,27 +223,33 @@ func (c *gatewayClient) pairRequest(ctx context.Context, source map[string]strin
 	body, _ := json.Marshal(source)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	fail := func(err error) error {
+		c.store.moveStatus(cfg, dgStatusUnreachable, "pairing failed, press Re-pair to try again: "+err.Error())
+		return err
+	}
 	resp, err := c.httpClient(cfg).Do(req)
 	if err != nil {
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-			g.Status = dgStatusUnreachable
-			g.LastHealthError = err.Error()
-		})
-		return err
+		return fail(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
 		buf, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		return fmt.Errorf("pair: unexpected %s — %s", resp.Status, strings.TrimSpace(string(buf)))
+		return fail(fmt.Errorf("the gateway answered %s: %s", resp.Status, strings.TrimSpace(string(buf))))
 	}
 	var out struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return fmt.Errorf("pair: decode: %w", err)
+		return fail(fmt.Errorf("the gateway's answer cannot be read: %w", err))
 	}
-	c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+	if out.ID == "" {
+		return fail(errors.New("the gateway's answer has no registration ID"))
+	}
+	c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
+		if g.Status != cfg.Status {
+			return
+		}
 		g.RegistrationID = out.ID
 		g.Status = dgStatusPending
 		g.PendingSince = time.Now().UTC().Format(time.RFC3339)
@@ -236,9 +274,7 @@ func (c *gatewayClient) pollStatus(ctx context.Context) (string, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		// Registration expired — treat as a soft revoke; operator
 		// must re-pair.
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-			g.Status = dgStatusRevoked
-		})
+		c.store.moveStatus(cfg, dgStatusRevoked, "the gateway does not know this registration any more, press Re-pair")
 		return dgStatusRevoked, nil
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -255,7 +291,15 @@ func (c *gatewayClient) pollStatus(ctx context.Context) (string, error) {
 	}
 	switch out.Status {
 	case dgStatusApproved:
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+		if out.Token == "" && cfg.Token == "" {
+			// Without a token nothing can be delivered.
+			c.store.moveStatus(cfg, dgStatusRevoked, "the gateway approved the pairing without a token, press Re-pair")
+			return dgStatusRevoked, nil
+		}
+		c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
+			if g.Status != cfg.Status {
+				return
+			}
 			g.Status = dgStatusApproved
 			if out.WebhookID != "" {
 				g.WebhookID = out.WebhookID
@@ -266,9 +310,7 @@ func (c *gatewayClient) pollStatus(ctx context.Context) (string, error) {
 		})
 		return dgStatusApproved, nil
 	case dgStatusRevoked:
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-			g.Status = dgStatusRevoked
-		})
+		c.store.moveStatus(cfg, dgStatusRevoked, "")
 		return dgStatusRevoked, nil
 	default:
 		return out.Status, nil
@@ -287,7 +329,7 @@ func (c *gatewayClient) healthz(ctx context.Context) (ok, ready bool, err error)
 	resp, err := c.httpClient(cfg).Do(req)
 	now := time.Now().UTC().Format(time.RFC3339)
 	if err != nil {
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+		c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 			g.LastHealthAt = now
 			g.LastHealthError = err.Error()
 		})
@@ -300,7 +342,7 @@ func (c *gatewayClient) healthz(ctx context.Context) (ok, ready bool, err error)
 		UptimeSeconds int  `json:"uptime_seconds"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
-	c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+	c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 		g.LastHealthAt = now
 		g.LastHealthError = ""
 	})
@@ -348,7 +390,7 @@ func (c *gatewayClient) sendCard(ctx context.Context, card dgCard) (bool, error)
 				stuck = isStaleSince(cfg.PendingSince, dgPairingApprovalDeadline, dgPairingApprovalDeadline)
 			}
 			if stuck {
-				c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+				c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 					g.Status = dgStatusRevoked
 					g.LastSendError = "no bearer token on file — re-pair required"
 				})
@@ -368,14 +410,14 @@ func (c *gatewayClient) sendCard(ctx context.Context, card dgCard) (bool, error)
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusNoContent, http.StatusOK:
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+		c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 			g.LastSendAt = time.Now().UTC().Format(time.RFC3339)
 			g.LastSendError = ""
 			g.LastSendCount++
 		})
 		return true, nil
 	case http.StatusUnauthorized, http.StatusNotFound:
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+		c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 			g.Status = dgStatusRevoked
 			g.LastSendError = "gateway returned " + resp.Status + " — re-pair required"
 		})
@@ -383,13 +425,13 @@ func (c *gatewayClient) sendCard(ctx context.Context, card dgCard) (bool, error)
 	case http.StatusFailedDependency:
 		// Gateway has no audit channel set. Surface in
 		// LastSendError so the UI can hint Bootstrap.
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+		c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 			g.LastSendError = "gateway has no audit channel — run Bootstrap"
 		})
 		return false, fmt.Errorf("discord-gateway: 424 — gateway needs audit channel")
 	default:
 		buf, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
+		c.store.patchPairing(cfg, func(g *models.DiscordGateway) {
 			g.LastSendError = resp.Status + ": " + strings.TrimSpace(string(buf))
 		})
 		return false, fmt.Errorf("discord-gateway: %s", resp.Status)
@@ -407,6 +449,9 @@ func (s *Store) startDiscordGatewayWorkers(ctx context.Context) {
 		s.discordGwQueue = make(chan *models.NotificationEvent, dgSendQueueCap)
 	}
 	s.mu.Unlock()
+	if cfg := s.discordGatewaySnapshot(); cfg != nil && cfg.Status == dgStatusSaving {
+		s.moveStatus(cfg, dgStatusUnreachable, "the server stopped while it was pairing, press Re-pair to try again")
+	}
 	c := newGatewayClient(s)
 	s.goWork("pairingPoller", func() { pairingPoller(ctx, c) })
 	s.goWork("healthMonitor", func() { healthMonitor(ctx, c) })
@@ -434,9 +479,7 @@ func pairingPoller(ctx context.Context, c *gatewayClient) {
 		// UI prompts the operator to retry instead of polling forever.
 		since, _ := time.Parse(time.RFC3339, cfg.PendingSince)
 		if !since.IsZero() && time.Since(since) > dgPairingApprovalDeadline {
-			c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-				g.Status = dgStatusTimeout
-			})
+			c.store.moveStatus(cfg, dgStatusTimeout, "")
 			continue
 		}
 		// Slow down once the fast window has elapsed.
@@ -476,36 +519,37 @@ func healthMonitor(ctx context.Context, c *gatewayClient) {
 				"Acceptable on a private LAN; not for public-facing gateways. (host=%s)", cfg.Host)
 			lastVerifyTLSWarn = time.Now()
 		}
-		switch cfg.Status {
-		case dgStatusApproved, dgStatusHealthy, dgStatusConnecting, dgStatusUnreachable:
-			// fall through
-		default:
-			continue
-		}
-		hzCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		ok, ready, err := c.healthz(hzCtx)
-		cancel()
-		if err != nil {
-			consecutiveFails++
-			if consecutiveFails >= dgHealthFailThreshold {
-				c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-					g.Status = dgStatusUnreachable
-				})
-			}
-			continue
-		}
-		consecutiveFails = 0
-		switch {
-		case ok && ready:
-			c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-				g.Status = dgStatusHealthy
-			})
-		default:
-			c.store.patchDiscordGateway(func(g *models.DiscordGateway) {
-				g.Status = dgStatusConnecting
-			})
-		}
+		consecutiveFails = c.checkHealth(ctx, cfg, consecutiveFails)
 	}
+}
+
+// checkHealth asks a paired gateway how it is, sets the status, and returns
+// the number of failures in a row.
+func (c *gatewayClient) checkHealth(ctx context.Context, cfg *models.DiscordGateway, fails int) int {
+	if cfg.Token == "" {
+		// Not paired. An answer would not make it healthy.
+		return fails
+	}
+	switch cfg.Status {
+	case dgStatusApproved, dgStatusHealthy, dgStatusConnecting, dgStatusUnreachable:
+	default:
+		return fails
+	}
+	hzCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ok, ready, err := c.healthz(hzCtx)
+	switch {
+	case err != nil:
+		if fails++; fails >= dgHealthFailThreshold {
+			c.store.moveStatus(cfg, dgStatusUnreachable, "")
+		}
+		return fails
+	case ok && ready:
+		c.store.moveStatus(cfg, dgStatusHealthy, "")
+	default:
+		c.store.moveStatus(cfg, dgStatusConnecting, "")
+	}
+	return 0
 }
 
 // sendWorker drains discordGwQueue. Only ships when status==healthy;
