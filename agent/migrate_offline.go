@@ -293,7 +293,7 @@ func checkDestinationVMs(uuid, name string, dst virshFunc) error {
 	if err != nil {
 		return fmt.Errorf("cannot list the destination's VMs: %w", err)
 	}
-	if slices.Contains(strings.Fields(names), name) {
+	if slices.Contains(virshNames(names), name) {
 		other, err := dst("domuuid", name)
 		if err != nil {
 			return fmt.Errorf("cannot identify %s on the destination: %w", name, err)
