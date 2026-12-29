@@ -75,7 +75,7 @@ func TestCommandAuditEarlyRefusalAndCachedOutcome(t *testing.T) {
 			if outcome == "early" {
 				req.HostID = "missing"
 			} else {
-				s.commandLog.Record(&models.CommandLogEntry{RequestID: req.RequestID, Action: "START", Outcome: outcome, StatusCode: 200})
+				s.commandLog.Record(&models.CommandLogEntry{RequestID: req.RequestID, Action: "START", HostID: req.HostID, VMUUID: req.VMUUID, Outcome: outcome, StatusCode: 200})
 			}
 			migrationRequest(s, u, req)
 			events, _ := s.GetAuditEvents(AuditFilter{})
@@ -127,5 +127,40 @@ func TestCommandAuditPendingLiveReplay(t *testing.T) {
 	events, _ := s.GetAuditEvents(AuditFilter{})
 	if len(events) != 1 || events[0].Success || events[0].Action != AuditMigrationStart || events[0].Detail["outcome"] != "pending" {
 		t.Fatalf("pending replay audit: %+v", events)
+	}
+}
+
+func TestRequestIDOfAnotherCommandIsRefused(t *testing.T) {
+	first := models.APICommandRequest{RequestID: "used", HostID: "source", VMUUID: "fixture-uuid", VMName: "web", Action: "SNAPSHOT", Params: map[string]string{"name": "a"}}
+	for _, outcome := range []string{"success", "pending"} {
+		for name, change := range map[string]func(*models.APICommandRequest){
+			"":          func(*models.APICommandRequest) {},
+			"action":    func(r *models.APICommandRequest) { r.Action = "DELETE_SNAPSHOT" },
+			"VM":        func(r *models.APICommandRequest) { r.VMUUID, r.VMName = "other-uuid", "db" },
+			"parameter": func(r *models.APICommandRequest) { r.Params = map[string]string{"name": "b"} },
+			"missing":   func(r *models.APICommandRequest) { r.Params = nil },
+			"user":      nil,
+		} {
+			s, u := migrationFixture(t)
+			s.roles["migration-role"].Permissions = []string{models.PermVMSnapshot}
+			s.hosts["source"].AgentPort = 1
+			recorded := &models.CommandLogEntry{RequestID: first.RequestID, Action: first.Action, HostID: first.HostID, VMUUID: first.VMUUID, VMName: first.VMName,
+				Params: first.Params, ActorID: u.ID, Outcome: outcome, StatusCode: 200}
+			again := first
+			if change != nil {
+				change(&again)
+			} else {
+				recorded.ActorID = "somebody-else"
+			}
+			s.commandLog.Record(recorded)
+			w := migrationRequest(s, u, again)
+			refused := w.Code == http.StatusConflict && strings.Contains(w.Body.String(), "another command")
+			if refused != (name != "") {
+				t.Errorf("%s, other %q: %d %s", outcome, name, w.Code, w.Body)
+			}
+			if entry := s.commandLog.List(0)[0]; name != "" && entry.Outcome != outcome {
+				t.Errorf("%s, other %q: the recorded command became %s", outcome, name, entry.Outcome)
+			}
+		}
 	}
 }

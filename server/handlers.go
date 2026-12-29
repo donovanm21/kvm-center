@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -301,6 +302,22 @@ func handleGetStorage(store *Store) http.HandlerFunc {
 	}
 }
 
+// sameCommand reports whether a request with a known request_id repeats the
+// command that was recorded under it. asked holds the parameters as the client
+// sent them; the ones the server sets itself can differ between two attempts.
+func sameCommand(e *models.CommandLogEntry, action, actorID string, req models.APICommandRequest, asked map[string]string) bool {
+	if e.Action != action || e.ActorID != "" && e.ActorID != actorID || e.HostID != req.HostID || e.VMUUID != req.VMUUID || e.VMName != req.VMName {
+		return false
+	}
+	recorded := maps.Clone(e.Params)
+	asked = maps.Clone(asked)
+	for _, key := range []string{"grant", "destination_agent_port", "migration_transport", "strict_host_key"} {
+		delete(recorded, key)
+		delete(asked, key)
+	}
+	return maps.Equal(recorded, asked)
+}
+
 // POST /api/command — proxy a lifecycle command to the target agent.
 func handleCommand(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -337,6 +354,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 			}
 		}
 		w.Header().Set("X-Request-Id", req.RequestID)
+		asked := maps.Clone(req.Params) // the server adds to them below
 		// Audit this request's observed outcome, never an unconditional success.
 		// Pending/unknown is not proof of completion. Keep dispatch, response,
 		// reconciliation and authorization behavior unchanged.
@@ -605,6 +623,11 @@ func handleCommand(store *Store) http.HandlerFunc {
 			SubmittedAt: time.Now(),
 			Outcome:     "pending",
 		})
+		if replay && !sameCommand(existing, action, actorID, req, asked) {
+			auditMessage = "request_id was already used for another command"
+			writeError(w, http.StatusConflict, auditMessage)
+			return
+		}
 		if replay && existing.Outcome != "pending" {
 			// Prior call already finished. Return the cached outcome
 			// verbatim. Never re-drive the agent — that's the whole
