@@ -461,6 +461,44 @@ func TestDG_FailedPairingSaysWhy(t *testing.T) {
 	}
 }
 
+func TestDG_HostMustBeAPlainAddress(t *testing.T) {
+	for host, want := range map[string]string{
+		"gw.example.test": "https://gw.example.test:8443", "192.0.2.4": "https://192.0.2.4:8443",
+		"2001:db8::4": "https://[2001:db8::4]:8443", "[2001:db8::4]": "https://[2001:db8::4]:8443",
+		"https://gw.example.test": "", "gw.example.test:8443": "", "gw.example.test/x": "", "user@gw": "", "my gateway": "", "gw%zz": "", "fe80::1%eth0": "",
+	} {
+		if err := checkGatewayHost(host); (err == nil) != (want != "") {
+			t.Errorf("%q: %v", host, err)
+		}
+		if got := dgEndpoint(&models.DiscordGateway{Host: host, Port: 8443, TLS: true}); want != "" && got != want {
+			t.Errorf("%q became %s", host, got)
+		}
+	}
+	store := newTestStore(t)
+	for _, handler := range []http.HandlerFunc{handleDiscordGatewayPut(store), handleDiscordGatewayPair(store)} {
+		w := httptestRecorder()
+		handler(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"enabled":true,"host":"https://gw.example.test","port":8443}`)))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "without https://") || store.discordGatewaySnapshot() != nil {
+			t.Errorf("%d %s", w.Code, w.Body)
+		}
+	}
+	// A host that was saved before this check.
+	store.SetDiscordGateway(&models.DiscordGateway{Enabled: true, Host: "my gateway", Port: 8443, TLS: true, Status: dgStatusSaving})
+	if err := newGatewayClient(store).pairRequest(t.Context(), nil); err == nil || store.discordGatewaySnapshot().Status != dgStatusUnreachable {
+		t.Errorf("%v, status %q", err, store.discordGatewaySnapshot().Status)
+	}
+}
+
+func TestOIDCAddressThatCannotBeUsed(t *testing.T) {
+	const bad = "https://sso.example.test:port"
+	if _, _, _, err := resolveEndpoints(&models.IdentityProvider{Issuer: bad}); err == nil {
+		t.Error("discovery: no error")
+	}
+	if _, err := fetchUserinfo(bad, "x"); err == nil {
+		t.Error("userinfo: no error")
+	}
+}
+
 // An answer belongs to the gateway that was asked.
 func TestDG_LateAnswerDoesNotTouchAnotherGateway(t *testing.T) {
 	stub := newGwStub()

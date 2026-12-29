@@ -25,7 +25,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -180,6 +183,16 @@ func (s *Store) moveStatus(was *models.DiscordGateway, status, reason string) {
 	})
 }
 
+// checkGatewayHost refuses a host that would not give a usable address, such as
+// a whole URL.
+func checkGatewayHost(host string) error {
+	u, err := url.Parse(dgEndpoint(&models.DiscordGateway{Host: host, Port: 1}))
+	if err != nil || u.Port() != "1" || u.Hostname() != strings.Trim(host, "[]") || u.User != nil || strings.Contains(host, "%") {
+		return errors.New("enter only the host name or IP address of the gateway, without https:// and port")
+	}
+	return nil
+}
+
 // dgEndpoint composes the base URL from the persisted config. Returns
 // "" if not enough fields are set to talk to the gateway. Free fn
 // rather than a method because models is a sibling package — we
@@ -192,7 +205,7 @@ func dgEndpoint(cfg *models.DiscordGateway) string {
 	if !cfg.TLS {
 		scheme = "http"
 	}
-	return fmt.Sprintf("%s://%s:%d", scheme, cfg.Host, cfg.Port)
+	return scheme + "://" + net.JoinHostPort(strings.Trim(cfg.Host, "[]"), strconv.Itoa(cfg.Port))
 }
 
 // httpClient returns a *http.Client honouring VerifyTLS. Operators
@@ -221,12 +234,15 @@ func (c *gatewayClient) pairRequest(ctx context.Context, source map[string]strin
 	}
 	url := dgEndpoint(cfg) + "/pair/request"
 	body, _ := json.Marshal(source)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
 	fail := func(err error) error {
 		c.store.moveStatus(cfg, dgStatusUnreachable, "pairing failed, press Re-pair to try again: "+err.Error())
 		return err
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return fail(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient(cfg).Do(req)
 	if err != nil {
 		return fail(err)
@@ -265,7 +281,10 @@ func (c *gatewayClient) pollStatus(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("discord-gateway: no registration")
 	}
 	url := dgEndpoint(cfg) + "/pair/status/" + cfg.RegistrationID
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
 	resp, err := c.httpClient(cfg).Do(req)
 	if err != nil {
 		return "", err
@@ -325,7 +344,10 @@ func (c *gatewayClient) healthz(ctx context.Context) (ok, ready bool, err error)
 		return false, false, fmt.Errorf("discord-gateway: not configured")
 	}
 	url := dgEndpoint(cfg) + "/healthz"
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false, false, err
+	}
 	resp, err := c.httpClient(cfg).Do(req)
 	now := time.Now().UTC().Format(time.RFC3339)
 	if err != nil {
@@ -400,7 +422,10 @@ func (c *gatewayClient) sendCard(ctx context.Context, card dgCard) (bool, error)
 	}
 	url := dgEndpoint(cfg) + "/webhook/" + cfg.WebhookID
 	body, _ := json.Marshal(card)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return false, err
+	}
 	req.Header.Set("Authorization", "Bearer "+cfg.Token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient(cfg).Do(req)

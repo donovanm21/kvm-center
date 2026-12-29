@@ -67,6 +67,12 @@ func handleDiscordGatewayPut(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "host + port required when enabled")
 			return
 		}
+		if req.Host != "" {
+			if err := checkGatewayHost(req.Host); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 
 		prev := store.discordGatewaySnapshot()
 		// Detect the bits that require a fresh pair: enabled flipping
@@ -144,6 +150,12 @@ func handleDiscordGatewayPair(store *Store) http.HandlerFunc {
 			VerifyTLS *bool   `json:"verify_tls,omitempty"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req) // ignore EOF / empty body
+		if req.Host != nil {
+			if err := checkGatewayHost(strings.TrimSpace(*req.Host)); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 
 		cfg := store.discordGatewaySnapshot()
 		if cfg == nil || !cfg.Enabled {
