@@ -128,6 +128,9 @@ func TestIntegration_Reconciler_MarksCompletedWhenVMOnDest(t *testing.T) {
 // that keeps the inventory fresh; a regression here would hide every
 // hypervisor.
 func TestIntegration_Telemetry_UpsertsHost(t *testing.T) {
+	// The harness is plain HTTP; certified telemetry is covered over TLS in
+	// telemetry_identity_test.go.
+	t.Setenv("KVM_CENTER_ALLOW_UNENROLLED_AGENTS", "1")
 	h := newIntegrationHarness(t)
 	payload := models.TelemetryPayload{
 		HostID: "hv-telemetry", IP: "10.0.0.50", AgentPort: 8081,

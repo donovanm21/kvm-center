@@ -47,6 +47,7 @@ func (s *Store) DeleteHost(id string) bool {
 	delete(s.vms, id)
 	delete(s.storage, id)
 	delete(s.hostMetrics, id)
+	delete(s.telemetryIdentity, id)
 	// Remove both short + FQDN cert entries — we've historically
 	// issued under both shapes depending on how an agent registered.
 	short := strings.SplitN(strings.ToLower(id), ".", 2)[0]

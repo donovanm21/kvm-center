@@ -32,6 +32,8 @@ history for per-commit detail.
 - Commands with the same request ID execute once while in flight and replay recorded outcomes after agent restarts. Unavailable operation storage now blocks dispatch safely.
 
 ### Security
+- Agents identify themselves on telemetry with their enrolment certificate. Existing agents keep reporting until upgraded, but unknown hosts must enrol. After upgrading all agents, replace the agent secret with `POST /api/admin/agent-secret/rotate`; see Deployment.
+- Console tokens are refused for host and VM names that contain `|`.
 - VM deletion retains disk images and attached media. Automatic disk cleanup is disabled until exclusive storage ownership can be verified; API requests with `delete_disks=true` fail before changing the VM.
 - The server→agent command channel is now authenticated. The server signs every command request and agents reject unsigned or forged commands once the upgraded server advertises signing. Rollout is automatic and lockout-proof; `KVM_CENTER_DISABLE_AGENT_CMD_AUTH=1` is an emergency kill-switch.
 - Agent self-update verifies an Ed25519 signature on the downloaded binary before installing it, and only updates from the configured server — closing an unsigned-binary code-execution path.

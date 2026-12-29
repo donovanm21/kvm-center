@@ -49,6 +49,7 @@ func (d *validationAPIDriver) Destroy(context.Context, string) error {
 }
 func (d *validationAPIDriver) Undefine(context.Context, string) error { d.raw = ""; return nil }
 func TestNativeValidationAdapterAPIStateRoundTrip(t *testing.T) {
+	t.Setenv("KVM_CENTER_ALLOW_UNENROLLED_AGENTS", "1") // synthetic host, plain HTTP
 	h := newIntegrationHarness(t)
 	h.registerFirstAdmin("validation-admin", "synthetic-validation-password")
 	id := nativevalidation.Identity{UUID: "11111111-1111-4111-8111-111111111111", Name: "kvmc-validation-api", Owner: strings.Repeat("a", 64)}

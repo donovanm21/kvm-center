@@ -257,7 +257,8 @@ headers, set `proxy_set_header Connection "upgrade"` (nginx) /
 `Upgrade` keep-alive directives equivalent (Caddy/Traefik) for SSE
 and the in-browser VNC console, and pass HTTPS upstream
 (`KVM_CENTER_TLS_CERT`/`KVM_CENTER_TLS_KEY` set, terminated cert at
-proxy is also OK).
+proxy is also OK). Agents need a direct or TLS-passthrough route; see
+[Agent→server identity](#agentserver-identity).
 
 If the SPA is hosted at a different origin from the API (rare —
 typically when the proxy serves the SPA from a CDN and the API from
@@ -359,6 +360,46 @@ their own certificate (BGP hijack, ARP poison on a shared LAN segment,
 malicious switch/router). With `InsecureSkipVerify: true`, the agent
 would silently trust the impostor and stream telemetry, console-token
 secrets, and (in future versions) command outcomes to it.
+
+### Agent→server identity
+
+An agent proves which host it is by presenting its enrolment
+certificate on the telemetry connection. Only a certified report can
+move a host to a new address, publish its SSH keys to the fleet, or
+receive the shared secret that signs commands. Revoked and superseded
+certificates don't count.
+
+Agents that predate this check don't send a certificate. After a
+server upgrade, a host the server already knows can keep reporting
+inventory from its recorded address, and **System Health** flags it
+until its agent is upgraded. Unknown hosts are refused until they are
+enrolled with `install.sh`. Once a host has sent a certified report,
+reports without the certificate are refused.
+
+To complete the upgrade:
+
+1. Upgrade the server, then every agent.
+2. Re-enrol any host System Health still flags. Certificates last one
+   year, so re-enrol hosts before theirs expires.
+3. Check the host list for hosts you don't recognise and delete them.
+4. Replace the shared secret, so that only certified agents hold the
+   current one. Do not skip this step:
+
+   ```sh
+   curl -X POST -H "Authorization: Bearer $TOKEN" \
+     https://kvm-center.example.com:8190/api/admin/agent-secret/rotate
+   ```
+
+   This refuses with `409` and lists the hosts that aren't certified
+   yet, because they would stop accepting commands. Agents pick up the
+   new secret on their next report and accept the old one for another
+   10 minutes.
+
+Certificates can't pass through a proxy that terminates TLS. Point
+agents straight at the server, or use TLS passthrough for them. For
+development and demos only, `KVM_CENTER_ALLOW_UNENROLLED_AGENTS=1` lets
+uncertified agents register and move hosts. It never gives them the
+secret or accepts their SSH keys.
 
 ### Server→agent command channel
 

@@ -2,8 +2,8 @@ package main
 
 // agentClientCert (v5.44.0) loads the hypervisor leaf cert + key
 // installed by `install-agent.sh` so the agent can present them on
-// outbound gRPC connections. Server-side, the v5.44.0 stream
-// interceptor reads the cert's CN (the host_id pinned at enrollment)
+// outbound gRPC connections and telemetry (telemetry_client.go).
+// Server-side, the v5.44.0 stream interceptor reads the cert's CN (the host_id pinned at enrollment)
 // instead of trusting the self-asserted `x-kvmc-agent-host` header.
 //
 // Returns (cert, true) when both files load + parse cleanly.
@@ -30,7 +30,7 @@ func agentClientCert() (tls.Certificate, bool) {
 	}
 	cert, err := tls.LoadX509KeyPair(agentLeafCertPath, agentLeafKeyPath)
 	if err != nil {
-		log.Printf("grpc-client: load cert: %v — falling back to metadata-only auth", err)
+		log.Printf("agent: load enrolment cert: %v — connecting without it", err)
 		return tls.Certificate{}, false
 	}
 	return cert, true

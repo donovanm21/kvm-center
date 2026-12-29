@@ -13,8 +13,8 @@ import (
 // The agent's command HTTP listener (:8081) was historically unauthenticated
 // — anyone on the management network could drive destructive VM operations.
 // We now sign every server→agent command request with the shared fleet
-// "console secret" (already gossiped to agents via telemetry; see
-// console_token.go), using the contract in internal/agentauth. The agent
+// "console secret" (delivered to enrolled agents via telemetry; see
+// telemetry_identity.go), using the contract in internal/agentauth. The agent
 // verifies the signature on its mutating routes.
 //
 // Rollout is lockout-proof: the server starts signing the moment it's
@@ -68,6 +68,6 @@ func (t *agentAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 func (s *Store) newAgentClient(hostID string, timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: &agentAuthTransport{secret: s.GetOrCreateConsoleSecret, hostID: hostID},
+		Transport: &agentAuthTransport{secret: s.agentSigningSecret, hostID: hostID},
 	}
 }
