@@ -1,120 +1,113 @@
 package main
 
-// Tests for the v5.48.1 PR-3a progress endpoint.
+// Tests for the v5.48.1 PR-3a progress endpoint, through the production auth
+// middleware and client-certificate policy.
 
 import (
-	"bytes"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"kvm-center/internal/models"
 )
 
-func TestProgress_AcceptsFrameAndPersists(t *testing.T) {
-	s := NewStore(t.TempDir() + "/data.json")
-	t.Cleanup(func() { s.saveWG.Wait() })
-	s.hub = NewSSEHub()
-	s.commandLog.Record(&models.CommandLogEntry{
-		RequestID:   "req_p",
-		Action:      "DELETE_SNAPSHOT",
-		HostID:      "hv1",
-		Outcome:     "pending",
-		SubmittedAt: time.Now(),
+const progressPath = "/api/agent/command-progress"
+
+func newProgressHarness(t *testing.T) *identityHarness {
+	h := newIdentityHarness(t)
+	h.s.hub = NewSSEHub()
+	h.s.commandLog.Record(&models.CommandLogEntry{
+		RequestID: "req_p", Action: "DELETE_SNAPSHOT", HostID: "hv1", Outcome: "pending", SubmittedAt: time.Now(),
 	})
+	return h
+}
 
-	frame := models.CommandProgressFrame{
-		RequestID:   "req_p",
-		Phase:       "commit",
-		ProgressPct: 42,
-		Detail:      "qemu-img commit running",
-	}
-	body, _ := json.Marshal(frame)
-	r := httptest.NewRequest(http.MethodPost, "/api/agent/command-progress", bytes.NewReader(body))
-	r.Header.Set("x-kvmc-agent-host", "hv1")
-	rr := httptest.NewRecorder()
+func (h *identityHarness) progress() *models.CommandProgressFrame {
+	return h.s.commandLog.List(0)[0].LastProgress
+}
 
-	handleAgentCommandProgress(s)(rr, r)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
+func TestProgress_AcceptsFrameAndPersists(t *testing.T) {
+	h := newProgressHarness(t)
+	events := h.s.hub.subscribe()
+	defer h.s.hub.unsubscribe(events)
+	st, out := h.postTo(progressPath, h.enrol("hv1"), models.CommandProgressFrame{
+		RequestID: "req_p", HostID: "forged", Phase: "commit", ProgressPct: 42, Detail: "qemu-img commit running",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("status = %d %v", st, out)
 	}
+	got := h.progress()
+	if got == nil || got.ProgressPct != 42 || got.Phase != "commit" || got.HostID != "hv1" {
+		t.Fatalf("persisted frame = %+v", got)
+	}
+	select {
+	case <-events.ch:
+	case <-time.After(time.Second):
+		t.Fatal("no event published")
+	}
+}
 
-	got := s.commandLog.List(0)[0]
-	if got.LastProgress == nil {
-		t.Fatal("LastProgress not persisted")
+func TestProgress_OnlyFromTheCommandsHost(t *testing.T) {
+	h := newProgressHarness(t)
+	own, other := h.enrol("hv1"), h.enrol("hv2")
+	frame := models.CommandProgressFrame{RequestID: "req_p", HostID: "hv1", ProgressPct: 99}
+	if st, _ := h.postTo(progressPath, nil, frame); st != http.StatusUnauthorized {
+		t.Errorf("no certificate: status %d", st)
 	}
-	if got.LastProgress.ProgressPct != 42 {
-		t.Fatalf("progress = %d, want 42", got.LastProgress.ProgressPct)
+	if st, _ := h.postTo(progressPath, other, frame); st != http.StatusForbidden {
+		t.Errorf("another host: status %d", st)
 	}
-	if got.LastProgress.Phase != "commit" {
-		t.Fatalf("phase = %q", got.LastProgress.Phase)
+	if err := h.s.revokeHypervisorCert("hv1", "test", "lost"); err != nil {
+		t.Fatal(err)
 	}
-	if got.LastProgress.HostID != "hv1" {
-		t.Fatalf("host_id should fall back to header, got %q", got.LastProgress.HostID)
+	if st, _ := h.postTo(progressPath, own, frame); st != http.StatusUnauthorized {
+		t.Errorf("revoked certificate: status %d", st)
+	}
+	if got := h.progress(); got != nil {
+		t.Fatalf("refused frame was stored: %+v", got)
+	}
+	if polled := h.s.commandLog.List(0)[0].LastPolledAt; !polled.IsZero() {
+		t.Fatal("refused frame postponed reconciliation")
 	}
 }
 
 func TestProgress_PercentClamped(t *testing.T) {
-	s := NewStore(t.TempDir() + "/data.json")
-	t.Cleanup(func() { s.saveWG.Wait() })
-	s.hub = NewSSEHub()
-	s.commandLog.Record(&models.CommandLogEntry{RequestID: "req_clamp", Outcome: "pending", SubmittedAt: time.Now()})
-
-	for _, in := range []int32{-10, 999} {
-		frame := models.CommandProgressFrame{RequestID: "req_clamp", ProgressPct: in}
-		body, _ := json.Marshal(frame)
-		r := httptest.NewRequest(http.MethodPost, "/api/agent/command-progress", bytes.NewReader(body))
-		rr := httptest.NewRecorder()
-		handleAgentCommandProgress(s)(rr, r)
-		got := s.commandLog.List(0)[0]
-		if got.LastProgress.ProgressPct < 0 || got.LastProgress.ProgressPct > 100 {
-			t.Fatalf("input=%d clamped to %d (out of range)", in, got.LastProgress.ProgressPct)
+	h := newProgressHarness(t)
+	cert := h.enrol("hv1")
+	for in, want := range map[int32]int32{-10: 0, 999: 100} {
+		if st, _ := h.postTo(progressPath, cert, models.CommandProgressFrame{RequestID: "req_p", ProgressPct: in}); st != http.StatusOK {
+			t.Fatalf("status = %d", st)
+		}
+		if got := h.progress(); got == nil || got.ProgressPct != want {
+			t.Fatalf("input %d stored as %+v, want %d", in, got, want)
 		}
 	}
 }
 
 func TestProgress_MissingRequestID(t *testing.T) {
-	s := NewStore(t.TempDir() + "/data.json")
-	t.Cleanup(func() { s.saveWG.Wait() })
-	s.hub = NewSSEHub()
-	body, _ := json.Marshal(models.CommandProgressFrame{ProgressPct: 1})
-	r := httptest.NewRequest(http.MethodPost, "/api/agent/command-progress", bytes.NewReader(body))
-	rr := httptest.NewRecorder()
-	handleAgentCommandProgress(s)(rr, r)
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rr.Code)
+	h := newProgressHarness(t)
+	if st, _ := h.postTo(progressPath, h.enrol("hv1"), models.CommandProgressFrame{ProgressPct: 1}); st != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", st)
 	}
 }
 
 func TestProgress_TerminalEntryNotMutated(t *testing.T) {
-	s := NewStore(t.TempDir() + "/data.json")
-	t.Cleanup(func() { s.saveWG.Wait() })
-	s.hub = NewSSEHub()
-	s.commandLog.Record(&models.CommandLogEntry{RequestID: "req_done", Outcome: "pending", SubmittedAt: time.Now()})
-	s.commandLog.Update("req_done", "success", "ok", 200, false)
-
-	body, _ := json.Marshal(models.CommandProgressFrame{RequestID: "req_done", ProgressPct: 50})
-	r := httptest.NewRequest(http.MethodPost, "/api/agent/command-progress", bytes.NewReader(body))
-	rr := httptest.NewRecorder()
-	handleAgentCommandProgress(s)(rr, r)
-
-	got := s.commandLog.List(0)[0]
-	if got.LastProgress != nil {
-		t.Fatalf("terminal row gained a progress frame: %+v", got.LastProgress)
+	h := newProgressHarness(t)
+	h.s.commandLog.Update("req_p", "success", "ok", 200, false)
+	if st, _ := h.postTo(progressPath, h.enrol("hv1"), models.CommandProgressFrame{RequestID: "req_p", ProgressPct: 50}); st != http.StatusOK {
+		t.Fatalf("status = %d", st)
+	}
+	if got := h.progress(); got != nil {
+		t.Fatalf("terminal row gained a progress frame: %+v", got)
 	}
 }
 
 func TestProgress_UnknownRequestIDDropsSilently(t *testing.T) {
-	s := NewStore(t.TempDir() + "/data.json")
-	t.Cleanup(func() { s.saveWG.Wait() })
-	s.hub = NewSSEHub()
-	body, _ := json.Marshal(models.CommandProgressFrame{RequestID: "req_unknown", ProgressPct: 1})
-	r := httptest.NewRequest(http.MethodPost, "/api/agent/command-progress", bytes.NewReader(body))
-	rr := httptest.NewRecorder()
-	handleAgentCommandProgress(s)(rr, r)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("unknown id should still 200 (idempotent), got %d", rr.Code)
+	h := newProgressHarness(t)
+	if st, _ := h.postTo(progressPath, h.enrol("hv1"), models.CommandProgressFrame{RequestID: "req_unknown", ProgressPct: 1}); st != http.StatusOK {
+		t.Fatalf("unknown id should still 200 (idempotent), got %d", st)
+	}
+	if got := h.progress(); got != nil {
+		t.Fatalf("unknown id changed another entry: %+v", got)
 	}
 }

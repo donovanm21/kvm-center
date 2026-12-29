@@ -36,6 +36,7 @@ func newIdentityHarness(t *testing.T) *identityHarness {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/telemetry", handleTelemetry(s))
 	mux.HandleFunc("/api/agents/migrator-authorized-keys", handleAgentMigratorAuthorizedKeys(s))
+	mux.HandleFunc("/api/agent/command-progress", handleAgentCommandProgress(s))
 	srv := httptest.NewUnstartedServer(authMiddleware(s, mux))
 	srv.TLS = &tls.Config{ClientCAs: ca.Pool(), ClientAuth: tls.VerifyClientCertIfGiven}
 	srv.StartTLS()
@@ -64,6 +65,11 @@ func (h *identityHarness) enrol(hostID string) *tls.Certificate {
 
 func (h *identityHarness) post(cert *tls.Certificate, p models.TelemetryPayload) (int, map[string]any) {
 	h.t.Helper()
+	return h.postTo("/api/telemetry", cert, p)
+}
+
+func (h *identityHarness) postTo(path string, cert *tls.Certificate, p any) (int, map[string]any) {
+	h.t.Helper()
 	cfg := &tls.Config{InsecureSkipVerify: true}
 	if cert != nil {
 		cfg.Certificates = []tls.Certificate{*cert}
@@ -71,7 +77,7 @@ func (h *identityHarness) post(cert *tls.Certificate, p models.TelemetryPayload)
 	tr := &http.Transport{TLSClientConfig: cfg}
 	defer tr.CloseIdleConnections()
 	raw, _ := json.Marshal(p)
-	resp, err := (&http.Client{Transport: tr}).Post(h.url+"/api/telemetry", "application/json", bytes.NewReader(raw))
+	resp, err := (&http.Client{Transport: tr}).Post(h.url+path, "application/json", bytes.NewReader(raw))
 	if err != nil {
 		h.t.Fatal(err)
 	}

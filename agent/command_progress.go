@@ -26,10 +26,6 @@ import (
 	"kvm-center/internal/models"
 )
 
-// progressClient is the package-global HTTP client used for
-// progress POSTs. Short timeout — these are fire-and-forget.
-var progressClient = &http.Client{Timeout: 3 * time.Second}
-
 // progressDropCount tracks consecutive failures so we don't spam
 // logs when the server is briefly unreachable.
 var progressDropCount atomic.Int32
@@ -68,7 +64,13 @@ func postProgressFrame(body []byte) {
 		return
 	}
 	r.Header.Set("Content-Type", "application/json")
-	resp, err := progressClient.Do(r)
+	// The server takes progress only from a host that shows its enrolment
+	// certificate, which is what the telemetry client presents.
+	client := telemetryClient
+	if client == nil {
+		client = httpClient
+	}
+	resp, err := client.Do(r)
 	if err != nil {
 		// Throttle the log — a brief server outage shouldn't fill
 		// /var/log with retry noise. Print every 10th drop.
