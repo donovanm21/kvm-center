@@ -82,7 +82,7 @@ export function CreateVMModal({ open, onClose }: Props) {
     [info.data],
   );
 
-  // When info finishes loading, pre-fill bridge/pool/iso defaults with
+  // When info finishes loading, pre-fill bridge/pool defaults with
   // whatever the agent reported so the form is usable on the first click.
   useEffect(() => {
     if (!info.data) return;
@@ -90,13 +90,39 @@ export function CreateVMModal({ open, onClose }: Props) {
     if (poolPath === DEFAULT_POOL_PATH && infoPools.length > 0) {
       setPoolPath(infoPools[0].path);
     }
-    if (!isoPath && source === 'iso' && infoIsos.length > 0) {
-      setISOPath(infoIsos[0]);
-    }
     // Intentionally exclude the setters from the dep list — we only want
     // this to run when fresh info arrives, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info.data, infoBridges, infoPools, infoIsos]);
+  }, [info.data, infoBridges, infoPools]);
+
+  // The ISO default also depends on the install source: the host may have
+  // changed while another source was selected, and the picker would then show
+  // the first ISO without it being the submitted value.
+  useEffect(() => {
+    if (!isoPath && source === 'iso' && infoIsos.length > 0) {
+      setISOPath(infoIsos[0]);
+    }
+  }, [isoPath, source, infoIsos]);
+
+  // Paths, bridges, pools and OS variants are read from one host's own
+  // filesystem and tooling, so they mean nothing on another host. The
+  // pre-fill effect only fills empty fields, which is why they must be
+  // cleared here rather than left for the next host's info to replace.
+  const clearHostSelections = () => {
+    setOsVariant('');
+    setBridge('');
+    setPoolPath(DEFAULT_POOL_PATH);
+    setISOPath('');
+    setImportDisk('');
+  };
+  const changeHost = (id: string) => {
+    // Re-picking the current host loads no fresh info, so nothing would
+    // refill the cleared fields; keep the operator's choices instead.
+    if (id === hostID) return;
+    setHostID(id);
+    clearHostSelections();
+    setErr(null);
+  };
 
   const reset = () => {
     // Reset hostID too — the open-effect re-picks the first online host
@@ -112,12 +138,8 @@ export function CreateVMModal({ open, onClose }: Props) {
     setDiskFormat('qcow2');
     setFirmware('bios');
     setAutostart(false);
-    setOsVariant('');
-    setBridge('');
-    setPoolPath(DEFAULT_POOL_PATH);
     setSource('iso');
-    setISOPath('');
-    setImportDisk('');
+    clearHostSelections();
     setErr(null);
   };
   const close = () => {
@@ -196,7 +218,7 @@ export function CreateVMModal({ open, onClose }: Props) {
         <HostPicker
           hosts={onlineHosts}
           value={hostID}
-          onChange={setHostID}
+          onChange={changeHost}
         />
       </Field>
 
