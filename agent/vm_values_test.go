@@ -31,7 +31,7 @@ pool-info) echo 'State: running' ;;
 pool-dumpxml) echo "<pool type='dir'><target><path>` + pool + `</path></target></pool>" ;;
 vol-pool) exit 1 ;;
 domstate) echo 'shut off' ;;
-dumpxml) cat "` + dir + `/vm.xml" ;;
+dumpxml) case "$*" in *--security-info*) cat "` + dir + `/vm.xml" ;; *) sed "s/ passwd='[^']*'//" "` + dir + `/vm.xml" ;; esac ;;
 define) cp "$2" "` + dir + `/vm.xml"; echo "virsh $*" >>"` + log + `" ;;
 *) echo "virsh $*" >>"` + log + `" ;;
 esac`,
@@ -194,5 +194,22 @@ func TestEditVMAcceptsOnlyPlainValues(t *testing.T) {
 		if !edit(key, value) {
 			t.Errorf("%s refused %q", key, value)
 		}
+	}
+}
+
+func TestEditVMKeepsTheConsolePassword(t *testing.T) {
+	pool, _, _ := poolHost(t)
+	file := filepath.Join(filepath.Dir(pool), "vm.xml")
+	vm := "<domain><os><boot dev='hd'/></os><devices><graphics type='vnc' listen='0.0.0.0' passwd='secret1'/></devices></domain>"
+	if err := os.WriteFile(file, []byte(vm), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	handleEditVM(w, models.CommandRequest{Params: map[string]string{"boot_dev": "cdrom"}}, "web")
+	if got, _ := os.ReadFile(file); string(got) != strings.Replace(vm, "'hd'", "'cdrom'", 1) {
+		t.Errorf("definition after the edit:\n%s", got)
+	}
+	if strings.Contains(w.Body.String(), "secret1") {
+		t.Errorf("the answer shows the password: %s", w.Body)
 	}
 }

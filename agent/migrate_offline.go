@@ -501,8 +501,9 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	}
 	setMigStatus("shutdown", 15, m.vmName+" is shut off")
 
-	// Read again: the definition may have changed until the VM was off.
-	definition, err := localVirsh("dumpxml", "--inactive", m.vmName)
+	// Read again: the definition may have changed until the VM was off. With
+	// --security-info, or the consoles have no password on the destination.
+	definition, err := localVirsh("dumpxml", "--inactive", "--security-info", m.vmName)
 	if err != nil {
 		return fmt.Errorf("dumpxml: %w", err)
 	}

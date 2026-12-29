@@ -28,7 +28,7 @@ last() { for a; do :; done; echo "$a"; }
 known() { [ -d "$vms/$1" ] || { echo "error: failed to get domain '$1'" >&2; exit 1; }; }
 case $cmd in
 domstate) known "$1"; cat "$vms/$1/state" ;;
-dumpxml) n=$(last "$@"); known "$n"; cat "$vms/$n/xml" ;;
+dumpxml) n=$(last "$@"); known "$n"; case "$*" in *--security-info*) cat "$vms/$n/xml" ;; *) sed "s/ passwd='[^']*'//" "$vms/$n/xml" ;; esac ;;
 shutdown|destroy) known "$1"; echo "shut off" >"$vms/$1/state" ;;
 start)
   state=running; [ "$1" = --paused ] && { state=paused; shift; }
@@ -617,6 +617,22 @@ func TestOfflineMigrationKeepsAutostart(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(f.dir, "dst/vms/web/autostart")); err == nil {
 			t.Error("autostart was turned on")
+		}
+	})
+}
+
+func TestOfflineMigrationKeepsTheConsolePassword(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.change("src", "web", "  </devices>", "    <graphics type='vnc' listen='0.0.0.0' passwd='secret1'/>\n  </devices>")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.read("dst/vms/web/xml"); !strings.Contains(got, "passwd='secret1'") {
+			t.Errorf("no console password on the destination:\n%s", got)
+		}
+		if got := f.read("log"); strings.Contains(got, "secret1") {
+			t.Error("the password was on a command line")
 		}
 	})
 }
