@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
 import { apiGet } from '@/api/client';
@@ -26,6 +26,7 @@ interface PageData {
 export function Docs() {
   const { slug } = useParams<{ slug?: string }>();
   const navigate = useNavigate();
+  const { hash } = useLocation();
 
   const tree = useQuery({
     queryKey: qk.docsTree(),
@@ -107,6 +108,14 @@ export function Docs() {
     return () => obs.disconnect();
   }, [page.data]);
 
+  // A page starts at its top, or at the section named in the address, which the
+  // browser itself looks for before the page is loaded.
+  useEffect(() => {
+    if (!page.data) return;
+    const section = hash && document.getElementById(hash.slice(1));
+    (section || contentRef.current?.parentElement)?.scrollIntoView();
+  }, [page.data, hash]);
+
   // Back-to-top button. Show once the reader has scrolled past the
   // point where the sidebar is still useful — roughly the sidebar's
   // own max height. Reset on slug change so navigating to a new
@@ -114,10 +123,11 @@ export function Docs() {
   const [showTop, setShowTop] = useState(false);
   useEffect(() => {
     setShowTop(false);
-    const onScroll = () => setShowTop(window.scrollY > 480);
-    window.addEventListener('scroll', onScroll, { passive: true });
+    // Not the window scrolls but the main area around this page.
+    const onScroll = () => setShowTop((contentRef.current?.getBoundingClientRect().top ?? 0) < -400);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, [currentSlug]);
 
   return (
@@ -173,7 +183,7 @@ export function Docs() {
       {showTop && (
         <button
           type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          onClick={() => contentRef.current?.parentElement?.scrollIntoView({ behavior: 'smooth' })}
           aria-label="Back to top"
           title="Back to top"
           style={backToTopStyle}

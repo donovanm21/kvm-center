@@ -8,7 +8,7 @@ async function fixture(page: Page, state: string, status = 'online', age = 0, mi
     const response = await route.fetch();
     const [base] = await response.json();
     await route.fulfill({ json: [
-      { ...base, id: 'fixture-source', ip: '192.0.2.10', status, last_seen: new Date(observed).toISOString(), maintenance_mode: false },
+      { ...base, id: 'fixture-source', ip: '192.0.2.10', mtls_ready: true, status, last_seen: new Date(observed).toISOString(), maintenance_mode: false },
       ...targets().map((target, i) => ({ ...base, ip: `192.0.2.${20 + i}`, last_seen: new Date(observed).toISOString(), maintenance_mode: false, mem_free_mb: 8192, ...target })),
     ] });
   });
@@ -146,3 +146,25 @@ for (const [state, submit, enabled] of [['stopped', 'Migrate', true], ['running'
     const button = modal.getByRole('button', { name: submit, exact: true });
     await (enabled ? expect(button).toBeEnabled() : expect(button).toBeDisabled());
   });
+
+test('mTLS chosen for one target is not kept for a target without a certificate', async ({ page }) => {
+  const sent: Record<string, string>[] = [];
+  await page.route('**/api/command', async route => {
+    sent.push(route.request().postDataJSON().params);
+    await route.fulfill({ status: 409, json: { error: 'Synthetic request intercepted' } });
+  });
+  const targets = () => [{ id: 'a1', status: 'online', mtls_ready: true }, { id: 'a2', status: 'online', mtls_ready: false }];
+  const modal = await fixture(page, 'stopped', 'online', 0, undefined, targets);
+  await modal.getByRole('button', { name: 'mTLS (Recommended)' }).click();
+  await modal.locator('select').first().selectOption('a2');
+  await expect(modal.getByText(/Using SSH fallback/)).toBeVisible();
+  await modal.getByRole('button', { name: 'Migrate', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ destination: '192.0.2.21' });
+  expect(sent[0]).not.toHaveProperty('migration_transport');
+  // For the first target the choice still holds.
+  await modal.locator('select').first().selectOption('a1');
+  await modal.getByRole('button', { name: 'Migrate', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ destination: '192.0.2.20', migration_transport: 'tls' });
+});

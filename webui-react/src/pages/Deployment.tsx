@@ -97,7 +97,7 @@ $s='${installURL}'; & ([scriptblock]::Create((curl.exe -fsSLk "$s/downloads/inst
             body:
               `# Run on the new KVM hypervisor (Rocky / RHEL / CentOS). One line, no scp.
 # Approval flow (default): install.sh submits a CSR + system info,
-# you approve it in Settings → TLS → Enrollment Requests, then the
+# you approve it in Settings → TLS → Pending enrolments, then the
 # agent polls for the issued cert. No pre-minted token required.
 curl -fsSLk ${downloads}/install.sh | sudo bash -s -- \\
   --mode agent --server ${installURL} \\
@@ -110,7 +110,7 @@ curl -fsSLk ${downloads}/install.sh | sudo bash -s -- \\
             body:
               `# Run on the new KVM hypervisor (Debian / Ubuntu). One line, no scp.
 # Approval flow (default): install.sh submits a CSR + system info,
-# you approve it in Settings → TLS → Enrollment Requests, then the
+# you approve it in Settings → TLS → Pending enrolments, then the
 # agent polls for the issued cert. No pre-minted token required.
 curl -fsSLk ${downloads}/install.sh | sudo bash -s -- \\
   --mode agent --server ${installURL} \\

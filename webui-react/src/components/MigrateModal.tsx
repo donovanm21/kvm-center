@@ -136,6 +136,8 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
   const effectiveTarget = targetID || firstMatch;
   const sourceHost = hosts.find((h) => h.id === vm.host_id);
   const target = hosts.find((h) => h.id === effectiveTarget);
+  // mTLS chosen for one target does not hold for the next one without a certificate.
+  const usedTransport = transport === 'tls' && !(sourceHost?.mtls_ready && target?.mtls_ready) ? '' : transport;
   // The list always holds the chosen host. Without it, the browser would show
   // another one as chosen.
   const listedPeers = filteredPeers.slice(0, 5);
@@ -283,7 +285,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     }
     // Operator-pinned transport. Empty string = let the server auto-
     // pick based on host mTLS-readiness.
-    if (transport) params.migration_transport = transport;
+    if (usedTransport) params.migration_transport = usedTransport;
     if (mode === 'offline') {
       if (targetPool)  params.target_pool  = targetPool;
       if (newVMName && newVMName !== vm.name) params.new_vm_name = newVMName;
@@ -462,7 +464,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
 
       <Field label="Transport">
         <TransportToggle
-          value={transport}
+          value={usedTransport}
           sourceReady={!!sourceHost?.mtls_ready}
           targetReady={!!target?.mtls_ready}
           onChange={setTransport}

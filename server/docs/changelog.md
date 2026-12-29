@@ -77,6 +77,9 @@ history for per-commit detail.
 - A drain ends when the host leaves maintenance; it went on moving VMs off a host that was back in service. It waits for a migration that is already running on the host. Stopping the server no longer records failed migrations for the VMs it had not moved yet.
 - A live migration that takes longer than 30 minutes, or whose connection to the agent breaks, is no longer recorded as failed while the agent goes on with it.
 - `bootstrap.sh --deploy` and `--update-agents` update the agents when the server has its default certificate, and do so more than once. `--restore` puts the certificate where the server reads it. Both reported success or a wrong reason.
+- In the documentation, **Back to top** appears on long pages, a page starts at its top, and links to a section open that section.
+- Settings → TLS shows when an enrolment was approved or rejected. It showed the year 1.
+- When mTLS is chosen for a migration and then a target without a certificate, the migration uses SSH, as the dialog says. It tried mTLS all the same.
 - A storage pool with less than 1 MB left is shown as full. It was shown with hundreds of GB free, and the alarm for full storage ended. Upgrade agents to get this.
 - System Health and `overall` of `/health` are no longer green while a problem is listed. A failed scheduled backup, or a hypervisor certificate that has expired, did not count.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.

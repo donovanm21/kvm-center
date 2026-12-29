@@ -285,7 +285,7 @@ export function KVMTools() {
         downloads the new binary and replaces itself. On Linux guests systemd brings it
         back up; on Windows guests the scheduled task does, within about a minute. No SSH
         from the server required. If a Windows guest stays on its old version, run{' '}
-        <code>install.ps1</code> there again.
+        <code>install-kvm-tools.ps1</code> there again.
       </p>
     </>
   );

@@ -239,3 +239,19 @@ test('removing a host whose agent does not answer says what is left to do', asyn
   await expect(page).toHaveURL(/\/hosts$/);
   await expect(page.getByText(/agent unreachable \(no route to host\) — clean up manually/)).toBeVisible();
 });
+
+test('the TLS page shows when an enrolment was decided', async ({ page }) => {
+  await loginAsAdmin(page);
+  const never = '0001-01-01T00:00:00Z', at = '2026-01-01T12:30:00Z';
+  const entry = { csr: '', fingerprint: 'AA:BB', source_ip: '192.0.2.9', submitted_at: at, expires_at: at, delivered_at: never, approved_at: never, rejected_at: never };
+  await mockGet(page, '**/api/ca/enrollment-requests-list', [
+    { ...entry, id: 'e1', host_id: 'fixture-rejected', status: 'rejected', rejected_at: at },
+    { ...entry, id: 'e2', host_id: 'fixture-approved', status: 'approved', approved_at: at },
+    { ...entry, id: 'e3', host_id: 'fixture-expired', status: 'expired' }]);
+  await page.goto('/settings/tls');
+  await page.getByText('Recent activity (3)').click();
+  const shown = await page.evaluate(t => new Date(t).toLocaleString(), at);
+  for (const [host, when] of [['rejected', shown], ['approved', shown], ['expired', '—']]) {
+    await expect(page.getByRole('row', { name: new RegExp(`^fixture-${host} `) }).getByRole('cell').nth(3)).toHaveText(when);
+  }
+});
