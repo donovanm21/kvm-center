@@ -158,6 +158,14 @@ func (s *Store) CreateAPIToken(name, ownerID, kind string, expiresAt time.Time, 
 		ExpiresAt: expiresAt,
 		Scopes:    cleanedScopes,
 	}
+	if err := s.fitsBackup(func(d *persistData) {
+		if d.APITokens == nil {
+			d.APITokens = map[string]*models.APIToken{}
+		}
+		d.APITokens[id] = t
+	}); err != nil {
+		return "", nil, fmt.Errorf("token admission cannot preserve snapshot: %w", err)
+	}
 	s.mu.Lock()
 	if s.apiTokens == nil {
 		s.apiTokens = map[string]*models.APIToken{}
@@ -169,28 +177,6 @@ func (s *Store) CreateAPIToken(name, ownerID, kind string, expiresAt time.Time, 
 	if len(s.apiTokens) >= tokenAdmissionMax {
 		s.mu.Unlock()
 		return "", nil, errors.New("API token admission exceeds bound")
-	}
-	candidate := s.persistDataLocked()
-	candidate.APITokens = make(map[string]*models.APIToken, len(s.apiTokens)+1)
-	for key, value := range s.apiTokens {
-		candidate.APITokens[key] = value
-	}
-	candidate.APITokens[id] = t
-	admissionOverlay := candidate.EntityOverlay
-	if admissionOverlay == nil {
-		admissionOverlay = &entityOverlay{Version: 6, Collections: map[string]map[string][]byte{}}
-	}
-	var admissionErr error
-	if mongoBackend, ok := s.backend.(*MongoBackend); ok {
-		ctx, cancel := contextWithTimeout(15 * time.Second)
-		_, admissionErr = mongoBackend.captureEntityOverlay(ctx, &candidate)
-		cancel()
-	} else {
-		_, admissionErr = reconcileOverlay(&candidate, admissionOverlay)
-	}
-	if admissionErr != nil {
-		s.mu.Unlock()
-		return "", nil, fmt.Errorf("token admission cannot preserve snapshot: %w", admissionErr)
 	}
 	s.apiTokens[id] = t
 	result := copyAPIToken(t)

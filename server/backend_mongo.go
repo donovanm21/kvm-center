@@ -168,27 +168,7 @@ func (b *MongoBackend) dial(ctx context.Context) (*mongo.Database, error) {
 // Auth or schema errors stay on the cached client so the caller
 // surfaces them immediately rather than silently recycling.
 func (b *MongoBackend) invalidateOnTransientError(err error) {
-	if err == nil {
-		return
-	}
-	msg := err.Error()
-	transient := false
-	for _, sig := range []string{
-		"connection refused",
-		"connection reset",
-		"server selection error",
-		"i/o timeout",
-		"context deadline exceeded",
-		"no reachable servers",
-		"socket was unexpectedly closed",
-		"EOF",
-	} {
-		if strings.Contains(msg, sig) {
-			transient = true
-			break
-		}
-	}
-	if !transient {
+	if !transientDatabaseError(err) {
 		return
 	}
 	b.mu.Lock()
@@ -203,6 +183,28 @@ func (b *MongoBackend) invalidateOnTransientError(err error) {
 		}(b.client)
 	}
 	b.client, b.db = nil, nil
+}
+
+func transientDatabaseError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, sig := range []string{
+		"connection refused",
+		"connection reset",
+		"server selection error",
+		"i/o timeout",
+		"context deadline exceeded",
+		"no reachable servers",
+		"socket was unexpectedly closed",
+		"EOF",
+	} {
+		if strings.Contains(msg, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *MongoBackend) Close(ctx context.Context) error {

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -130,7 +131,8 @@ func (s *Store) PassthroughEvidence(ctx context.Context, id string) (*passthroug
 	}
 	defer s.saveMu.Unlock()
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	unlock := sync.OnceFunc(s.mu.RUnlock)
+	defer unlock()
 	if !s.saveGateOpen || s.backend == nil {
 		return nil, errPassthroughEvidence
 	}
@@ -145,8 +147,10 @@ func (s *Store) PassthroughEvidence(ctx context.Context, id string) (*passthroug
 	if count != 1 {
 		return nil, errPassthroughEvidence
 	}
+	backend := s.backend
+	unlock() // the database can take long to answer
 	var raw bson.Raw
-	switch b := s.backend.(type) {
+	switch b := backend.(type) {
 	case *MongoBackend:
 		db, err := b.dial(ctx)
 		if err != nil {

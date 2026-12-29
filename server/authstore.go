@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"slices"
 	"sort"
 	"strings"
@@ -367,48 +368,49 @@ func (s *Store) CreateSession(userID, userAgent string) (*models.Session, error)
 		ExpiresAt: now.Add(sessionLifetime),
 		UserAgent: userAgent,
 	}
-	s.mu.Lock()
 	if err := validateSession(sess); err != nil {
-		s.mu.Unlock()
 		return nil, err
 	}
+	before := s.GetUserByID(userID)
+	if err := s.fitsBackup(func(d *persistData) {
+		if d.Sessions == nil {
+			d.Sessions = map[string]*models.Session{}
+		}
+		d.Sessions[tok] = sess
+	}); err != nil {
+		// Data that cannot be backed up even without this session, such as a
+		// very large inventory, must not keep everybody out.
+		if transientDatabaseError(err) || s.fitsBackup(func(*persistData) {}) == nil {
+			return nil, err
+		}
+		log.Printf("sessions: the data cannot be backed up: %v", err)
+	}
+	if err := s.addSession(*sess, before); err != nil {
+		return nil, err
+	}
+	return sess, nil
+}
+
+// addSession stores a session of the account as it was when its owner signed
+// in: a session must not outlive a new password or a disabled account.
+func (s *Store) addSession(sess models.Session, owner *models.User) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.users[sess.UserID]
+	if owner != nil && (u == nil || u.PasswordHash != owner.PasswordHash || u.Enabled != owner.Enabled) {
+		return errors.New("the account was changed during the sign-in; try again")
+	}
 	if len(s.sessions) >= sessionAdmissionMax {
-		s.mu.Unlock()
-		return nil, errors.New("session admission exceeds bound")
+		return errors.New("session admission exceeds bound")
 	}
-	if _, exists := s.sessions[tok]; exists {
-		s.mu.Unlock()
-		return nil, errors.New("session identity collision")
+	if _, exists := s.sessions[sess.Token]; exists {
+		return errors.New("session identity collision")
 	}
-	candidate := s.persistDataLocked()
-	candidate.Sessions = make(map[string]*models.Session, len(s.sessions)+1)
-	for key, value := range s.sessions {
-		candidate.Sessions[key] = value
+	s.sessions[sess.Token] = &sess
+	if u != nil {
+		u.LastLoginAt = sess.CreatedAt
 	}
-	candidate.Sessions[tok] = sess
-	overlay := candidate.EntityOverlay
-	if overlay == nil {
-		overlay = &entityOverlay{Version: 7, Collections: map[string]map[string][]byte{}}
-	}
-	var admissionErr error
-	if mongoBackend, ok := s.backend.(*MongoBackend); ok {
-		ctx, cancel := contextWithTimeout(15 * time.Second)
-		_, admissionErr = mongoBackend.captureEntityOverlay(ctx, &candidate)
-		cancel()
-	} else {
-		_, admissionErr = reconcileOverlay(&candidate, overlay)
-	}
-	if admissionErr != nil {
-		s.mu.Unlock()
-		return nil, admissionErr
-	}
-	s.sessions[tok] = sess
-	if u, ok := s.users[userID]; ok {
-		u.LastLoginAt = now
-	}
-	result := *sess
-	s.mu.Unlock()
-	return &result, nil
+	return nil
 }
 
 func (s *Store) GetSession(token string) *models.Session {

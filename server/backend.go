@@ -348,7 +348,5 @@ func (s *Store) migrateSnapshot(ctx context.Context, dst Backend) error {
 		return err
 	}
 	defer s.saveMu.Unlock()
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	return migrateBackend(ctx, s.backend, dst)
 }
