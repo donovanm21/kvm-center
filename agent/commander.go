@@ -273,20 +273,30 @@ func SetSelfUpdateConfig(serverURL, binaryPath string) {
 }
 
 func StartCommandServer(addr string) {
+	log.Printf("agent command server listening on %s", addr)
+	if err := http.ListenAndServe(addr, commandMux()); err != nil {
+		// Bail loud — without the command server the agent can still
+		// post telemetry but not accept any operator commands, which
+		// will manifest as silent timeouts in the WebUI. Better to
+		// crash so systemd restarts and surfaces the issue.
+		log.Fatalf("commander: listen %s failed (port already in use?): %v", addr, err)
+	}
+}
+
+func commandMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	// Mutating, server-initiated routes require a valid command-auth
-	// signature (C1) once the server advertises that it signs (see
-	// command_auth.go). Read-only routes (/command-outcome, /migrate-status,
-	// /snapshots, /screenshot, /vm-create-info, /health) and routes with
-	// their own auth or non-server callers (/console + /ws use console
-	// tokens; /prepare-grant + /grant-active are called by the libvirt qemu
-	// hook and peer agents) are intentionally left unwrapped.
+	// Server-initiated routes require a valid command-auth signature (C1)
+	// once the server advertises that it signs (see command_auth.go).
+	// /health and routes with their own auth or non-server callers
+	// (/console + /ws use console tokens; /prepare-grant + /grant-active
+	// are called by the libvirt qemu hook and peer agents) are
+	// intentionally left unwrapped.
 	mux.HandleFunc("/command", requireCommandAuth(handleCommand))
 	// v5.47.2: read-only lookup for the server's reconciler. When the
 	// initial POST /command response is lost (transport error /
 	// timeout / 5xx), the server polls this endpoint to recover the
 	// actual outcome from the agent's outcome cache.
-	mux.HandleFunc("/command-outcome", handleCommandOutcome)
+	mux.HandleFunc("/command-outcome", requireCommandAuth(handleCommandOutcome))
 	// v5.48 (PR-2f): operator-driven cancellation. POST with
 	// ?request_id=<id> + optional `{"reason":"..."}` body. SIGTERM
 	// child, 5 s grace, SIGKILL. For MIGRATE/OFFLINE_MIGRATE we
@@ -296,9 +306,9 @@ func StartCommandServer(addr string) {
 	mux.HandleFunc("/command/cancel", requireCommandAuth(handleCancelCommand))
 	mux.HandleFunc("/console/", handleConsolePage)
 	mux.HandleFunc("/ws/", handleConsoleWS)
-	mux.HandleFunc("/screenshot/", handleVMScreenshot)
-	mux.HandleFunc("/snapshots/", handleSnapshotList)
-	mux.HandleFunc("/migrate-status", handleMigrateStatus)
+	mux.HandleFunc("/screenshot/", requireCommandAuth(handleVMScreenshot))
+	mux.HandleFunc("/snapshots/", requireCommandAuth(handleSnapshotList))
+	mux.HandleFunc("/migrate-status", requireCommandAuthOrLocal(handleMigrateStatus))
 	// v5.11: destination-side endpoint that validates + caches an
 	// incoming migration grant right before libvirtd handshakes with
 	// the source over qemu+tls.
@@ -311,7 +321,7 @@ func StartCommandServer(addr string) {
 	mux.HandleFunc("/storage-browse", requireCommandAuth(handleStorageBrowse))
 	mux.HandleFunc("/storage-upload", requireCommandAuth(handleStorageUpload))
 	mux.HandleFunc("/storage-file", requireCommandAuth(handleStorageDelete))
-	mux.HandleFunc("/vm-create-info", handleVMCreateInfo)
+	mux.HandleFunc("/vm-create-info", requireCommandAuth(handleVMCreateInfo))
 	mux.HandleFunc("/vm-create", requireCommandAuth(handleVMCreate))
 	// v5.58.0 — storage-pool lifecycle. Matching server routes are
 	// under /api/hosts/<id>/storage/pools/...
@@ -338,14 +348,7 @@ func StartCommandServer(addr string) {
 	// Returns after the telemetry call completes so the caller can
 	// diff before/after.
 	mux.HandleFunc("/refresh-telemetry", requireCommandAuth(handleRefreshTelemetry))
-	log.Printf("agent command server listening on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		// Bail loud — without the command server the agent can still
-		// post telemetry but not accept any operator commands, which
-		// will manifest as silent timeouts in the WebUI. Better to
-		// crash so systemd restarts and surfaces the issue.
-		log.Fatalf("commander: listen %s failed (port already in use?): %v", addr, err)
-	}
+	return mux
 }
 
 func handleCommand(w http.ResponseWriter, r *http.Request) {

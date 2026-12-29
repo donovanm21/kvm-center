@@ -73,8 +73,9 @@ is rejected as invalid.
 
 These endpoints live on the agent's command port (`:8081`). Operators
 do not normally call them directly — they exist for the server's
-control loop. They are documented here because operators sometimes
-script against them when debugging or building tooling.
+control loop. They need the server's signature (see Deployment), so a
+plain `curl` gets `401`; `/health` is open, and `/migrate-status` answers
+programs on the host itself.
 
 #### `GET /command-outcome?request_id=<id>` (v5.47.2+)
 

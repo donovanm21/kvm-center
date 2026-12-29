@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"kvm-center/internal/affinitypolicy"
+	"kvm-center/internal/agentauth"
 	"kvm-center/internal/models"
 )
 
@@ -99,7 +100,8 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 			// server can't lock the fleet out. Honors the kill-switch.
 			// Sent to uncertified agents too: they read a missing field as
 			// false and would go back to accepting unsigned commands.
-			"command_auth": !commandAuthDisabled(),
+			"command_auth":         !commandAuthDisabled(),
+			"command_auth_version": agentauth.Version,
 		}
 		if certified {
 			// The key that signs commands and console tokens. Ships on

@@ -19,7 +19,7 @@ import (
 // We now sign every server→agent command request with the shared fleet
 // "console secret" (delivered to enrolled agents via telemetry; see
 // telemetry_identity.go), using the contract in internal/agentauth. The agent
-// verifies the signature on its mutating routes.
+// verifies the signature on every route that only the server calls.
 //
 // Rollout is lockout-proof: the server starts signing the moment it's
 // upgraded and advertises command_auth in telemetry replies; agents enforce
@@ -36,8 +36,6 @@ func commandAuthDisabled() bool {
 
 // agentAuthTransport signs every outbound request to a hypervisor agent's
 // command listener so the agent can prove it came from the control plane.
-// Read-only routes are signed too (harmless); the agent enforces only on
-// mutating routes.
 type agentAuthTransport struct {
 	secret func() string
 	hostID string
@@ -53,7 +51,21 @@ func (t *agentAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 	// request.
 	r := req.Clone(req.Context())
 	if !commandAuthDisabled() {
-		// Sign over host|method|path. A missing secret (Sign errors) means
+		body := agentauth.Streamed
+		if req.URL.Path != agentauth.UploadPath {
+			var data []byte
+			if req.Body != nil {
+				var err error
+				data, err = io.ReadAll(req.Body)
+				req.Body.Close()
+				if err != nil {
+					return nil, err
+				}
+				r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(data)), int64(len(data))
+			}
+			body = agentauth.BodyDigest(data)
+		}
+		// Agents before version 2 check only the first signature. A missing secret (Sign errors) means
 		// the server hasn't minted one yet; send unsigned and let the agent
 		// treat it as a not-ready-to-enforce peer, same as a pre-upgrade
 		// server.
@@ -61,6 +73,10 @@ func (t *agentAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 			r.Header.Set(agentauth.HeaderAuth, auth)
 			r.Header.Set(agentauth.HeaderExp, exp)
 			r.Header.Set(agentauth.HeaderNonce, nonce)
+			if auth, err := agentauth.SignRequest(t.secret(), t.hostID, req.Method, req.URL.RequestURI(), exp, nonce, body); err == nil {
+				r.Header.Set(agentauth.HeaderBody, body)
+				r.Header.Set(agentauth.HeaderRequest, auth)
+			}
 		}
 	}
 	resp, err := base.RoundTrip(r)

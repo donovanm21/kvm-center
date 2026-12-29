@@ -18,7 +18,7 @@ func resetCmdAuthState() {
 	consoleSecretRot = time.Time{}
 	hostIDForToken = "test-host"
 	consoleSecMu.Unlock()
-	commandAuthActive.Store(false)
+	commandAuthVersion.Store(0)
 }
 
 // signedReq builds a request to path carrying a valid command-auth signature
@@ -58,7 +58,7 @@ func TestCommandAuth_ActiveValidSignature(t *testing.T) {
 	resetCmdAuthState()
 	const secret = "shared-fleet-secret"
 	SetConsoleSecret(secret)
-	commandAuthActive.Store(true)
+	commandAuthVersion.Store(1)
 
 	rec := serve(requireCommandAuth(okHandler), signedReq(t, secret, "test-host", "POST", "/command"))
 	if rec.Code != http.StatusOK {
@@ -70,7 +70,7 @@ func TestCommandAuth_ActiveRejectsBad(t *testing.T) {
 	resetCmdAuthState()
 	const secret = "shared-fleet-secret"
 	SetConsoleSecret(secret)
-	commandAuthActive.Store(true)
+	commandAuthVersion.Store(1)
 
 	// Missing headers entirely.
 	if rec := serve(requireCommandAuth(okHandler), httptest.NewRequest("POST", "/command", nil)); rec.Code != http.StatusUnauthorized {
@@ -95,7 +95,7 @@ func TestCommandAuth_ActiveRejectsBad(t *testing.T) {
 
 func TestCommandAuth_ActiveNoSecretFailsClosed(t *testing.T) {
 	resetCmdAuthState()
-	commandAuthActive.Store(true) // active but secret == ""
+	commandAuthVersion.Store(1) // active but secret == ""
 	rec := serve(requireCommandAuth(okHandler), httptest.NewRequest("POST", "/command", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("active+no-secret should fail closed with 503, got %d", rec.Code)
@@ -106,7 +106,7 @@ func TestCommandAuth_PreviousSecretGrace(t *testing.T) {
 	resetCmdAuthState()
 	SetConsoleSecret("old-secret")
 	SetConsoleSecret("new-secret") // rotation: old becomes prev within grace
-	commandAuthActive.Store(true)
+	commandAuthVersion.Store(1)
 
 	// A request signed with the OLD secret still verifies inside the grace.
 	rec := serve(requireCommandAuth(okHandler), signedReq(t, "old-secret", "test-host", "POST", "/command"))
