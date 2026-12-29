@@ -103,6 +103,17 @@ test('a policy lists VMs that are gone, and says when VMs are not loaded', async
   await expect(editor.getByText('No VMs match.')).toHaveCount(0);
 });
 
+test('hosts are sorted by the numbers of their IP address', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.route('**/api/hosts', async route => {
+    const [base] = await (await route.fetch()).json();
+    await route.fulfill({ json: ['198.51.100.10', '198.51.100.9', '198.51.100.101'].map((ip, i) => ({ ...base, id: `fixture-${i}`, ip })) });
+  });
+  await page.goto('/hosts');
+  await page.getByRole('button', { name: 'IP', exact: false }).first().click();
+  await expect(page.locator('tbody tr td:nth-child(2)')).toHaveText(['198.51.100.9', '198.51.100.10', '198.51.100.101']);
+});
+
 test('hosts are sorted by the length of their uptime', async ({ page }) => {
   await loginAsAdmin(page);
   await page.route('**/api/hosts', async route => {

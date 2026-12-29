@@ -87,6 +87,28 @@ func TestCommandsOutwaitTheServer(t *testing.T) {
 	}
 }
 
+func TestNoCommandIgnoresArguments(t *testing.T) {
+	_, commands := fakeServer(t)
+	for _, args := range [][]string{{"stop", "u1", "u2"}, {"start", "u1", "--force"}} {
+		if code := cmdVM(args); code == 0 || len(*commands) != 0 {
+			t.Errorf("vm %v: exit %d, sent %v", args, code, *commands)
+		}
+	}
+	for _, args := range [][]string{{"create", "u1", "before-update"}, {"list", "u1", "u2"}} {
+		if code := cmdSnapshot(args); code == 0 || len(*commands) != 0 {
+			t.Errorf("snapshot %v: exit %d, sent %v", args, code, *commands)
+		}
+	}
+	for name, run := range map[string]func([]string) int{"hosts": cmdHosts, "vms": cmdVMs, "whoami": cmdWhoami} {
+		if run([]string{"hv1"}) == 0 || run(nil) != 0 {
+			t.Errorf("%s: wrong exit code", name)
+		}
+	}
+	if code := cmdVM([]string{"stop", "u1"}); code != 0 || len(*commands) != 1 {
+		t.Errorf("vm stop: exit %d, sent %v", code, *commands)
+	}
+}
+
 func TestConfigRefusesArgumentsItWouldIgnore(t *testing.T) {
 	fakeServer(t)
 	if code := cmdConfig([]string{"set-server", "https://other.example"}); code == 0 {

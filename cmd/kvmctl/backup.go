@@ -24,6 +24,9 @@ func cmdBackup(args []string) int {
 	fs := flag.NewFlagSet("backup decrypt", flag.ExitOnError)
 	out := fs.String("out", strings.TrimSuffix(in, ".enc"), "file to write")
 	_ = fs.Parse(args[2:])
+	if surplus(fs.Args()) {
+		return 1
+	}
 	if *out == in {
 		return fail("the name does not end in .enc: say where to write with --out")
 	}
