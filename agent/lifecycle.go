@@ -9,15 +9,13 @@ package main
 //   - lifecycle watcher (2 s): state flips → immediate full telemetry
 //
 // Without this, a VM that goes running → shut off wouldn't reflect in
-// the UI for up to 15 s. Poll cost is negligible — `virsh list --all`
-// is a local libvirt call that takes <10 ms on a homelab host.
+// the UI for up to 15 s. Each poll is one command for all VMs.
 
 import (
 	"context"
 	"log"
+	"maps"
 	"time"
-
-	"kvm-center/internal/models"
 )
 
 const lifecyclePollInterval = 2 * time.Second
@@ -34,7 +32,7 @@ func startLifecycleWatcher(ctx context.Context, serverURL string, agentPort int)
 			return
 		case <-ticker.C:
 			cur, err := snapshotVMStates()
-			if err == nil && !sameVMStates(prev, cur) {
+			if err == nil && !maps.Equal(prev, cur) {
 				log.Printf("lifecycle: VM state change detected — firing immediate telemetry")
 				sendTelemetry(serverURL, agentPort)
 				prev = cur
@@ -43,30 +41,18 @@ func startLifecycleWatcher(ctx context.Context, serverURL string, agentPort int)
 	}
 }
 
-func snapshotVMStates() (map[string]models.VMState, error) {
-	m := make(map[string]models.VMState)
-	vms, err := listVMs()
+// snapshotVMStates returns the state of every VM, as the number that libvirt
+// uses for it.
+func snapshotVMStates() (map[string]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), virshTimeout)
+	defer cancel()
+	stats, err := domStats(ctx, "--state")
 	if err != nil {
 		return nil, err
 	}
-	for _, vm := range vms {
-		key := vm.UUID
-		if key == "" {
-			key = vm.Name
-		}
-		m[key] = vm.State
+	states := make(map[string]string, len(stats))
+	for name, vm := range stats {
+		states[name] = vm["state.state"]
 	}
-	return m, nil
-}
-
-func sameVMStates(a, b map[string]models.VMState) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, va := range a {
-		if vb, ok := b[k]; !ok || va != vb {
-			return false
-		}
-	}
-	return true
+	return states, nil
 }

@@ -89,7 +89,11 @@ func realVirshState(vm string) (vmState, error) {
 	if vm == "" {
 		return vmStateMissing, nil
 	}
-	out, err := exec.Command("virsh", "domstate", vm).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "virsh", "domstate", vm)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		// Heuristic: virsh prints "error: failed to get domain" or
 		// "Domain not found" when the VM isn't defined. Treat as
@@ -118,7 +122,11 @@ func realVirshSnapshotExists(vm, name string) (bool, error) {
 	if vm == "" || name == "" {
 		return false, nil
 	}
-	out, err := exec.Command("virsh", "snapshot-info", "--domain", vm, "--snapshotname", name).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "virsh", "snapshot-info", "--domain", vm, "--snapshotname", name)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		s := strings.ToLower(string(out))
 		if strings.Contains(s, "not found") || strings.Contains(s, "no snapshot") {

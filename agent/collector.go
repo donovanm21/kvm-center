@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kvm-center/internal/models"
@@ -29,9 +30,9 @@ type cpuSnapshot struct {
 
 var prevCPU cpuSnapshot
 
-// prevVMCPU must be guarded — v5.28+ has three goroutines that can
-// call vmCPUUsage concurrently: telemetry tick, live-metrics gRPC
-// streamer, and lifecycle watcher. A fresh "fatal error: concurrent
+// prevVMCPU must be guarded — several goroutines can call cpuPercent
+// concurrently, such as the telemetry tick and the live-metrics gRPC
+// streamer. A fresh "fatal error: concurrent
 // map writes" from v5.31.0 prod confirmed the race. Mutex it.
 var (
 	prevVMCPUMu sync.Mutex
@@ -40,6 +41,10 @@ var (
 		ts    time.Time
 	})
 )
+
+// lastVMs is the last complete answer of listVMs. It starts about ten commands
+// for every VM, so what runs every few seconds uses domStats and this.
+var lastVMs atomic.Pointer[[]models.VM]
 
 // CollectTelemetry gathers host and VM metrics using /proc and virsh.
 func CollectTelemetry(agentPort int) models.TelemetryPayload {
@@ -109,6 +114,26 @@ func virshList(command string) ([]string, error) {
 	defer cancel()
 	out, err := virshRead(ctx, command, "--all", "--name")
 	return virshNames(string(out)), err
+}
+
+// domStats asks for the statistics of all VMs, or of one, with one command.
+// The result has the values of each VM by its name.
+func domStats(ctx context.Context, args ...string) (map[string]map[string]string, error) {
+	out, err := virshRead(ctx, append([]string{"domstats"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	all := make(map[string]map[string]string)
+	var vm map[string]string
+	for _, line := range strings.Split(string(out), "\n") {
+		if name, ok := strings.CutPrefix(line, "Domain: '"); ok {
+			vm = make(map[string]string)
+			all[strings.TrimSuffix(name, "'")] = vm
+		} else if key, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok && vm != nil {
+			vm[key] = value
+		}
+	}
+	return all, nil
 }
 
 // ─── Host metrics ────────────────────────────────────────────────────────────
@@ -384,6 +409,7 @@ func listVMs() ([]models.VM, error) {
 	// renamed). Stop transitions are handled per-VM in buildVM; this
 	// catches the undefine path.
 	sweepVMCPU(seen)
+	lastVMs.Store(&vms)
 	return vms, nil
 }
 
@@ -756,37 +782,27 @@ func virshDomMemUsed(ctx context.Context, name string) (uint64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	var actual, available, unused, diskCaches, lastUpdate uint64
-	var hasActual, hasAvail, hasUnused, hasDiskCaches bool
+	stats := make(map[string]uint64)
 	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		val, _ := strconv.ParseUint(fields[1], 10, 64)
-		switch fields[0] {
-		case "actual":
-			actual = val
-			hasActual = true
-		case "available":
-			available = val
-			hasAvail = true
-		case "unused":
-			unused = val
-			hasUnused = true
-		case "disk_caches":
-			diskCaches = val
-			hasDiskCaches = true
-		case "last_update":
-			lastUpdate = val
+		if fields := strings.Fields(line); len(fields) >= 2 {
+			stats[fields[0]], _ = strconv.ParseUint(fields[1], 10, 64)
 		}
 	}
+	return balloonUsedMB(stats)
+}
+
+// balloonUsedMB calculates the memory in use from the values of dommemstat.
+func balloonUsedMB(stats map[string]uint64) (uint64, bool) {
 	// Reject obviously stale stats — the balloon driver can hold a
 	// week-old reading if period was never set. 5 minutes is a
 	// generous threshold; a healthy driver refreshes every 5 s.
-	if lastUpdate > 0 && time.Since(time.Unix(int64(lastUpdate), 0)) > 5*time.Minute {
+	if at := stats["last_update"]; at > 0 && time.Since(time.Unix(int64(at), 0)) > 5*time.Minute {
 		return 0, false
 	}
+	actual, hasActual := stats["actual"]
+	available, hasAvail := stats["available"]
+	unused, hasUnused := stats["unused"]
+	diskCaches, hasDiskCaches := stats["disk_caches"]
 	// Preferred formula: active (non-cache) usage — matches what
 	// monitoring dashboards and `free -h | awk '{used-buff/cache}'`
 	// show. The previous (available - unused) double-counted page
@@ -808,20 +824,16 @@ func virshDomMemUsed(ctx context.Context, name string) (uint64, bool) {
 // Callers must only invoke on running VMs — stopped domains leak a
 // stale prevVMCPU entry that would underflow on the next start.
 func vmCPUUsage(ctx context.Context, name string, cpuCount int) float64 {
-	out, err := virshRead(ctx, "domstats", "--cpu-total", name)
+	stats, err := domStats(ctx, "--cpu-total", name)
 	if err != nil {
 		return 0
 	}
-	var cpuNs uint64
-	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "cpu.time=") {
-			val := strings.TrimPrefix(line, "cpu.time=")
-			cpuNs, _ = strconv.ParseUint(val, 10, 64)
-			break
-		}
-	}
+	return cpuPercent(name, stats[name]["cpu.time"], cpuCount)
+}
 
+// cpuPercent compares a cpu.time with the one before it.
+func cpuPercent(name, cpuTime string, cpuCount int) float64 {
+	cpuNs, _ := strconv.ParseUint(cpuTime, 10, 64)
 	now := time.Now()
 	prevVMCPUMu.Lock()
 	prev, hasPrev := prevVMCPU[name]
