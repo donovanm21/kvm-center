@@ -653,7 +653,7 @@ DROPIN
   echo
   systemctl status "$service_name" --no-pager -l || true
   echo
-  info "Logs: journalctl -u $service_name -f"
+  info "Logs: tail -f $log_file"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -663,6 +663,7 @@ install_tools() {
   local install_dir="/opt/kvm-tools"
   local bin_name="kvm-tools"
   local service_name="kvm-tools"
+  local log_file="/var/log/kvm-tools.log"
 
   [[ -z "$INTERVAL" ]] && INTERVAL="30s"
 
@@ -729,8 +730,8 @@ Type=simple
 ExecStart=$install_dir/$bin_name -server $SERVER_URL -interval $INTERVAL
 Restart=always
 RestartSec=10
-StandardOutput=append:/var/log/kvm-tools.log
-StandardError=append:/var/log/kvm-tools.log
+StandardOutput=append:${log_file}
+StandardError=append:${log_file}
 
 [Install]
 WantedBy=multi-user.target
@@ -744,7 +745,7 @@ EOF
 
   if systemctl is-active --quiet "$service_name"; then
     info "Service $service_name running"
-    info "Logs: journalctl -u $service_name -f"
+    info "Logs: tail -f $log_file"
   else
     # Roll back to .old if the previous binary was working; that way a
     # bad upgrade doesn't leave the guest with no agent at all.
@@ -754,10 +755,10 @@ EOF
       systemctl restart "$service_name" || true
       sleep 1
       if systemctl is-active --quiet "$service_name"; then
-        fail "Upgrade FAILED but rollback succeeded — previous binary is running. Inspect journalctl -u $service_name for the failure cause before re-attempting the upgrade."
+        fail "Upgrade FAILED but rollback succeeded — previous binary is running. Inspect $log_file and systemctl status $service_name for the failure cause before re-attempting the upgrade."
       fi
     fi
-    fail "Service $service_name failed to start — check: journalctl -u $service_name -n 30"
+    fail "Service $service_name failed to start — check $log_file and: systemctl status $service_name"
   fi
 }
 

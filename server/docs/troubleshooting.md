@@ -145,7 +145,7 @@ Recovery checklist:
 1. SSH to the hypervisor, `systemctl status kvm-center-agent`. If
    the unit is running, the issue is network — confirm
    `curl -k https://<server>:8190/health` responds.
-2. If the unit is stopped, `journalctl -u kvm-center-agent -n 100`
+2. If the unit is stopped, `tail -n 100 /var/log/kvm-center-agent.log`
    usually names the cause (cert expired, libvirtd offline,
    binary segv).
 3. **Cert expired** is by far the most common: re-run the install
