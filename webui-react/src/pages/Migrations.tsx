@@ -50,7 +50,9 @@ export function Migrations() {
     clampedPage * HISTORY_PER_PAGE,
   );
 
-  const total = (migrations.data ?? []).length;
+  // No answer yet, or a failed first request: the counts are unknown, not zero.
+  const known = migrations.data !== undefined;
+  const count = (n: number) => (known ? n : '—');
 
   return (
     <>
@@ -60,18 +62,18 @@ export function Migrations() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginBottom: 14 }}>
         <StatCard
           label="Total migrations"
-          value={total}
-          sub={`${active.length} active`}
+          value={count(active.length + past.length)}
+          sub={known ? `${active.length} active` : undefined}
           accent="#E3571E"
         />
         <StatCard
           label="Successful"
-          value={successful}
+          value={count(successful)}
           accent="#3FB950"
         />
         <StatCard
           label="Failed"
-          value={failed}
+          value={count(failed)}
           accent={failed > 0 ? '#F85149' : '#3FB950'}
         />
       </div>
@@ -81,7 +83,7 @@ export function Migrations() {
       )}
       {migrations.error && (
         <div className="panel" style={{ color: '#F85149', fontSize: 12 }}>
-          Failed to load: {(migrations.error as Error).message}
+          Failed to load: {(migrations.error as Error).message}{known && '. Showing the last known history.'}
         </div>
       )}
 
@@ -97,7 +99,7 @@ export function Migrations() {
       )}
 
       <SectionHeader
-        label={`Migration history (${filteredPast.length}${filteredPast.length !== past.length ? ` of ${past.length}` : ''})`}
+        label={known ? `Migration history (${filteredPast.length}${filteredPast.length !== past.length ? ` of ${past.length}` : ''})` : 'Migration history'}
         style={{ marginTop: active.length > 0 ? 18 : 0 }}
       />
 
@@ -140,7 +142,7 @@ export function Migrations() {
         )}
       </div>
 
-      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+      {known && <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
         {filteredPast.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
             {past.length === 0
@@ -193,7 +195,7 @@ export function Migrations() {
             </tbody>
           </table>
         )}
-      </div>
+      </div>}
       {totalPages > 1 && (
         <Pagination
           page={clampedPage}
@@ -246,7 +248,7 @@ const searchStyle: React.CSSProperties = {
   color: 'var(--text-body)', fontSize: 12,
 };
 
-function StatCard({ label, value, sub, accent }: { label: string; value: number; sub?: string; accent: string }) {
+function StatCard({ label, value, sub, accent }: { label: string; value: number | string; sub?: string; accent: string }) {
   return (
     <div
       className="panel"
