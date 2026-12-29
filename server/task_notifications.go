@@ -5,8 +5,8 @@ package main
 // Hooks the existing notification subsystem (channels +
 // dispatcher in notifications.go) into command-log terminal
 // transitions:
-//   - failures / cancelled / unknown → fire on every transition
-//     (gated by Features.NotifyOnTaskFailure, default true).
+//   - failures / cancelled / unknown → fire on every transition;
+//     channels subscribe to them like to any other event.
 //   - successes → opt-in per-operator via
 //     User.NotifyTaskSuccessActions.
 //
@@ -37,10 +37,6 @@ func notifyTaskOutcome(store *Store, e *models.CommandLogEntry, outcome, reason 
 
 	switch outcome {
 	case "failed", "cancelled", "unknown":
-		feats := store.GetFeatures()
-		if !feats.NotifyOnTaskFailure {
-			return
-		}
 		fireTaskNotification(store, e, outcome, reason)
 	case "success":
 		if shouldNotifySuccess(store, e) {
@@ -74,9 +70,12 @@ func fireTaskNotification(store *Store, e *models.CommandLogEntry, outcome, reas
 	case "cancelled", "unknown":
 		severity = "warning"
 	}
-	target := e.VMName
+	target, resource := e.VMName, "vm/"+e.VMUUID
 	if target == "" {
 		target = e.HostID
+	}
+	if e.VMUUID == "" {
+		resource = "host/" + e.HostID
 	}
 	title := "Task " + outcome + ": " + e.Action + " on " + target
 	msg := reason
@@ -87,7 +86,7 @@ func fireTaskNotification(store *Store, e *models.CommandLogEntry, outcome, reas
 		Type:     "command." + outcome,
 		Title:    title,
 		Message:  msg,
-		Resource: "vm/" + e.VMUUID,
+		Resource: resource,
 		Severity: severity,
 		At:       time.Now(),
 		Detail: map[string]string{

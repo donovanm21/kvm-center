@@ -51,6 +51,10 @@ const EVENT_LABELS: Record<string, string> = {
   'snapshot.policy.failed':   'Snapshot policy failed',
   'alarm.fired':              'Resource alarm raised',
   'alarm.cleared':            'Resource alarm cleared',
+  'command.failed':           'Task failed',
+  'command.cancelled':        'Task cancelled',
+  'command.unknown':          'Task with unknown result',
+  'ca.enrolment.request':     'Hypervisor waits for approval',
 };
 
 export function NotificationsTab() {

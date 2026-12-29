@@ -28,6 +28,11 @@ on, not whether they fire. The current set:
 | `ca.expiring`                | Cluster CA cert expires within the warning window. |
 | `hypervisor.cert.expiring`   | A leaf hypervisor cert expires within the warning window. |
 | `snapshot.policy.failed`     | A scheduled snapshot policy returns an error from the agent. |
+| `command.failed`             | A task that somebody started (Recent Tasks) fails. |
+| `command.cancelled`          | Such a task is cancelled. |
+| `command.unknown`            | The server cannot find out how such a task ended. |
+| `ca.enrolment.request`       | A hypervisor waits for approval in Settings → TLS. |
+| `alarm.fired`, `alarm.cleared` | A resource alarm is raised or ends. |
 
 The full list (including any added in newer releases) is exposed in
 the UI's "Default event subscriptions" panel.

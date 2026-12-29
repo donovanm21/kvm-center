@@ -446,13 +446,13 @@ func handleEnrolmentRequest(store *Store, ca *ClusterCA) http.HandlerFunc {
 
 		// Fan-out to the gateway audit firehose (if enabled) so a
 		// Discord card with the fingerprint surfaces immediately.
-		// Card severity is "warn" so operators notice — it's an
+		// Card severity is "warning" so operators notice — it's an
 		// action item, not informational.
 		store.fireNotification(&models.NotificationEvent{
-			Type:     "ca.enrolment.request",
+			Type:     NotifyEnrolmentRequest,
 			Title:    "Hypervisor enrolment pending approval — " + req.HostID,
 			Message:  fmt.Sprintf("Source IP %s submitted a CSR. Verify the fingerprint matches what the agent printed, then Approve in Settings → TLS → Pending enrolments.", ip),
-			Severity: "warn",
+			Severity: "warning",
 			Resource: "hypervisor/" + req.HostID,
 			At:       time.Now().UTC(),
 			Detail: map[string]string{

@@ -942,13 +942,10 @@ type Features struct {
 	// pass host-key verification without manual fleet edits.
 	SSHKnownHosts string `json:"ssh_known_hosts,omitempty"`
 
-	// NotifyOnTaskFailure (v5.48.1+) — when true (default), failed,
-	// cancelled, and unknown command-log transitions fire a
-	// notification on the deployment-default channel. Successes are
-	// always opt-in per-operator (User.NotifyTaskSuccessActions);
-	// this flag only controls the failure path. Operators who
-	// already pipe failures through Audit (Settings → Audit
-	// shipping) can flip this off to deduplicate.
+	// NotifyOnTaskFailure (v5.48.1+) has no effect any more: channels
+	// subscribe to command.failed, command.cancelled and
+	// command.unknown. Kept so that stored settings and API clients
+	// stay valid.
 	NotifyOnTaskFailure bool `json:"notify_on_task_failure"`
 
 	// GRPCRequireClientCert (v5.46.0) — when true, the gRPC stream
