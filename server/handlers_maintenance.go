@@ -164,19 +164,19 @@ func drainHost(ctx context.Context, store *Store, sourceID, mode string, wanted 
 			}, false, placementReason)
 			continue
 		}
+		detail := map[string]string{
+			"reason": "drain", "source": sourceID, "dest": target.ID, "mode": mode,
+			"transport": migrationTransport(store, sourceID, target.ID),
+		}
 		if err := drainOneVM(ctx, store, sourceID, vm, target, mode); err != nil {
 			if ctx.Err() != nil {
 				continue // the server stops, which says nothing about the VM
 			}
 			log.Printf("drain: %s → %s failed: %v", vm.Name, target.ID, err)
-			auditSystem(store, AuditMigrationStart, "vm/"+vm.UUID, map[string]string{
-				"reason": "drain", "source": sourceID, "dest": target.ID, "mode": mode,
-			}, false, err.Error())
+			auditSystem(store, AuditMigrationStart, "vm/"+vm.UUID, detail, false, err.Error())
 			continue
 		}
-		auditSystem(store, AuditMigrationStart, "vm/"+vm.UUID, map[string]string{
-			"reason": "drain", "source": sourceID, "dest": target.ID, "mode": mode,
-		}, true, "")
+		auditSystem(store, AuditMigrationStart, "vm/"+vm.UUID, detail, true, "")
 	}
 	log.Printf("drain: %s complete", sourceID)
 }
@@ -293,6 +293,7 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 		SourceHost: sourceID,
 		DestHost:   dest.ID,
 		Mode:       mode,
+		Transport:  migrationTransport(store, sourceID, dest.ID),
 		Status:     "running",
 		StartedAt:  time.Now().Unix(),
 		Phase:      "starting",
@@ -327,10 +328,8 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	if store.GetFeatures().SSHStrictHostKeyChecking {
 		params["strict_host_key"] = "yes"
 	}
-	srcMTLS := store.HostMTLSReady(sourceID)
-	dstMTLS := store.HostMTLSReady(dest.ID)
-	if srcMTLS && dstMTLS {
-		params["migration_transport"] = "tls"
+	params["migration_transport"] = migrationTransport(store, sourceID, dest.ID)
+	if params["migration_transport"] == "tls" {
 		modeLabel := "live"
 		if action == "OFFLINE_MIGRATE" {
 			modeLabel = "offline"
@@ -347,10 +346,6 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 				log.Printf("drain: grant issue failed for %s→%s vm=%s: %v", sourceID, dest.ID, vm.Name, gerr)
 			}
 		}
-	} else {
-		// SSH path — match handleCommand's explicit migration_transport
-		// so the agent doesn't fall through default-selection logic.
-		params["migration_transport"] = "ssh"
 	}
 	body, _ := json.Marshal(models.CommandRequest{
 		RequestID: q.RequestID,
