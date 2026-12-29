@@ -38,8 +38,9 @@ order: 80
 
 | Symptom | Fix |
 |---------|-----|
-| `influx 401` on Send test sample | Token doesn't belong to the bucket's org. Rebuild the Influx token with write access to the bucket. |
+| `replied 401` on Send test sample | Token doesn't belong to the bucket's org. Rebuild the Influx token with write access to the bucket. |
 | No data in Grafana after enabling | Confirm Settings → Metrics shows a non-zero last-send count within 30 s. Verify bucket + measurement prefix match the dashboard variables. |
+| `replied 400`, or `influx refused … samples, dropped` in the server log | Influx read the samples and does not accept them, for example because a field has another type in this bucket. They are dropped, and later ones are sent. Influx says in its own log what is wrong. |
 
 ## Commands
 
