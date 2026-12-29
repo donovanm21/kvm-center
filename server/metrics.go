@@ -8,9 +8,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
-	"sync"
 	"time"
+	"unicode"
 
 	"kvm-center/internal/models"
 )
@@ -116,6 +117,14 @@ func (s *Store) startMetricsWorker(ctx context.Context) {
 			}
 			if err := pushToInflux(cfg, batch); err != nil {
 				s.recordMetricsResult(err, int64(len(batch)))
+				var reply *replyError
+				if errors.As(err, &reply) && (reply.code == http.StatusBadRequest || reply.code == http.StatusRequestEntityTooLarge) {
+					// Influx reads the batch and does not want it. It would
+					// refuse it again, and hold up the samples behind it.
+					log.Printf("metrics: influx refused %d samples, dropped: %v", len(batch), err)
+					batch = batch[:0]
+					continue
+				}
 				consecutiveFails++
 				log.Printf("metrics: influx push failed: %v (batch=%d, consecutive=%d)", err, len(batch), consecutiveFails)
 				if consecutiveFails >= metricsCircuitFailThreshold {
@@ -264,10 +273,8 @@ func pushToInflux(cfg *models.MetricsConfig, batch []metricSample) error {
 	if body.Len() == 0 {
 		return nil
 	}
-	endpoint := strings.TrimRight(cfg.URL, "/") +
-		"/api/v2/write?org=" + escape(cfg.Org) +
-		"&bucket=" + escape(cfg.Bucket) +
-		"&precision=ns"
+	endpoint := strings.TrimRight(cfg.URL, "/") + "/api/v2/write?" +
+		url.Values{"org": {cfg.Org}, "bucket": {cfg.Bucket}, "precision": {"ns"}}.Encode()
 	req, err := http.NewRequest(http.MethodPost, endpoint, &body)
 	if err != nil {
 		return err
@@ -287,10 +294,14 @@ func writeLineProtocol(w *bytes.Buffer, m metricSample) {
 	if len(m.Tags) > 0 {
 		keys := sortedKeys(m.Tags)
 		for _, k := range keys {
+			v := lpEscapeKey(m.Tags[k])
+			if v == "" {
+				continue // Influx refuses a tag without a value
+			}
 			w.WriteByte(',')
 			w.WriteString(lpEscapeKey(k))
 			w.WriteByte('=')
-			w.WriteString(lpEscapeKey(m.Tags[k]))
+			w.WriteString(v)
 		}
 	}
 	w.WriteByte(' ')
@@ -338,10 +349,17 @@ func sortStrings(s []string) {
 }
 
 // lpEscapeKey escapes characters that have line-protocol meaning in
-// measurement / tag / field keys.
+// measurement / tag / field keys and tag values. A line break would end the
+// record. A backslash at the end cannot be written: it would escape the
+// separator after it, and Influx has no way to escape the backslash.
 func lpEscapeKey(s string) string {
-	r := strings.NewReplacer(",", `\,`, " ", `\ `, "=", `\=`)
-	return r.Replace(s)
+	s = strings.TrimRight(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s), `\`)
+	return strings.NewReplacer(",", `\,`, " ", `\ `, "=", `\=`).Replace(s)
 }
 
 func writeFieldValue(w *bytes.Buffer, v any) {
@@ -364,19 +382,11 @@ func writeFieldValue(w *bytes.Buffer, v any) {
 		}
 	case string:
 		w.WriteByte('"')
-		w.WriteString(strings.ReplaceAll(x, `"`, `\"`))
+		w.WriteString(strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(x))
 		w.WriteByte('"')
 	default:
 		fmt.Fprintf(w, "%v", v)
 	}
-}
-
-// escape is a tiny URL query-param escaper — influx accepts the same
-// rules as browsers; using net/url pulls in more than we need for
-// two param values.
-func escape(s string) string {
-	r := strings.NewReplacer(" ", "%20", "&", "%26", "=", "%3D")
-	return r.Replace(s)
 }
 
 // ── HTTP handlers ──────────────────────────────────────────────────
@@ -459,7 +469,3 @@ func cfgPrefix(cfg *models.MetricsConfig) string {
 	}
 	return metricsDefaultPrefix
 }
-
-// Ensure the sync import isn't eliminated — the worker uses a
-// channel the field-level lock protects at Store level.
-var _ = sync.Mutex{}

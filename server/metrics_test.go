@@ -2,9 +2,14 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // InfluxDB line-protocol formatter tests (v5.13.0). The wire format
@@ -97,5 +102,67 @@ func TestVMStateCode(t *testing.T) {
 	}
 	if vmStateCode("weird") != -1 {
 		t.Error("unknown should be -1")
+	}
+}
+
+func TestLineProtocol_ValuesThatBreakTheBatch(t *testing.T) {
+	for value, want := range map[string]string{
+		"":          "m,b=1 n=1i 0\n",
+		"a\nb":      "m,a=a\\ b,b=1 n=1i 0\n",
+		`web\`:      "m,a=web,b=1 n=1i 0\n",
+		`\\`:        "m,b=1 n=1i 0\n",
+		`dom\web 1`: "m,a=dom\\web\\ 1,b=1 n=1i 0\n",
+	} {
+		var buf bytes.Buffer
+		writeLineProtocol(&buf, metricSample{Measurement: "m", Tags: map[string]string{"a": value, "b": "1"}, Fields: map[string]any{"n": 1}, Timestamp: time.Unix(0, 0)})
+		if got := buf.String(); got != want {
+			t.Errorf("%q: got %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestMetricsNamesReachInfluxUnchanged(t *testing.T) {
+	const org, bucket = "R&D + ops #1", "kvm%20 a=b?"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Get("org") != org || q.Get("bucket") != bucket || q.Get("precision") != "ns" {
+			t.Errorf("query %q", r.URL.RawQuery)
+		}
+	}))
+	defer srv.Close()
+	sample := metricSample{Measurement: "m", Fields: map[string]any{"n": 1}}
+	if err := pushToInflux(&models.MetricsConfig{URL: srv.URL, Org: org, Bucket: bucket}, []metricSample{sample}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One batch that Influx refuses must not keep the next ones from it.
+func TestMetricsRefusedBatchIsNotSentAgain(t *testing.T) {
+	arrived := make(chan struct{}, 1)
+	bad := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "bad") {
+			bad++
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		arrived <- struct{}{}
+	}))
+	defer srv.Close()
+	s := newTestStore(t)
+	s.SetMetricsConfig(&models.MetricsConfig{Enabled: true, URL: srv.URL, Org: "o", Bucket: "b", BatchSize: 1})
+	s.startMetricsWorker(t.Context())
+	s.queueSample(metricSample{Measurement: "bad", Fields: map[string]any{"n": 1}, Timestamp: time.Now()})
+	for s.metricsConfigSnapshot().LastWriteError == "" {
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.queueSample(metricSample{Measurement: "good", Fields: map[string]any{"n": 1}, Timestamp: time.Now()})
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the next batch did not arrive")
+	}
+	if bad != 1 {
+		t.Errorf("the refused batch was sent %d times", bad)
 	}
 }

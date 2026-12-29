@@ -38,7 +38,15 @@ func deliver(req *http.Request) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("%s replied %d", req.URL.Host, resp.StatusCode)
+		return &replyError{req.URL.Host, resp.StatusCode}
 	}
 	return nil
 }
+
+// replyError is an answer other than success.
+type replyError struct {
+	host string
+	code int
+}
+
+func (e *replyError) Error() string { return fmt.Sprintf("%s replied %d", e.host, e.code) }
