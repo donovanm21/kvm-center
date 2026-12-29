@@ -17,13 +17,13 @@ for bandwidth during migrations.
 | Port  | Protocol | Consumer             | Scope            | Notes |
 |-------|----------|----------------------|------------------|-------|
 | 8190  | HTTPS    | Operators + agents + kvmctl + kvm-tools | LAN / trusted | Primary (and only) endpoint since v5.32.5. UI, API, `/downloads/*`, agent telemetry, gRPC multiplex — all terminate here. Install scripts use `curl -k` to tolerate the default self-signed cert; trust is tightened once an operator-provided cert is installed. Terminate behind a reverse proxy for WAN exposure. |
-| 8090  | HTTP     | — retired — | — | Previously the plain-HTTP fallback for pre-v5.24 agents. Retired in v5.32.5 after a fleet-wide rotation onto TLS. Re-enable via `KVM_CENTER_DISABLE_HTTP=0` + restore the compose port mapping if you ever need it back. |
+| 8090  | HTTP     | off by default | — | Plain-HTTP fallback for guest tools older than v5.32. `KVM_CENTER_LEGACY_HTTP=1` turns it on; with Docker, also map the port. |
 
 ### Hypervisors
 
 | Port         | Protocol     | Who dials it           | Notes |
 |--------------|--------------|------------------------|-------|
-| 8081         | HTTPS        | Control plane          | Agent command + telemetry channel. |
+| 8081         | HTTP         | Control plane, other hypervisors | Commands. Every request is signed, but not encrypted: keep it inside the management network. |
 | 16514        | TCP (TLS)    | Other hypervisors      | libvirt mTLS control (migrations). |
 | 49152-49215  | TCP          | Other hypervisors      | QEMU migration data range. |
 | 5900-59xx    | TCP          | Control plane (VNC proxy) | Per-VM VNC sockets, usually bound to localhost — kvm-center proxies them over 8081 so you don't expose them. |
@@ -58,7 +58,8 @@ Traffic directions to permit between nodes:
 - **Control plane → hypervisors**: 8081/tcp.
 - **Hypervisors → control plane**: 8190/tcp (telemetry + CA enrol +
   `/downloads/*` binary pulls for `update-agent.sh`, all over TLS).
-- **Hypervisor ↔ hypervisor**: 16514/tcp and 49152-49215/tcp.
+- **Hypervisor ↔ hypervisor**: 8081/tcp, 16514/tcp and
+  49152-49215/tcp; 22/tcp for migrations with the SSH transport.
   East-west only — never exposed beyond the management VLAN.
 - **Operators → control plane**: 8190/tcp. If users hit the UI via
   a reverse proxy, that's the only inbound port the server needs.
@@ -100,8 +101,8 @@ the bottleneck and there's no convergence problem.
 
 ### Telemetry + metrics
 
-Negligible. Each agent posts a ~5 KB JSON payload every 10 s
-(~500 B/s steady-state per hypervisor). InfluxDB line-protocol
+Negligible. Each agent posts a ~5 KB JSON payload every 15 s
+(~350 B/s steady-state per hypervisor). InfluxDB line-protocol
 writes from the server are similar. None of this shows up on a
 bandwidth graph.
 
@@ -126,6 +127,8 @@ follow it across.
   WAN. HSTS + a real cert beats the self-signed bundle.
 - Lock 16514 + the QEMU range to the hypervisor subnet.
 - Guests never need inbound rules for kvm-tools.
-- Rotate the cluster CA (regen via Settings → TLS → CA) if you
-  suspect compromise — all hypervisor leaf certs need to be
-  re-enrolled afterwards.
+- If the key of the cluster CA may be known to somebody else: stop the
+  server, move the files `ca.crt` and `ca.key` out of its `ca/`
+  directory, and start it. It makes a new CA. Then run `install.sh` on
+  every hypervisor again to enrol it. Until then, the host is offline
+  in the UI; its VMs keep running.

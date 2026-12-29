@@ -37,13 +37,14 @@ order: 30
 **Server** — authoritative source of truth. Holds the cluster CA,
 Ed25519 grant signing key, user store, roles, tokens, audit log,
 migration records. Runs in a Docker container on one host. Scales
-by moving MongoDB behind a replica set; the server itself is
-stateless (everything in Mongo).
+by moving MongoDB behind a replica set. Run one server at a time. Its
+data directory holds the CA, the signing keys and the key that encrypts
+stored secrets: keep it with the database.
 
 **Agent** — one per hypervisor. Tiny binary (~7 MB) written in Go,
 no runtime deps beyond `virsh` and standard tools. Tasks:
 
-- Ship host + VM telemetry every 30 s.
+- Ship host + VM telemetry every 15 s, and when a VM changes its state.
 - Execute commands: start / stop / restart / migrate / snapshot /
   delete, storage browse / upload / download.
 - Proxy the VNC console through its own HTTP listener so the server
@@ -59,7 +60,7 @@ one-time token; receives a leaf cert signed by the cluster CA.
 | Boundary | Authentication | Transport |
 |----------|----------------|-----------|
 | Browser / CLI → Server | Session cookie or API token | HTTPS (self-signed or operator-provided cert) |
-| Agent → Server (telemetry) | Enrolment cert as TLS client certificate. Known hosts on older agents may report inventory without it | HTTPS:8190 — trusts self-signed CA via InsecureSkipVerify; a warning is logged on every report until a trusted cert is installed. The legacy plaintext :8090 listener still runs for pre-5.24 agents but nothing in the current stack needs it. |
+| Agent → Server (telemetry) | Enrolment cert as TLS client certificate. Known hosts on older agents may report inventory without it | HTTPS:8190 — trusts self-signed CA via InsecureSkipVerify; the agent logs a warning at its start unless it is told to verify (see [Deployment](/docs/deployment)) |
 | Server → Agent (commands) | Requests signed with the shared fleet secret (see Deployment) | HTTP:8081 |
 | Agent ↔ Agent (migration data) | mTLS with cluster-CA-signed leaf certs + Ed25519-signed per-migration grant | qemu+tls on :16514 + data on 49152-49215 |
 

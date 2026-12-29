@@ -6,7 +6,7 @@ order: 67
 
 # Mobile WebUI
 
-A read-only iPhone-first SPA at `/m`, shipped in v5.46.0. It
+An iPhone-first SPA at `/m`, shipped in v5.46.0. It
 shares the same API, auth, and React Query cache as the desktop
 SPA, so flipping between the two never refetches.
 
@@ -18,9 +18,9 @@ SPA, so flipping between the two never refetches.
 - Any time you don't want to log into the full desktop SPA on a
   pocket-sized screen.
 
-It's deliberately read-only. Snapshot create, migrate, edit-VM,
-restart-VM, install-tools — anything that mutates state — stays
-on the desktop SPA.
+It shows, but does not operate: snapshots, migrations, editing and
+restarting VMs stay on the desktop SPA. The one exception is the
+[tags](/docs/tags) of a VM.
 
 ## How operators land on it
 

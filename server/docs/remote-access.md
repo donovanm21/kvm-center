@@ -170,9 +170,9 @@ rare break-glass case:
   a bastion `ProxyJump` in your `~/.ssh/config`.
 - Disable password auth on every hv* box once enrollment is done.
 - Never publish 8081, 16514, or 49152-49215 off the management
-  VLAN. They speak mTLS, but the attack surface of libvirtd and
-  QEMU's migration protocol is not something you want hanging on
-  the public internet.
+  VLAN. 8081 is plain HTTP with signed requests, and the attack
+  surface of libvirtd and QEMU's migration protocol is not something
+  you want hanging on the public internet.
 
 ## kvmctl over remote access
 

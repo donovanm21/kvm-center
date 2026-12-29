@@ -16,9 +16,9 @@ REST API. The two transports are complementary:
   running migrations where the operator wants real-time progress,
   future live VM metrics, and future console session lifecycle.
 
-Both listeners share the same TLS cert in production deployments;
-gRPC binds `:8095` by default. Set `KVM_CENTER_GRPC_ADDR=` (empty)
-to disable.
+gRPC uses the same port as the API, 8190, and the same certificate. For
+a port of its own, start the server with `KVM_CENTER_GRPC_ADDR=:8095`,
+and set `KVM_CENTER_GRPC_ADDR=<server>:8095` for the agents.
 
 ## Schema
 

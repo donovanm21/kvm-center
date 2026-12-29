@@ -26,9 +26,12 @@ Auto-detects OS + arch, installs to `/usr/local/bin` (falls back to
 ### Windows PowerShell
 
 ```powershell
-iwr https://<server>:8190/downloads/install-kvmctl.ps1 -UseBasicParsing -OutFile $env:TEMP\i.ps1
-& $env:TEMP\i.ps1 -Portal https://<server>:8190/downloads
+curl.exe -fsSLk https://<server>:8190/downloads/install-kvmctl.ps1 -o $env:TEMP\i.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\i.ps1 -Portal https://<server>:8190/downloads -Insecure
 ```
+
+`-k` and `-Insecure` accept the server's self-signed certificate. Leave
+them out if it has one that Windows trusts.
 
 ### Manual download
 

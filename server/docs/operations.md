@@ -67,27 +67,24 @@ Retention: 7 days for terminal rows (success/failed/cancelled/
 unknown). Running/pending rows are kept indefinitely until they
 reach terminal — a stuck row is data, not noise. GC runs hourly.
 
-## Watchdog matrix
+## Watchdog
 
-Every command runs under a per-action watchdog. On timeout the
-agent SIGTERMs the child, waits 5 s, SIGKILLs. Override per-call
-via the request body's `params.watchdog_seconds` (integer, seconds).
+The agent ends these commands when `virsh` does not answer in time. It
+sends SIGTERM, waits 5 s and sends SIGKILL. Override the limit per call
+with `params.watchdog_seconds` (integer, seconds).
 
-| Action | Cap |
+| Action | Limit |
 |---|---|
 | `START`, `STOP`, `RESTART`, `FORCESTOP` | 60 s |
-| `POWER_CYCLE` | 90 s |
 | `SNAPSHOT`, `REVERT_SNAPSHOT` | 5 min |
-| `DELETE_SNAPSHOT` | 30 min |
-| `MIGRATE` (live) | 60 min |
-| `OFFLINE_MIGRATE` | 90 min |
-| `EDIT_VM` (no shutdown) | 30 s |
-| `EDIT_VM` (`allow_shutdown=true`) | 5 min |
-| `CHANGE_MEDIA`, `DELETE_VM` | 30–60 s |
-| anything else | 60 s |
 
-When the watchdog fires the ops.db row is marked `failed` with
-`error="watchdog: <action> did not complete within Ns"`.
+The row in ops.db is then `failed` with
+`watchdog killed child: <action> did not complete within …`.
+
+Other actions have no such limit, because stopping them in the middle
+could leave a VM half changed. If the server gets no answer, it shows the
+command as pending, asks the agent for the outcome every 30 s, and marks
+it `unknown` after 30 minutes.
 
 ## Boot reconciliation
 
@@ -118,19 +115,20 @@ aware.
 
 ## Cancelling a stuck action
 
+**Recent Tasks → Cancel**, or:
+
 ```sh
-# By request_id — find it in the SPA's command-log or admin UI:
-curl -k -X POST -d '{"reason":"taking too long"}' \
-  -H 'content-type: application/json' \
-  https://<server>:8190/api/command/cancel?request_id=req_abc
+curl -k -X POST -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"reason":"taking too long"}' \
+  'https://<server>:8190/api/command/cancel?request_id=req_abc'
 ```
 
-The server proxies to the agent, the agent SIGTERMs the child,
-waits 5 s, SIGKILLs. For `MIGRATE`/`OFFLINE_MIGRATE` it also
-invokes `virsh domjobabort` so libvirtd cleans up its state
-machine. The ops.db row is marked `cancelled` with the operator's
-reason; the SPA's command-log reflects it within seconds via the
-SSE `command` event.
+This works for the actions with a watchdog (see above) and for live
+migrations: the agent ends the `virsh` process, or the libvirt job of the
+migration. The row in ops.db becomes `cancelled` with the reason when the
+operation ends without success. The other actions cannot be stopped once
+they run, and the request is refused. Cancel an offline migration on the
+**Migrations** page.
 
 Cancellation is idempotent — cancelling an already-terminal row is
 a no-op that returns the existing state.

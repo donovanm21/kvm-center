@@ -161,7 +161,8 @@ Linux:
 
 ```sh
 sudo systemctl disable --now kvm-tools
-sudo rm -f /usr/local/bin/kvm-tools /etc/systemd/system/kvm-tools.service
+sudo rm -rf /opt/kvm-tools /var/lib/kvm-tools /var/log/kvm-tools.log \
+  /etc/systemd/system/kvm-tools.service
 sudo systemctl daemon-reload
 ```
 
