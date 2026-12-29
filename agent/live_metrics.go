@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +27,6 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	agentpb "kvm-center/gen/agentpb"
-	"kvm-center/internal/models"
 )
 
 const liveMetricsInterval = 3 * time.Second
@@ -105,27 +105,56 @@ func runOneLiveMetricsStream(ctx context.Context, grpcAddr, hostID string) error
 }
 
 func sendLiveMetricsFrame(stream agentpb.AgentService_StreamVMMetricsClient, hostID string) error {
-	vms, err := listVMs()
-	if err != nil {
-		return nil // the report by HTTP says that libvirt does not answer
-	}
-	now := time.Now().Unix()
-	for _, vm := range vms {
-		if vm.State != models.VMRunning || vm.UUID == "" {
-			continue
-		}
-		sample := &agentpb.VMMetricSample{
-			VmUuid:     vm.UUID,
-			HostId:     hostID,
-			CpuUsage:   vm.CPUUsage,
-			MemUsageMb: int64(vm.MemUsageMB),
-			ReportedAt: now,
-		}
+	for _, sample := range liveSamples(hostID) {
 		if err := stream.Send(sample); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// liveSamples reads the CPU and memory use of all running VMs with one
+// command. What does not change so fast comes from the last full report; a VM
+// that is not in it yet follows with the next one.
+func liveSamples(hostID string) []*agentpb.VMMetricSample {
+	known := lastVMs.Load()
+	if known == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), virshTimeout)
+	defer cancel()
+	// --nowait: a VM that is busy, as during a migration, must not hold up the others.
+	stats, err := domStats(ctx, "--list-running", "--cpu-total", "--balloon", "--nowait")
+	if err != nil {
+		return nil // the report by HTTP says that libvirt does not answer
+	}
+	now := time.Now().Unix()
+	var samples []*agentpb.VMMetricSample
+	for _, vm := range *known {
+		values, running := stats[vm.Name]
+		if !running || vm.UUID == "" {
+			continue
+		}
+		balloon := make(map[string]uint64)
+		for ours, theirs := range map[string]string{"actual": "current", "available": "available", "unused": "unused",
+			"disk_caches": "disk_caches", "last_update": "last-update"} {
+			if n, err := strconv.ParseUint(values["balloon."+theirs], 10, 64); err == nil {
+				balloon[ours] = n
+			}
+		}
+		used, ok := balloonUsedMB(balloon)
+		if !ok {
+			used = vm.MemUsageMB
+		}
+		samples = append(samples, &agentpb.VMMetricSample{
+			VmUuid:     vm.UUID,
+			HostId:     hostID,
+			CpuUsage:   cpuPercent(vm.Name, values["cpu.time"], vm.CPUCount),
+			MemUsageMb: int64(used),
+			ReportedAt: now,
+		})
+	}
+	return samples
 }
 
 // deriveGRPCAddr picks the host:port the agent should dial for gRPC.
