@@ -82,6 +82,9 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
   // Tracks whether we've already kicked off a migration in this modal
   // session — once true we swap the form for a live progress view.
   const [submittedAt, setSubmittedAt] = useState<number | null>(null);
+  // The records known at that moment. The new one is found by its ID, since
+  // the clocks of the browser and the server can differ.
+  const [knownIDs, setKnownIDs] = useState<string[]>([]);
   const cmd = useVMCommand();
   const migrations = useMigrations();
   const navigate = useNavigate();
@@ -114,14 +117,14 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     }
   }, [open]);
 
-  // Find the live record for the just-started migration: most recent
-  // running record for this VM that started after we hit submit.
+  // The record of the just-started migration: the newest one of this VM that
+  // was not there when it was submitted.
   const activeRecord = useMemo(() => {
     if (submittedAt === null) return undefined;
     return (migrations.data ?? [])
-      .filter((m) => m.vm_name === vm.name && m.started_at * 1000 >= submittedAt - 5_000)
+      .filter((m) => m.vm_name === vm.name && !knownIDs.includes(m.id))
       .sort((a, b) => b.started_at - a.started_at)[0];
-  }, [migrations.data, vm.name, submittedAt]);
+  }, [migrations.data, vm.name, submittedAt, knownIDs]);
 
   const effectiveTarget = targetID || filteredPeers[0]?.id || onlinePeers[0]?.id;
   const sourceHost = hosts.find((h) => h.id === vm.host_id);
@@ -170,7 +173,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         { ok: maintOk, label: 'Target host is NOT in maintenance', detail: maintOk ? 'available' : 'refusing placements (drain mode)' },
         { ok: memOk, label: 'Sufficient free memory', detail: memDetail },
         { ok: true, label: 'CPU compatibility', detail: 'Not required for offline migration' },
-        { ok: true, label: 'PCI passthrough', detail: 'OK — VM will be shut down during migration' },
+        { ok: true, label: 'PCI passthrough', detail: 'OK — the VM is off during the migration' },
         { ok: true, label: 'Disk format', detail: 'qemu-img convert handles all formats including raw' },
         // Offline migration rebuilds the VM on the destination from the
         // domain XML + disks. libvirt snapshot chains don't move with it,
@@ -271,6 +274,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
       if (regenerateMAC) params.regenerate_mac = 'true';
     }
     const startedAt = Date.now();
+    setKnownIDs((migrations.data ?? []).map((m) => m.id));
     setSubmittedAt(startedAt);
     cmd.mutate(
       {
@@ -309,15 +313,16 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     // Post-submit progress view. The modal can be closed (the migration
     // keeps running on the agent + server) and reopened from the
     // Topbar's Migration Center badge.
+    const ended = activeRecord !== undefined && activeRecord.status !== 'running';
     return (
       <Modal
         open={open}
-        onClose={sendToBackground}
+        onClose={ended ? onClose : sendToBackground}
         width={520}
-        title={`Migrating — ${vm.name}`}
+        title={`${ended ? 'Migration' : 'Migrating'} — ${vm.name}`}
         footer={
-          <button className="btn-secondary-sm" onClick={sendToBackground}>
-            Run in background
+          <button className="btn-secondary-sm" onClick={ended ? onClose : sendToBackground}>
+            {ended ? 'Close' : 'Run in background'}
           </button>
         }
       >
@@ -328,10 +333,12 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
             Starting migration… progress will appear here once the agent reports back.
           </div>
         )}
-        <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-faded)' }}>
-          "Run in background" sends you to the Migrations page where you can keep
-          watching progress. The migration continues on the source agent regardless.
-        </div>
+        {!ended && (
+          <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-faded)' }}>
+            "Run in background" sends you to the Migrations page where you can keep
+            watching progress. The migration continues on the source agent regardless.
+          </div>
+        )}
       </Modal>
     );
   }
@@ -358,7 +365,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
               : blockingMigration
                 ? 'Host busy'
                 : mode === 'offline'
-                  ? 'Shut Down & Migrate'
+                  ? vm.state === 'stopped' ? 'Migrate' : 'Shut Down & Migrate'
                   : 'Live Migrate'}
           </button>
         </>
@@ -373,8 +380,9 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         {mode === 'offline' ? (
           <>
             <strong style={{ color: 'var(--text-strong)' }}>Offline migration:</strong>{' '}
-            Shuts down the VM, compresses the disk with <code>qemu-img convert</code>{' '}
-            (dramatically smaller transfer), copies to the target, defines and starts it there.{' '}
+            {vm.state === 'stopped' ? 'Compresses' : 'Shuts down the VM, compresses'} the disk with <code>qemu-img convert</code>{' '}
+            (dramatically smaller transfer), copies to the target,{' '}
+            {vm.state === 'stopped' ? 'and defines the VM there. It stays off.' : 'defines and starts it there.'}{' '}
             <strong style={{ color: '#4caf50' }}>Recommended for local storage.</strong>
           </>
         ) : (
