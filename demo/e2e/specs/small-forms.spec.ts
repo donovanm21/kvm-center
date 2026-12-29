@@ -128,3 +128,13 @@ test('a link in the documentation opens in a new tab with Ctrl', async ({ page, 
   await expect(tab).toHaveURL(/\/docs\//);
   await expect(page).toHaveURL(/\/docs\/migrations$/);
 });
+
+test('a page that stops rendering reports why to the server', async ({ page }) => {
+  await loginAsAdmin(page);
+  const answer = page.waitForResponse('**/api/client-error');
+  await mockGet(page, '**/api/vms', { synthetic: 'not a list' });
+  await page.goto('/vms');
+  await expect(page.getByRole('alert')).toContainText('Something went wrong on this page.');
+  expect((await answer).status()).toBe(204);
+  await expect(page.getByRole('alert')).toContainText('The error has been reported to the server log.');
+});

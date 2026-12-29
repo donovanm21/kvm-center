@@ -74,6 +74,7 @@ func buildTestMux(s *Store) *http.ServeMux {
 	mux.HandleFunc("/api/auth/login", handleAuthLogin(s))
 	mux.HandleFunc("/api/auth/logout", handleAuthLogout(s))
 	mux.HandleFunc("/api/auth/me", handleAuthMe(s))
+	mux.HandleFunc("/api/client-error", handleClientError())
 
 	// Setup wizard (/state public; /complete admin-only).
 	mux.HandleFunc("/api/setup/state", handleSetupState(s))

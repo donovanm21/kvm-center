@@ -493,6 +493,7 @@ func main() {
 	mux.HandleFunc("/api/auth/login", handleAuthLogin(store))
 	mux.HandleFunc("/api/auth/logout", handleAuthLogout(store))
 	mux.HandleFunc("/api/auth/me", handleAuthMe(store))
+	mux.HandleFunc("/api/client-error", handleClientError())
 	mux.Handle("/api/auth/2fa/setup", ownAccount(store, handleTOTPSetup(store)))
 	mux.Handle("/api/auth/2fa/enable", ownAccount(store, handleTOTPEnable(store)))
 	mux.Handle("/api/auth/2fa/disable", ownAccount(store, handleTOTPDisable(store)))

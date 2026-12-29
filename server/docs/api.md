@@ -427,5 +427,6 @@ list holds every permission string the server knows.
 ## Versioning + health
 
 - `GET /api/version` — `{"version": "vX.Y.Z"}`. Public.
+- `POST /api/client-error` — any signed-in user. The web UI reports a page that stopped rendering; the server writes it to its log as one line that starts with `web UI error:`.
 - `GET /health` — `{"status": "ok", "overall": "green", "version": "…"}`. Public. Answers 503 with `"status": "down"` only when the database cannot be reached. `overall` is the state of the whole system: it is `red` when, for example, a hypervisor is offline.
 - `GET /downloads/*` — agent / kvm-tools / kvmctl binaries + install scripts (unauthenticated; enrollment token is the real gate on cluster access).
