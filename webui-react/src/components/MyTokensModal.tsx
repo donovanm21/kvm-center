@@ -110,11 +110,12 @@ export function MyTokensModal({ open, onClose }: { open: boolean; onClose: () =>
         <div style={createRow}>
           <input
             type="text"
+            aria-label="Token name"
             placeholder="Token name (e.g. laptop-kvmctl)"
             {...form.register('name')}
             style={{ ...inputStyle, borderColor: nameErr ? '#F85149' : 'var(--border)' }}
           />
-          <select {...form.register('days', { valueAsNumber: true })} style={{ ...inputStyle, width: 120 }}>
+          <select aria-label="Expires after" {...form.register('days', { valueAsNumber: true })} style={{ ...inputStyle, width: 120 }}>
             {PRESETS.map((p) => <option key={p.days} value={p.days}>{p.label}</option>)}
           </select>
           <button type="submit" className="btn-primary-sm" disabled={create.isPending}>
@@ -169,6 +170,7 @@ export function MyTokensModal({ open, onClose }: { open: boolean; onClose: () =>
 
       {/* List */}
       {list.isLoading && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Loading…</div>}
+      {list.error && <div role="alert" className="tone-pill danger">Tokens could not be loaded: {(list.error as Error).message}</div>}
       {list.data && (
         <table className="data-table" style={{ marginTop: 4 }}>
           <thead>

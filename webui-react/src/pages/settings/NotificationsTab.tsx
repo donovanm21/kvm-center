@@ -49,6 +49,8 @@ const EVENT_LABELS: Record<string, string> = {
   'ca.expiring':              'Cluster CA expiring',
   'hypervisor.cert.expiring': 'Hypervisor cert expiring',
   'snapshot.policy.failed':   'Snapshot policy failed',
+  'alarm.fired':              'Resource alarm raised',
+  'alarm.cleared':            'Resource alarm cleared',
 };
 
 export function NotificationsTab() {

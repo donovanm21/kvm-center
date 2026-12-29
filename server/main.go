@@ -449,8 +449,8 @@ func main() {
 
 	// TLS management — status is readable by any signed-in user so the
 	// UI can show the expiry badge; mutations require tls.manage.
+	mux.HandleFunc("/api/tls/status", handleTLSStatus(reloader, certPath, keyPath))
 	if reloader != nil {
-		mux.HandleFunc("/api/tls/status", handleTLSStatus(reloader, certPath, keyPath))
 		mux.HandleFunc("/api/tls/cert.pem", handleTLSCertDownload(certPath))
 		mux.Handle("/api/tls/upload", requirePerm(store, "tls.manage", auditTLSHandler(store, AuditTLSUpload, handleTLSUpload(certPath, keyPath))))
 		mux.Handle("/api/tls/regenerate", requirePerm(store, "tls.manage", auditTLSHandler(store, AuditTLSRegenerate, handleTLSRegenerate(certPath, keyPath))))

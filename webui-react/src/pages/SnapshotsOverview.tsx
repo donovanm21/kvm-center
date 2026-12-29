@@ -10,6 +10,7 @@ import {
   useCreateSnapshot,
   useSnapshots,
 } from '@/hooks/useSnapshots';
+import { snapshotNameSchema } from '@/forms/schemas';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures } from '@/hooks/useInventory';
 import type { VM } from '@/types';
@@ -257,7 +258,7 @@ function SnapshotDetail({ vm }: { vm: VM }) {
                 <td><span className={`state-pill ${s.state === 'running' ? 'running' : 'stopped'}`}>{s.state}</span></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
                 <td>
-                  <SnapshotActions vm={vm} snapshot={s} disabledReason={canSnap ? undefined : blocked || 'Requires vm.snapshot'} />
+                  <SnapshotActions vm={vm} snapshot={s} disabledReason={hasPermSnap ? undefined : 'Snapshots disabled or missing permission'} />
                 </td>
               </tr>
             ))}
@@ -265,29 +266,28 @@ function SnapshotDetail({ vm }: { vm: VM }) {
         </table>
       )}
 
-      <CreateSnapshotModal vm={vm} open={createOpen} onClose={() => setCreateOpen(false)} />
+      {createOpen && <CreateSnapshotModal vm={vm} onClose={() => setCreateOpen(false)} />}
     </div>
   );
 }
 
-function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boolean; onClose: () => void }) {
-  const [name, setName] = useState(defaultSnapshotName());
+function CreateSnapshotModal({ vm, onClose }: { vm: VM; onClose: () => void }) {
+  const [name, setName] = useState(defaultSnapshotName);
+  const nameErr = snapshotNameSchema.safeParse(name.trim()).error?.issues[0]?.message;
   const create = useCreateSnapshot();
-  const submit = async () => {
-    if (!name.trim()) return;
-    await create.mutateAsync({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: name.trim() });
-    onClose();
-    setName(defaultSnapshotName());
-  };
+  const submit = () => create.mutate(
+    { host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: name.trim() },
+    { onSuccess: onClose },
+  );
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       title={`Create Snapshot — ${vm.name}`}
       footer={
         <>
           <button className="btn-secondary-sm" onClick={onClose}>Cancel</button>
-          <button className="btn-primary-sm" onClick={submit} disabled={!name.trim() || create.isPending}>
+          <button className="btn-primary-sm" onClick={submit} disabled={!!nameErr || create.isPending}>
             {create.isPending ? 'Creating…' : 'Create Snapshot'}
           </button>
         </>
@@ -298,9 +298,11 @@ function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boolean; onC
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
+          aria-invalid={!!nameErr}
           style={{ fontFamily: "'SF Mono', monospace" }}
         />
       </Field>
+      {nameErr && <div role="alert" style={{ marginTop: 4, fontSize: 11, color: '#F85149' }}>{nameErr}</div>}
       <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-faded)' }}>
         Snapshots only work on VMs with qcow2 disks.
       </div>

@@ -101,7 +101,7 @@ export function RecentTasks() {
       toast('error', 'Not cancelled: ' + (err instanceof Error ? err.message : String(err))),
   });
 
-  const { data, isError } = useQuery<RecentTasksResponse>({
+  const { data } = useQuery<RecentTasksResponse>({
     queryKey: qk.tasks(),
     queryFn: () => apiGet<RecentTasksResponse>('/api/tasks/recent?limit=20'),
     refetchInterval: POLL_INTERVAL_MS,
@@ -133,8 +133,6 @@ export function RecentTasks() {
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [collapsed, dialogOpen]);
-
-  if (isError) return null; // gracefully hide on auth issues
 
   const entries = data?.entries ?? [];
   // The newest state of the task whose details are open.

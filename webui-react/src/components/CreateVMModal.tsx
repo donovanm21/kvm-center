@@ -87,7 +87,8 @@ export function CreateVMModal({ open, onClose }: Props) {
   useEffect(() => {
     if (!info.data) return;
     if (!bridge && infoBridges.length > 0) setBridge(infoBridges[0]);
-    if (poolPath === DEFAULT_POOL_PATH && infoPools.length > 0) {
+    // Not a path the operator chose: the picker offers only the host's pools.
+    if (infoPools.length > 0 && !infoPools.some((p) => p.path === poolPath)) {
       setPoolPath(infoPools[0].path);
     }
     // Intentionally exclude the setters from the dep list — we only want
