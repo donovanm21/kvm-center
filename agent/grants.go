@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"kvm-center/internal/downloadkey"
 	"kvm-center/internal/models"
 )
 
@@ -35,9 +36,8 @@ import (
 //     set. Returns 200 on accept, 4xx on reject.
 //
 // Trust bootstrap: every agent fetches the server's grant-pubkey once
-// at process start and caches it. Rotating the server's signer
-// invalidates grants in flight — acceptable because TTL is 5 min
-// anyway.
+// at process start and caches it. When a signature does not match, it
+// asks again and accepts a new key that the cached one introduced.
 
 var (
 	grantPubKey ed25519.PublicKey
@@ -74,6 +74,24 @@ const (
 // it. Called once at startup; non-fatal if the server is unreachable
 // (agent retries on first actual validation).
 func loadGrantPubKey(serverURL string) {
+	fetchGrantPubKey(serverURL, nil)
+}
+
+// followGrantPubKey asks for the key again after a signature did not match: the
+// server may have changed it. The known key must have introduced the new one,
+// so a wrong signature is no way to exchange the key. True if there is a new key.
+func followGrantPubKey(serverURL string) bool {
+	known := ensureGrantPubKey(serverURL)
+	if known == nil {
+		return false
+	}
+	fetchGrantPubKey(serverURL, known)
+	return !known.Equal(ensureGrantPubKey(serverURL))
+}
+
+// fetchGrantPubKey stores the key of the server. If a key is known already, the
+// new one must follow from it.
+func fetchGrantPubKey(serverURL string, known ed25519.PublicKey) {
 	url := strings.TrimRight(serverURL, "/") + "/api/migrations/grant-pubkey"
 	// Use the shared httpClient so the InsecureSkipVerify trust model
 	// (applied by initHTTPClient when the server URL is https://) is
@@ -87,7 +105,7 @@ func loadGrantPubKey(serverURL string) {
 		return
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != 200 {
 		log.Printf("grants: pubkey fetch %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 		return
@@ -96,6 +114,8 @@ func loadGrantPubKey(serverURL string) {
 		PubkeyHex         string `json:"pubkey_hex"`
 		PreviousPubkeyHex string `json:"previous_pubkey_hex"`
 		GraceExpiresAt    string `json:"grace_expires_at"`
+
+		Rotations []downloadkey.Rotation `json:"rotations"`
 	}
 	if jerr := json.Unmarshal(body, &r); jerr != nil || r.PubkeyHex == "" {
 		log.Printf("grants: pubkey response malformed")
@@ -105,6 +125,12 @@ func loadGrantPubKey(serverURL string) {
 	if derr != nil || len(pub) != ed25519.PublicKeySize {
 		log.Printf("grants: pubkey hex decode failed")
 		return
+	}
+	if known != nil {
+		if _, err := downloadkey.Follow(known, pub, r.Rotations); err != nil {
+			log.Printf("grants: %v; restart the agent if the server was set up anew", err)
+			return
+		}
 	}
 	var prevPub ed25519.PublicKey
 	var graceUntil time.Time
@@ -154,6 +180,18 @@ func grantKeysForVerify(serverURL string) (cur, prev ed25519.PublicKey, prevUnti
 	return cur, grantPrevPubKey, grantPrevUntil
 }
 
+var errGrantSignature = errors.New("grant: signature invalid")
+
+// verifyServerGrant checks a grant with the key of the server, and once more if
+// the server has changed its key since this agent asked for it.
+func verifyServerGrant(serverURL, envelope string) (*models.MigrationGrant, error) {
+	g, err := verifyGrantEnvelope(ensureGrantPubKey(serverURL), envelope)
+	if errors.Is(err, errGrantSignature) && followGrantPubKey(serverURL) {
+		return verifyGrantEnvelope(ensureGrantPubKey(serverURL), envelope)
+	}
+	return g, err
+}
+
 // verifyGrantEnvelope — agent-side copy of the server's verifier.
 // Returns the decoded grant on success; error with a reason string
 // on failure.
@@ -186,7 +224,7 @@ func verifyGrantEnvelope(pub ed25519.PublicKey, envelope string) (*models.Migrat
 		}
 	}
 	if !verified {
-		return nil, errors.New("grant: signature invalid")
+		return nil, errGrantSignature
 	}
 	var g models.MigrationGrant
 	if err := json.Unmarshal(signed.Payload, &g); err != nil {
@@ -309,12 +347,11 @@ func handlePrepareGrant(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "grant required", http.StatusBadRequest)
 		return
 	}
-	pub := ensureGrantPubKey(agentServerURL())
-	if pub == nil {
+	if ensureGrantPubKey(agentServerURL()) == nil {
 		http.Error(w, "grant pub key unavailable — server unreachable?", http.StatusServiceUnavailable)
 		return
 	}
-	g, err := verifyGrantEnvelope(pub, req.Grant)
+	g, err := verifyServerGrant(agentServerURL(), req.Grant)
 	if err != nil {
 		if g != nil {
 			log.Printf("grants: reject id=%s reason=%v", g.ID, err)

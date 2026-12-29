@@ -80,8 +80,9 @@ The guest installs a binary only if the server signed it. At its first contact
 after installation it stores the server's public key in `server-key` beside the
 program (`/opt/kvm-tools/`, `C:\Program Files\kvm-tools\`). From then on
 another server cannot replace the program, even where the TLS certificate is not
-checked. After *Rotate* for the grant signing key the guest follows by itself:
-each key signs the next one.
+checked. When the server changes its signing key
+(`POST /api/admin/grant-signer/rotate`), guests follow by themselves: each key
+signs the next one.
 
 - The first contact is trusted as it is. To avoid that, write the server's key
   (`pubkey_hex` from `/api/migrations/grant-pubkey`, read on the server itself)

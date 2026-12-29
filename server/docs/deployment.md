@@ -424,8 +424,8 @@ again).
 
 Agent **self-update** is signature-verified end to end: the server
 publishes an Ed25519-signed manifest next to each agent binary, and the
-agent verifies it against the grant key it already trusts before
-swapping — and only ever downloads from its configured server, never a
+agent verifies it against the grant key it already trusts (or a newer
+one that this key introduced) before swapping — and only ever downloads from its configured server, never a
 caller-supplied URL.
 
 The listener is still plain HTTP, so the signature gives integrity and

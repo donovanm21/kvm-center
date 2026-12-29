@@ -225,7 +225,12 @@ func verifyDownloadedBinary(server, arch string, digest []byte) error {
 	if len(cur) == 0 && len(prev) == 0 {
 		return errors.New("no grant public key available to verify the binary")
 	}
-	return checkBinarySignature(cur, prev, prevUntil, digest, m)
+	err = checkBinarySignature(cur, prev, prevUntil, digest, m)
+	if err != nil && followGrantPubKey(server) {
+		cur, prev, prevUntil = grantKeysForVerify(server)
+		err = checkBinarySignature(cur, prev, prevUntil, digest, m)
+	}
+	return err
 }
 
 func writeSelfUpdateErr(w http.ResponseWriter, msg string) {
