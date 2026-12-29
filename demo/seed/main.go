@@ -75,7 +75,24 @@ const (
 // (predictable for dev convenience; demo only).
 const demoAPIToken = "kvmc_demo0001.00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 
+// checkSeedMode refuses settings that ask for two things at once, before
+// anything is written.
+func checkSeedMode(getenv func(string) string) error {
+	if getenv("KVMC_VALIDATION_JSON") == "" {
+		return nil
+	}
+	for _, other := range []string{"KVMC_VALIDATION_CLEANUP", "KVM_CENTER_DEMO_MONGO_URL"} {
+		if getenv(other) != "" {
+			return fmt.Errorf("KVMC_VALIDATION_JSON and %s exclude each other", other)
+		}
+	}
+	return nil
+}
+
 func main() {
+	if err := checkSeedMode(os.Getenv); err != nil {
+		log.Fatal(err)
+	}
 	if output := os.Getenv("KVMC_VALIDATION_JSON"); output != "" {
 		if os.Getenv("KVMC_VALIDATION_FIXTURE") != "1" {
 			log.Fatal("JSON fixture export requires KVMC_VALIDATION_FIXTURE=1")

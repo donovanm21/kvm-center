@@ -279,6 +279,43 @@ out.chmod(0o755)
                 self.assertIn("-ldflags=-X main.GitSHA=" + "a" * 40, rows[-1])
 
 
+    def test_inherited_seed_controls_never_reach_the_seeder(self):
+        # The seeder is a recorder: the real one obeys these variables.
+        seeder = """#!/bin/sh
+printf '%s|%s\\n' "${KVMC_VALIDATION_JSON-unset}" "${KVMC_VALIDATION_CLEANUP-unset}" >> "$SEED_LOG"
+exit 9
+"""
+        for backend in ("mongo", "json"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                scripts, bindir = root / "scripts", root / "bin"
+                scripts.mkdir()
+                bindir.mkdir()
+                fixture = scripts / "run-browser-fixture.sh"
+                fixture.write_text((SCRIPT.parent / fixture.name).read_text())
+                (scripts / SCRIPT.name).write_text(SCRIPT.read_text())
+                (root / "seeder").write_text(seeder)
+                for path, body in ((scripts / "build-webui.sh", "exit 0"),
+                                   (bindir / "git", '[ "$1" = status ] || echo fixture'),
+                                   (bindir / "go", 'while [ "$1" != -o ]; do shift; done; cp "$SEEDER" "$2"; chmod +x "$2"')):
+                    path.write_text(f"#!/bin/sh\n{body}\n")
+                    path.chmod(0o755)
+                log = root / "seed.log"
+                env = dict(os.environ, PATH=str(bindir) + os.pathsep + os.environ["PATH"], TMPDIR=tmp,
+                           KVMC_TEST_BACKEND=backend, KVMC_TEST_MONGO_URI="mongodb://127.0.0.1:27017", KVMC_TEST_PORT="18989",
+                           SEEDER=str(root / "seeder"), SEED_LOG=str(log),
+                           KVMC_VALIDATION_JSON=str(root / "operator.json"), KVMC_VALIDATION_CLEANUP="1")
+                result = subprocess.run(["bash", str(fixture)], env=env, capture_output=True, text=True)
+                # The first seed fails, so only Mongo has something to clean up.
+                self.assertNotEqual(result.returncode, 0)
+                calls = [line.split("|") for line in log.read_text().splitlines()]
+                if backend == "mongo":
+                    self.assertEqual(calls, [["unset", "unset"], ["unset", "1"]], result.stderr)
+                else:
+                    self.assertEqual([(Path(target).parent.parent, cleanup) for target, cleanup in calls], [(root, "unset")], result.stderr)
+                    self.assertNotEqual(calls[0][0], str(root / "operator.json"))
+
+
 class PublicationTests(unittest.TestCase):
     def test_latest_exact_candidate_must_succeed(self):
         spec = importlib.util.spec_from_file_location("ci_success", SCRIPT.parent / "assert-ci-success.py")
