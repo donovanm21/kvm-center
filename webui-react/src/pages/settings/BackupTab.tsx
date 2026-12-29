@@ -9,6 +9,56 @@ import { useToast } from '@/hooks/useToast';
 // is unavailable until a backend-aware transactional recovery flow exists.
 // Keep all restore/restart mutations absent while the API is fail-closed.
 
+/**
+ * Asks for a backup in a hidden frame, so the browser saves the stream itself
+ * instead of the page holding the whole archive in memory. The frame loads a
+ * document only when the server refuses; when it sends a backup it sets a
+ * cookie named after the request.
+ */
+function requestBackup(): Promise<'started' | 'unconfirmed'> {
+  // Not randomUUID(), which plain HTTP pages do not have.
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const cookie = `kvmc_backup_${id}`;
+  const frame = document.createElement('iframe');
+  frame.style.display = 'none';
+  return new Promise<'started' | 'unconfirmed'>((resolve, reject) => {
+    const begun = Date.now();
+    const done = (settle: () => void) => {
+      clearInterval(timer);
+      frame.onload = null;
+      document.cookie = `${cookie}=; path=/; max-age=0`;
+      settle();
+    };
+    const started = () => document.cookie.split('; ').includes(`${cookie}=started`);
+    const timer = setInterval(() => {
+      if (started()) done(() => resolve('started'));
+      else if (Date.now() - begun > BACKUP_ANSWER_MS) done(() => resolve('unconfirmed'));
+    }, 250);
+    frame.onload = () => done(() => {
+      if (started()) return resolve('started');
+      reject(new Error(refusal(frame)));
+    });
+    frame.src = `/api/admin/backup?download=${id}`;
+    document.body.appendChild(frame);
+  }).finally(() => {
+    // Not at once: the browser may still be taking the download over.
+    setTimeout(() => frame.remove(), 60_000);
+  });
+}
+
+// Collecting the data comes before the first byte and can take a while.
+const BACKUP_ANSWER_MS = 120_000;
+
+function refusal(frame: HTMLIFrameElement): string {
+  try {
+    const { error } = JSON.parse(frame.contentDocument?.body.textContent ?? '');
+    if (error) return error;
+  } catch {
+    // Not readable: refused before the backup endpoint, or no connection.
+  }
+  return 'the server refused it or could not be reached. You may be signed out or lack the permission user.manage.';
+}
+
 interface BackupSchedule {
   enabled: boolean;
   every_hours?: number;
@@ -32,18 +82,15 @@ export function BackupTab() {
   const downloadBackup = async () => {
     setBusy(true);
     try {
-      // The endpoint streams a tar.gz with a Content-Disposition
-      // filename, so a plain anchor click does the right thing —
-      // no JSON wrapping needed.
-      const a = document.createElement('a');
-      a.href = '/api/admin/backup';
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      toast('success', 'Backup download started.');
+      if (await requestBackup() === 'started') {
+        toast('success', 'The server is sending the backup and your browser is saving it. Check the file before you rely on it.');
+      } else {
+        toast('info', 'No answer from the server yet. Look in your browser\'s downloads before you try again.');
+      }
+    } catch (e) {
+      toast('error', `No backup was downloaded: ${(e as Error).message}`);
     } finally {
-      setTimeout(() => setBusy(false), 1500);
+      setBusy(false);
     }
   };
 

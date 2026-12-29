@@ -40,6 +40,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"time"
 )
@@ -121,12 +122,19 @@ func (s *Store) ExportSnapshot() ([]byte, error) {
 
 // handleBackup streams a tar.gz of the store JSON + TLS material +
 // CA material + manifest. Gated on user.manage at route registration.
+var backupDownloadID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
 func handleBackup(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "GET / POST only")
 			return
 		}
+		// The Settings page requests this in a hidden frame of its own, to read
+		// the reason of a refusal; Safari applies the framing rules to
+		// downloads too.
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'")
 		u := userFromRequest(r)
 		storeBytes, err := store.ExportSnapshot()
 		if err != nil {
@@ -167,6 +175,11 @@ func handleBackup(store *Store) http.HandlerFunc {
 			manifest.CreatedAt.Format("20060102-150405"))
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		// A page cannot see that a download was accepted, so tell it with a
+		// short-lived cookie named after the ID it sent.
+		if id := r.URL.Query().Get("download"); backupDownloadID.MatchString(id) {
+			http.SetCookie(w, &http.Cookie{Name: "kvmc_backup_" + id, Value: "started", Path: "/", MaxAge: 120, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
+		}
 
 		gz := gzip.NewWriter(w)
 		tw := tar.NewWriter(gz)
