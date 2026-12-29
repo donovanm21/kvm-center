@@ -217,6 +217,11 @@ jobs:
           for try in 1 2 3; do
             timeout --kill-after=10 240 npx --no-install playwright install --with-deps chromium webkit && exit 0
             echo "::warning::Browser download failed or hung (try $try of 3)"
+            # apt-get runs as root, so timeout cannot stop it, and every further
+            # try would fail on its lock. What it has downloaded is kept.
+            sudo pkill -x apt-get || true
+            timeout 60 sh -c 'while pgrep -x "apt-get|dpkg"; do sleep 1; done' || true
+            sudo dpkg --configure -a || true
           done
           exit 1
       - name: Record disposable database version
