@@ -1,3 +1,4 @@
+import { InventoryStatus } from '@/components/InventoryStatus';
 import { VMTags } from '@/components/VMTags';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -31,8 +32,8 @@ export function MobileVMDetail() {
     <div className="m-screen" data-testid="mobile-vm-detail">
       <button type="button" className="m-back" onClick={() => nav('/m/vms')}>← VMs</button>
 
-      {vms.isLoading && <div className="m-placeholder">Loading…</div>}
-      {!vms.isLoading && !vm && <div className="m-error">VM not found.</div>}
+      <InventoryStatus label="VM inventory" query={vms} />
+      {vms.data !== undefined && !vms.isError && !vm && <div className="m-error">VM not found.</div>}
 
       {vm && (
         <>
