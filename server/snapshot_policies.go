@@ -179,19 +179,17 @@ func (s *Store) pruneSnapshots(ctx context.Context, p *models.SnapshotPolicy, ho
 	return nil
 }
 
-// lookupVMByUUID walks the store's vms map. Safe to call from the
-// scheduler without taking the write lock.
+// lookupVMByUUID returns copies of a VM and of its host, or nil. Safe to call
+// from the scheduler.
 func (s *Store) lookupVMByUUID(uuid string) (*models.VM, *models.Host) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for hostID, vms := range s.vms {
-		for _, v := range vms {
-			if strings.EqualFold(v.UUID, uuid) {
-				return v, s.hosts[hostID]
-			}
-		}
+	vm := s.vmByUUIDLocked(uuid)
+	if vm == nil || s.hosts[vm.HostID] == nil {
+		return nil, nil
 	}
-	return nil, nil
+	v, h := *vm, *s.hosts[vm.HostID]
+	return &v, &h
 }
 
 // agentSnapshotCommand posts a command to the agent the same way the
@@ -264,18 +262,29 @@ func (s *Store) ListSnapshotPolicies() []*models.SnapshotPolicy {
 	defer s.mu.RUnlock()
 	out := make([]*models.SnapshotPolicy, 0, len(s.snapshotPolicies))
 	for _, p := range s.snapshotPolicies {
-		out = append(out, p)
+		cp := *p
+		out = append(out, &cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
-func (s *Store) CreateSnapshotPolicy(p *models.SnapshotPolicy) error {
+func checkSnapshotPolicy(p *models.SnapshotPolicy) error {
 	if p.Name == "" {
 		return fmt.Errorf("name required")
 	}
 	if p.EveryMinutes <= 0 {
 		return fmt.Errorf("every_minutes must be > 0")
+	}
+	if p.RetentionKeep < 0 {
+		return fmt.Errorf("retention_keep must not be negative")
+	}
+	return nil
+}
+
+func (s *Store) CreateSnapshotPolicy(p *models.SnapshotPolicy) error {
+	if err := checkSnapshotPolicy(p); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	if p.ID == "" {
@@ -284,7 +293,8 @@ func (s *Store) CreateSnapshotPolicy(p *models.SnapshotPolicy) error {
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now().UTC()
 	}
-	s.snapshotPolicies[p.ID] = p
+	stored := *p
+	s.snapshotPolicies[p.ID] = &stored
 	s.mu.Unlock()
 	s.AsyncSave()
 	return nil
@@ -297,10 +307,16 @@ func (s *Store) UpdateSnapshotPolicy(id string, mutate func(*models.SnapshotPoli
 		s.mu.Unlock()
 		return fmt.Errorf("policy not found")
 	}
-	if err := mutate(p); err != nil {
+	next := *p
+	err := mutate(&next)
+	if err == nil && checkSnapshotPolicy(p) == nil { // one that was wrong before can still be disabled
+		err = checkSnapshotPolicy(&next)
+	}
+	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
+	*p = next
 	s.mu.Unlock()
 	s.AsyncSave()
 	return nil

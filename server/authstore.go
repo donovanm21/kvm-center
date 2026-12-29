@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -246,19 +247,19 @@ func (s *Store) SetGroupMembers(groupID string, userIDs []string) (added, remove
 			u.GroupIDs = append(u.GroupIDs, groupID)
 			added = append(added, uid)
 		} else if !shouldBeMember && isMember {
-			filtered := u.GroupIDs[:0]
-			for _, gid := range u.GroupIDs {
-				if gid != groupID {
-					filtered = append(filtered, gid)
-				}
-			}
-			u.GroupIDs = filtered
+			u.GroupIDs = without(u.GroupIDs, groupID)
 			removed = append(removed, uid)
 		}
 	}
 	sort.Strings(added)
 	sort.Strings(removed)
 	return added, removed, nil
+}
+
+// without returns ids without id. The list itself stays as it is: copies of the
+// user or group that are in use elsewhere share it.
+func without(ids []string, id string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(other string) bool { return other == id })
 }
 
 func (s *Store) DeleteGroup(id string) error {
@@ -270,13 +271,7 @@ func (s *Store) DeleteGroup(id string) error {
 	delete(s.groups, id)
 	// Remove this group from any users' membership lists.
 	for _, u := range s.users {
-		filtered := u.GroupIDs[:0]
-		for _, gid := range u.GroupIDs {
-			if gid != id {
-				filtered = append(filtered, gid)
-			}
-		}
-		u.GroupIDs = filtered
+		u.GroupIDs = without(u.GroupIDs, id)
 	}
 	return nil
 }
@@ -348,22 +343,10 @@ func (s *Store) DeleteRole(id string) error {
 	delete(s.roles, id)
 	// Remove from any users / groups referencing it.
 	for _, u := range s.users {
-		filtered := u.RoleIDs[:0]
-		for _, rid := range u.RoleIDs {
-			if rid != id {
-				filtered = append(filtered, rid)
-			}
-		}
-		u.RoleIDs = filtered
+		u.RoleIDs = without(u.RoleIDs, id)
 	}
 	for _, g := range s.groups {
-		filtered := g.RoleIDs[:0]
-		for _, rid := range g.RoleIDs {
-			if rid != id {
-				filtered = append(filtered, rid)
-			}
-		}
-		g.RoleIDs = filtered
+		g.RoleIDs = without(g.RoleIDs, id)
 	}
 	return nil
 }
