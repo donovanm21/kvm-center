@@ -297,7 +297,11 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("vm-create: virt-install %s", strings.Join(args, " "))
 
-	out, err := exec.Command("virt-install", args...).CombinedOutput()
+	cmd := exec.Command("virt-install", args...)
+	// Without an OS variant it looks for one on the install medium. From version
+	// 4 on it refuses when it finds none, unless told to go on with generic settings.
+	cmd.Env = append(os.Environ(), "VIRTINSTALL_OSINFO_DISABLE_REQUIRE=1")
+	out, err := cmd.CombinedOutput()
 	output := strings.TrimSpace(string(out))
 
 	if err != nil {

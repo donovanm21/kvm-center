@@ -35,7 +35,10 @@ dumpxml) cat "` + dir + `/vm.xml" ;;
 define) cp "$2" "` + dir + `/vm.xml"; echo "virsh $*" >>"` + log + `" ;;
 *) echo "virsh $*" >>"` + log + `" ;;
 esac`,
-		"virt-install": `echo "virt-install $*" >>"` + log + `"`,
+		// As from version 4 on.
+		"virt-install": `case "$*" in *--os-variant*) ;; *) [ "$VIRTINSTALL_OSINFO_DISABLE_REQUIRE" = 1 ] ||
+  { echo "ERROR --osinfo/--os-variant OS name is required, but no value was set or detected."; exit 1; } ;; esac
+echo "virt-install $*" >>"` + log + `"`,
 		// Every image states its own qemu-img output.
 		"qemu-img": `for a; do image=$a; done; cat "$image"`,
 	} {
