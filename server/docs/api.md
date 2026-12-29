@@ -302,6 +302,12 @@ List issued certs with revocation state.
 ### `POST /api/ca/hypervisors/<host>/revoke`
 Mark a cert revoked. Body: `{"reason": "…"}`.
 
+### `POST /api/admin/agent-secret/rotate`
+Requires `user.manage`. Replaces the shared secret that signs commands
+and console tokens. Returns `409` with `uncertified_hosts` if any host
+hasn't reported with its certificate since the server started; those
+hosts would stop accepting commands. `?force=1` rotates anyway.
+
 ## Grants (v5.11+)
 
 ### `GET /api/migrations/grant-pubkey`

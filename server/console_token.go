@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -25,7 +25,8 @@ import (
 // valid signature, exp > now, and a fresh nonce.
 //
 // Secret distribution: server generates once, persists in the store,
-// and ships to agents inside telemetry replies.
+// and ships to agents inside replies to certified telemetry only (see
+// telemetry_identity.go).
 
 const consoleTokenTTL = 5 * time.Minute
 
@@ -37,30 +38,45 @@ func (s *Store) GetOrCreateConsoleSecret() string {
 	if s.consoleSecret != "" {
 		return s.consoleSecret
 	}
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
+	secret, err := newConsoleSecret()
+	if err != nil {
 		// Cannot realistically happen on any supported OS; if it does,
 		// the entropy source is broken and we can't safely mint console
 		// tokens. Fatalf hard-stops the process — better an obvious
 		// crash at boot than silently serving unsigned consoles.
 		log.Fatalf("console-secret: rand.Read failed (entropy broken): %v", err)
 	}
-	s.consoleSecret = hex.EncodeToString(buf)
+	s.consoleSecret = secret
 	s.AsyncSave()
 	return s.consoleSecret
+}
+
+func newConsoleSecret() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
 }
 
 // SignConsoleToken mints a 5-minute token authorising the given VM on
 // the given host. Called from the /api/vms/console-token handler after
 // RBAC has confirmed the user carries vm.console.
-func (s *Store) SignConsoleToken(hostID, vmName string) (token string, expUnix int64, nonce string) {
-	secret := s.GetOrCreateConsoleSecret()
+//
+// Command signatures use the same key over "host|METHOD|PATH|exp|nonce"
+// (internal/agentauth), so a "|" in either name could turn a console token
+// into a valid command signature. Such names are refused.
+func (s *Store) SignConsoleToken(hostID, vmName string) (token string, expUnix int64, nonce string, err error) {
+	if strings.Contains(hostID, "|") || strings.Contains(vmName, "|") {
+		return "", 0, "", errors.New(`host and VM names must not contain "|"`)
+	}
+	secret := s.agentSigningSecret()
 	expUnix = time.Now().Add(consoleTokenTTL).Unix()
 	nb := make([]byte, 12)
 	_, _ = rand.Read(nb)
 	nonce = base64.RawURLEncoding.EncodeToString(nb)
 	mac := hmacDigest(secret, hostID, vmName, expUnix, nonce)
-	return mac, expUnix, nonce
+	return mac, expUnix, nonce, nil
 }
 
 // hmacDigest is the shared signing routine used by both the server
@@ -102,7 +118,11 @@ func handleConsoleToken(store *Store) http.HandlerFunc {
 		if port == 0 {
 			port = 8081
 		}
-		token, exp, nonce := store.SignConsoleToken(hostID, vmName)
+		token, exp, nonce, err := store.SignConsoleToken(hostID, vmName)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		// (vm.console audit lives on handleConsolePage now — see
 		// console_proxy.go. Keeping that call avoids double events
 		// when the SPA still hits this legacy token endpoint.)
@@ -129,14 +149,3 @@ func encodeConsoleTokenParams(token string, exp int64, nonce string) string {
 	v.Set("nonce", nonce)
 	return v.Encode()
 }
-
-// Wire the shared secret into every telemetry reply so agents pick it
-// up and cache it. Consumed by handleTelemetry — see handlers.go.
-func telemetrySecretField(store *Store) json.RawMessage {
-	b, _ := json.Marshal(store.GetOrCreateConsoleSecret())
-	return b
-}
-
-// Ensure strings import is actually referenced (keeps linters happy if
-// the file ever loses its strings usage during refactors).
-var _ = strings.ToLower

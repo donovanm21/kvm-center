@@ -52,6 +52,9 @@ services:
       KVM_CENTER_MONGO_DB: kvm-center-demo
       KVM_CENTER_DISABLE_HTTP: "1"
       KVM_CENTER_TLS_ADDR: ":8190"
+      # Synthetic agents have no enrolment certificate. Never set this on a
+      # server that manages real hosts.
+      KVM_CENTER_ALLOW_UNENROLLED_AGENTS: "1"
     depends_on:
       - kvm-center-demo-mongo
     volumes:

@@ -220,6 +220,8 @@ func startAcceptance(t *testing.T, binary, root string, b Backend, token string,
 			p.cmd.Env = append(p.cmd.Env, v)
 		}
 	}
+	// Started with -no-tls, so synthetic hosts can't present a certificate.
+	p.cmd.Env = append(p.cmd.Env, "KVM_CENTER_ALLOW_UNENROLLED_AGENTS=1")
 	log, err := os.Create(filepath.Join(root, "process.log"))
 	if err != nil {
 		t.Fatal(err)

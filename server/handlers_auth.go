@@ -723,8 +723,8 @@ func handleRoleUpdate(store *Store) http.HandlerFunc {
 
 // ── Middleware ─────────────────────────────────────────────────────
 
-// Paths that don't require authentication. Agents (telemetry/guest-telemetry)
-// are allowed through so the fleet keeps reporting even before an admin logs in.
+// Paths that don't require a user session. /api/telemetry authenticates the
+// agent itself (see telemetry_identity.go).
 var publicAPIPrefixes = []string{
 	"/api/auth/status",
 	"/api/auth/register",

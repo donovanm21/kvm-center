@@ -114,7 +114,11 @@ func handleConsoleWSProxy(store *Store) http.HandlerFunc {
 		if port == 0 {
 			port = 8081
 		}
-		token, exp, nonce := store.SignConsoleToken(hostID, vmName)
+		token, exp, nonce, err := store.SignConsoleToken(hostID, vmName)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 
 		// Step 1: upgrade the browser connection. Honour the "binary"
 		// subprotocol noVNC asks for; the agent will too when we dial.

@@ -415,6 +415,18 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 			}
 		}
 	}
+	// Agents reporting without their enrolment certificate.
+	for _, h := range store.GetHosts() {
+		if h == nil || h.Status != models.HostOnline || !store.telemetryUncertified(h.ID) {
+			continue
+		}
+		probs = append(probs, HealthProblem{
+			Severity: "amber",
+			Source:   "hypervisors",
+			Resource: "host/" + h.ID,
+			Summary:  "Agent reports without a valid enrolment certificate; upgrade the agent, or re-enrol the host",
+		})
+	}
 	// Stuck migrations (running > 90 min).
 	for _, m := range store.GetMigrations() {
 		if m == nil || m.Status != "running" {

@@ -24,6 +24,8 @@ order: 80
 | `enrollment token invalid or expired` | Tokens are one-time and live 10 min in memory. Mint a fresh one. |
 | Hypervisor doesn't show the mTLS pill | Cert exists but `hypervisor_certs.<hostid>` Host ID doesn't match. Check that you enrolled with the FQDN that matches the `_id` in `db.hosts`. |
 | Binary download fails from a hypervisor | v5.24+ serves binaries at `https://<server>:8190/downloads/*` — install snippets pass `curl -k` to tolerate the default self-signed cert. Make sure 8190/tcp is reachable from the hypervisor's management VLAN. |
+| Agent log shows `telemetry: server returned 403` | The server couldn't match the report to an enrolled host. The message says why. Upgrade the agent, or re-run `install.sh` to enrol the host again. If agents connect through a proxy that terminates TLS, connect them directly instead. |
+| System Health: `Agent reports without a valid enrolment certificate` | The agent is too old to send its certificate, or the certificate is missing, expired, revoked, or issued for a different host ID. Upgrade the agent first; if the message stays, re-enrol the host. |
 
 ## Auth
 

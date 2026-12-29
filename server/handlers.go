@@ -69,6 +69,14 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 			return
 		}
 
+		certified, err := store.admitTelemetry(&payload, store.certifiedAgentHost(r))
+		if err != nil {
+			if shouldLogTelemetry("refused|" + payload.IP) {
+				log.Printf("telemetry: refused report for host=%q from %s: %v", payload.HostID, payload.IP, err)
+			}
+			writeError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		if err := store.ApplyTelemetry(&payload); err != nil {
 			writeError(w, http.StatusConflict, err.Error())
 			return
@@ -82,19 +90,23 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 				payload.IP, payload.HostID, len(payload.VMs), payload.CPUUsage, payload.MemUsage)
 		}
 
-		// Gossip the shared console-token secret so agents can verify
-		// signatures minted by /api/vms/console-token. Ships on every
-		// reply so a rotating secret (future feature) propagates
-		// automatically within one telemetry tick.
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":         "ok",
-			"console_secret": store.GetOrCreateConsoleSecret(),
+		reply := map[string]any{
+			"status": "ok",
 			// command_auth signals that this server signs its command
 			// requests (C1, internal/agentauth). Agents begin enforcing
 			// signatures only once they see this true, so an old/unsigning
 			// server can't lock the fleet out. Honors the kill-switch.
+			// Sent to uncertified agents too: they read a missing field as
+			// false and would go back to accepting unsigned commands.
 			"command_auth": !commandAuthDisabled(),
-		})
+		}
+		if certified {
+			// The key that signs commands and console tokens. Ships on
+			// every certified reply so a rotation propagates within one
+			// telemetry tick.
+			reply["console_secret"] = store.GetOrCreateConsoleSecret()
+		}
+		writeJSON(w, http.StatusOK, reply)
 	}
 }
 

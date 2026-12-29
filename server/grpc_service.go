@@ -355,7 +355,10 @@ func (s *agentGRPCServer) OpenConsoleSession(ctx context.Context, req *agentpb.C
 	if req == nil || req.GetHostId() == "" || req.GetVmName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "host_id + vm_name required")
 	}
-	token, exp, nonce := s.store.SignConsoleToken(req.GetHostId(), req.GetVmName())
+	token, exp, nonce, err := s.store.SignConsoleToken(req.GetHostId(), req.GetVmName())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	wsURL := "/api/console-ws/" + req.GetHostId() + "/" + req.GetVmName()
 	return &agentpb.ConsoleResponse{
 		WsUrl:     wsURL,

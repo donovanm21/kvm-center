@@ -206,6 +206,7 @@ func initHTTPClient(serverURL string) {
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 		return
 	}
+	telemetryClient = newTelemetryClient(agentClientCert)
 	tlsCfg := agentServerTLSConfig()
 	httpClient = &http.Client{
 		Timeout:   10 * time.Second,
@@ -237,7 +238,7 @@ func sendTelemetry(serverURL string, agentPort int) {
 	}
 
 	url := serverURL + "/api/telemetry"
-	resp, err := httpClient.Post(url, "application/json", bytes.NewReader(data))
+	resp, err := postTelemetry(url, data)
 	if err != nil {
 		log.Printf("telemetry: send failed: %v", err)
 		return
@@ -245,7 +246,8 @@ func sendTelemetry(serverURL string, agentPort int) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("telemetry: server returned %d", resp.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		log.Printf("telemetry: server returned %d: %s", resp.StatusCode, bytes.TrimSpace(msg))
 		return
 	}
 	// Server ships the console-token secret on every reply so a key

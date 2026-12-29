@@ -159,6 +159,13 @@ type Store struct {
 	// consoleSecret is loaded from the JSON store and re-persisted on
 	// first access; see GetOrCreateConsoleSecret in console_token.go.
 	consoleSecret string
+	// consoleSecretPrev is the outgoing secret after a rotation, in memory
+	// only; see agentSigningSecret in telemetry_identity.go.
+	consoleSecretPrev    string
+	consoleSecretRotated time.Time
+	// telemetryIdentity maps a host_id to the certificate host_id its latest
+	// accepted report proved, or "" if it had none. In memory only.
+	telemetryIdentity map[string]string
 	// backupSchedule (v5.43.0): operator-configured periodic backup.
 	// Nil when disabled. See backup_scheduler.go for the worker.
 	backupSchedule *models.BackupSchedule

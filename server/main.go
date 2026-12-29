@@ -419,6 +419,7 @@ func main() {
 	// Grant-signer rotation (v5.32.21, Tier S #9). Admin-only. Agents
 	// pick up the new pubkey + grace window on next /grant-pubkey
 	// fetch (on-demand when they encounter an unknown signature).
+	mux.Handle("/api/admin/agent-secret/rotate", demoBlock403(requirePerm(store, "user.manage", handleAgentSecretRotate(store))))
 	mux.Handle("/api/admin/grant-signer/rotate", demoBlock403(requirePerm(store, "user.manage", http.HandlerFunc(handleGrantSignerRotate(store, grantSigner)))))
 	// Virsh reconcile (v5.32.21, Tier S #1). Triggers an immediate
 	// agent telemetry refresh and returns a diff of what changed.
