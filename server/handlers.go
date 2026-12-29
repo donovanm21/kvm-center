@@ -604,26 +604,9 @@ func handleCommand(store *Store) http.HandlerFunc {
 		if u != nil {
 			actorID = u.ID
 		}
-		// v5.48.1 (PR-3c): refuse a second mutating action on the
-		// same VM while one is still in flight. Same request_id
-		// (idempotent retry) is allowed through to the Record call
-		// below where the cache short-circuits replay; only a
-		// genuinely-different request_id targeting the same VM
-		// triggers 409 Conflict. Skip when both UUID and name are
-		// empty (some commands operate fleet-wide rather than on a
-		// specific VM and shouldn't gate each other).
-		if conflict := findInflightConflict(store.commandLog, action, req.VMUUID, req.VMName, req.RequestID); conflict != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"error":                  "another action is already in flight for this target",
-				"conflicting_request_id": conflict.RequestID,
-				"conflicting_action":     conflict.Action,
-				"submitted_at":           conflict.SubmittedAt,
-			})
-			return
-		}
-		existing, replay := store.commandLog.Record(&models.CommandLogEntry{
+		// v5.48.1 (PR-3c): a second mutating action on the same VM is
+		// refused while one is still in flight.
+		existing, replay, conflict := store.commandLog.Admit(&models.CommandLogEntry{
 			RequestID:   req.RequestID,
 			Action:      action,
 			HostID:      req.HostID,
@@ -634,6 +617,17 @@ func handleCommand(store *Store) http.HandlerFunc {
 			SubmittedAt: time.Now(),
 			Outcome:     "pending",
 		})
+		if conflict != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error":                  "another action is already in flight for this target",
+				"conflicting_request_id": conflict.RequestID,
+				"conflicting_action":     conflict.Action,
+				"submitted_at":           conflict.SubmittedAt,
+			})
+			return
+		}
 		if replay && !sameCommand(existing, action, actorID, req, asked) {
 			auditMessage = "request_id was already used for another command"
 			writeError(w, http.StatusConflict, auditMessage)
@@ -689,6 +683,17 @@ func handleCommand(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusConflict, msg)
 		}
 
+		if !replay && action != "CLOSE_VM_COMMANDS" {
+			name := req.VMName
+			if vm := store.GetVMByUUID(req.VMUUID); name == "" && vm != nil {
+				name = vm.Name
+			}
+			if m := store.migrationOf(req.HostID, name); m != nil {
+				refuse(beingMigrated(m))
+				return
+			}
+		}
+
 		// Do not reinterpret completed replays or overwrite an uncertain pending
 		// outcome when telemetry changes. New live requests must pass admission;
 		// the agent revalidates native state when execution actually begins.
@@ -735,27 +740,6 @@ func handleCommand(store *Store) http.HandlerFunc {
 				refuse("destination host " + destHost + " is in maintenance mode — pick a different target")
 				return
 			}
-			// Guard against piling up concurrent migrations on the same
-			// source or destination host. The agent serialises offline
-			// migrations internally (only one /migrate-status slot), and
-			// live migrations stack but quickly thrash bandwidth + CPU.
-			// Reject early with a clear message rather than letting the
-			// agent fail mid-flight.
-			for _, m := range store.GetMigrations() {
-				if m.Status != "running" {
-					continue
-				}
-				if m.SourceHost == req.HostID {
-					refuse(fmt.Sprintf("a migration is already in progress on source host %s (vm=%s, phase=%s) — wait for it to finish before starting another",
-						req.HostID, m.VMName, m.Phase))
-					return
-				}
-				if destHost != "" && m.DestHost == destHost {
-					refuse(fmt.Sprintf("a migration is already in progress targeting %s (vm=%s, phase=%s) — wait for it to finish before starting another",
-						destHost, m.VMName, m.Phase))
-					return
-				}
-			}
 			// v5.11.4: both live and offline honour the server's auto-
 			// selected transport (or the operator's pin). Legacy
 			// behaviour was "offline always ssh" but offline now
@@ -765,7 +749,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 			if transport == "" {
 				transport = "ssh"
 			}
-			migRec = &models.MigrationRecord{
+			rec := &models.MigrationRecord{
 				RequestID:  req.RequestID,
 				ID:         fmt.Sprintf("%s-%d", req.VMName, time.Now().UnixNano()),
 				VMName:     req.VMName,
@@ -778,7 +762,11 @@ func handleCommand(store *Store) http.HandlerFunc {
 				Phase:      "starting",
 				Progress:   0,
 			}
-			store.AddMigration(migRec)
+			if err := store.startMigration(rec); err != nil {
+				refuse(err.Error())
+				return
+			}
+			migRec = rec
 			// v5.29.0: hand the agent the server-generated migration_id so
 			// it can open a gRPC StreamMigrationProgress stream and push
 			// phase/progress frames in real time. Without this the agent

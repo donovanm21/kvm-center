@@ -114,6 +114,10 @@ func (s *Store) runOneSnapshotPolicy(ctx context.Context, p *models.SnapshotPoli
 			errs = append(errs, "vm "+vm.Name+" skipped (state="+string(vm.State)+")")
 			continue
 		}
+		if m := s.migrationOf(host.ID, vm.Name); m != nil {
+			errs = append(errs, "vm "+vm.Name+" skipped ("+beingMigrated(m)+")")
+			continue
+		}
 		name := snapshotName(p.ID, now)
 		if err := s.agentSnapshotCommand(ctx, host, vm, "SNAPSHOT", map[string]string{"name": name}); err != nil {
 			errs = append(errs, vm.Name+": "+err.Error())
@@ -215,8 +219,9 @@ func (s *Store) agentSnapshotCommand(ctx context.Context, host *models.Host, vm 
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("agent %s returned %d", action, resp.StatusCode)
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if refusal := agentRefusal(resp.StatusCode, answer); refusal != "" {
+		return fmt.Errorf("%s: %s", action, refusal)
 	}
 	return nil
 }

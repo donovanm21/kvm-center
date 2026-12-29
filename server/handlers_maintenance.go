@@ -244,6 +244,9 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	if agentAddr == "" {
 		return errors.New("source host has no agent address")
 	}
+	if e := store.commandLog.Inflight(sourceID, vm.UUID, vm.Name); e != nil {
+		return errors.New("another action is in flight for this VM: " + e.Action)
+	}
 	action := "MIGRATE"
 	if mode == "offline" {
 		action = "OFFLINE_MIGRATE"

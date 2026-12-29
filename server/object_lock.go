@@ -15,47 +15,96 @@ package main
 // message + the conflicting task's progress.
 
 import (
+	"fmt"
 	"strings"
 
 	"kvm-center/internal/models"
 )
 
-// findInflightConflict scans the command log for a pending entry
-// targeting the same VM. Returns nil if none, or the conflicting
-// entry to surface in the 409 response.
-//
-// The current request's own request_id is excluded so an
-// idempotent retry isn't flagged as a self-conflict.
-func findInflightConflict(log *CommandLog, action, vmUUID, vmName, ownRequestID string) *models.CommandLogEntry {
-	if log == nil {
-		return nil
+// Admit records a command unless another one is pending for the same VM, which
+// is then returned as conflict and nothing is recorded. Both happen in one
+// step, so of two commands that arrive together only one is accepted. A
+// request_id that is known already is a retry and never a conflict.
+func (l *CommandLog) Admit(entry *models.CommandLogEntry) (existing *models.CommandLogEntry, replay bool, conflict *models.CommandLogEntry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, known := l.entries[entry.RequestID]; !known {
+		if conflict = l.inflightLocked(entry); conflict != nil {
+			return nil, false, conflict
+		}
 	}
-	if vmUUID == "" && vmName == "" {
-		return nil
-	}
-	uuidLower := strings.ToLower(vmUUID)
-	for _, e := range log.List(0) {
-		if e.RequestID == ownRequestID {
-			continue
+	existing, replay = l.recordLocked(entry)
+	return existing, replay, nil
+}
+
+// Inflight returns the pending command for a VM, or nil.
+func (l *CommandLog) Inflight(hostID, vmUUID, vmName string) *models.CommandLogEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inflightLocked(&models.CommandLogEntry{HostID: hostID, VMUUID: vmUUID, VMName: vmName})
+}
+
+func (l *CommandLog) inflightLocked(entry *models.CommandLogEntry) *models.CommandLogEntry {
+	for _, e := range l.entries {
+		if e.Outcome == "pending" && sameTarget(e, entry) {
+			cp := *e
+			return &cp
 		}
-		if e.Outcome != "pending" {
-			continue
-		}
-		if !sameTarget(e, uuidLower, vmName) {
-			continue
-		}
-		_ = action // future: per-action conflict matrix; today any pending wins
-		return e
 	}
 	return nil
 }
 
-func sameTarget(e *models.CommandLogEntry, uuidLower, vmName string) bool {
-	if uuidLower != "" && strings.ToLower(e.VMUUID) == uuidLower {
-		return true
+// sameTarget compares UUIDs. Only a command without one is matched by name,
+// and then on the same host: VMs on two hosts can have the same name.
+func sameTarget(a, b *models.CommandLogEntry) bool {
+	if a.VMUUID != "" && b.VMUUID != "" {
+		return strings.EqualFold(a.VMUUID, b.VMUUID)
 	}
-	if vmName != "" && e.VMName == vmName {
-		return true
+	return a.VMName != "" && a.VMName == b.VMName && strings.EqualFold(a.HostID, b.HostID)
+}
+
+// migrationOf returns the running migration of a VM, seen from either of its
+// hosts, or nil. An offline migration has no pending command: the agent
+// answers when it begins. Those of a drain have no command at all.
+func (s *Store) migrationOf(hostID, vmName string) *models.MigrationRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, m := range s.migrations {
+		if m != nil && m.VMName == vmName && !isTerminalMigration(m.Status) &&
+			(strings.EqualFold(m.SourceHost, hostID) || strings.EqualFold(m.DestHost, hostID)) {
+			cp := *m
+			return &cp
+		}
 	}
-	return false
+	return nil
+}
+
+func beingMigrated(m *models.MigrationRecord) string {
+	return fmt.Sprintf("%s is being migrated from %s to %s; wait for the end of the migration or cancel it", m.VMName, m.SourceHost, m.DestHost)
+}
+
+// startMigration adds the record of a migration unless one is running from the
+// same source or to the same destination. The agent handles one offline
+// migration at a time, and live ones slow each other down.
+func (s *Store) startMigration(rec *models.MigrationRecord) error {
+	s.mu.Lock()
+	for _, m := range s.migrations {
+		if m == nil || m.Status != "running" {
+			continue
+		}
+		where := ""
+		if m.SourceHost == rec.SourceHost {
+			where = "on source host " + rec.SourceHost
+		} else if rec.DestHost != "" && m.DestHost == rec.DestHost {
+			where = "targeting " + rec.DestHost
+		}
+		if where != "" {
+			s.mu.Unlock()
+			return fmt.Errorf("a migration is already in progress %s (vm=%s, phase=%s) — wait for it to finish before starting another", where, m.VMName, m.Phase)
+		}
+	}
+	s.addMigrationLocked(rec)
+	s.mu.Unlock()
+	s.hub.Publish(EventMigration, map[string]any{"id": rec.ID, "status": rec.Status})
+	return nil
 }

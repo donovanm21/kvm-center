@@ -80,6 +80,10 @@ func NewCommandLog() *CommandLog {
 func (l *CommandLog) Record(entry *models.CommandLogEntry) (*models.CommandLogEntry, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.recordLocked(entry)
+}
+
+func (l *CommandLog) recordLocked(entry *models.CommandLogEntry) (*models.CommandLogEntry, bool) {
 	if existing, ok := l.entries[entry.RequestID]; ok {
 		snapshot := *existing
 		snapshot.Params = maps.Clone(existing.Params)
