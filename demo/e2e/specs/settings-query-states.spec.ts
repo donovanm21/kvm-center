@@ -8,7 +8,7 @@ import { holdAnswers, mockGet, refreshQueries } from './_queries';
 for (const tab of [
   { path: '/settings/metrics', api: '**/api/settings/metrics', save: 'Save settings', field: 'https://influx.example.com:8086',
     json: { enabled: false, url: 'https://influx.fixture' } },
-  { path: '/settings/notifications', api: '**/api/settings/notifications', save: /^Save/, field: 'smtp.example.com',
+  { path: '/settings/notifications', api: '**/api/settings/notifications', save: 'Save settings', field: 'smtp.example.com',
     json: { config: { channels: [], event_types: {}, smtp_host: 'smtp.fixture' }, all_types: ['host.offline'] } },
 ]) {
   test(`${tab.path} reports a failed load and recovers`, async ({ page }) => {
