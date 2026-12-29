@@ -5,6 +5,7 @@ import { apiGet, apiPut } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
+import { randomID } from '@/utils/id';
 
 // Settings → Backup tab. Download and schedule backups here. Online restore
 // is unavailable until a backend-aware transactional recovery flow exists.
@@ -17,8 +18,7 @@ import { useToast } from '@/hooks/useToast';
  * cookie named after the request.
  */
 function requestBackup(): Promise<'started' | 'unconfirmed'> {
-  // Not randomUUID(), which plain HTTP pages do not have.
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const id = randomID();
   const cookie = `kvmc_backup_${id}`;
   const frame = document.createElement('iframe');
   frame.style.display = 'none';

@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/useToast';
 import { lockTitleFor, useDedupedVMs, useVMLocks } from '@/hooks/useVMLocks';
 import type { VM } from '@/types';
 import { qk } from '@/queryKeys';
+import { randomID } from '@/utils/id';
 
 type KVMToolsSortKey = 'name' | 'host_id' | 'state' | 'kvm_tools_version' | 'status';
 
@@ -130,7 +131,7 @@ export function KVMTools() {
       // The server takes at most 32 VMs in a request.
       for (let i = 0; i < uuids.length; i += 32) {
         const batch = uuids.slice(i, i + 32);
-        await apiPost('/api/kvm-tools/update', { request_id: crypto.randomUUID(), uuids: batch });
+        await apiPost('/api/kvm-tools/update', { request_id: randomID(), uuids: batch });
         // Drop them from the local selection now that they're queued.
         setSelected((cur) => {
           const next = new Set(cur);
