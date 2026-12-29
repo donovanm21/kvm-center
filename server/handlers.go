@@ -589,11 +589,10 @@ func handleCommand(store *Store) http.HandlerFunc {
 			if req.Params["migration_transport"] == "tls" {
 				log.Printf("migration(%s): %s → %s using qemu+tls://", modeLabel, req.HostID, destHostID)
 			}
-			// Mint a signed grant whenever the transport is mTLS,
-			// regardless of live/offline. Source agent forwards it
-			// pre-migration; dest agent records it so the libvirt
-			// hook can enforce.
-			if req.Params["migration_transport"] == "tls" && serverGrantSigner != nil && destHostID != "" {
+			// The source agent forwards the grant before the migration; the
+			// destination agent records it for its libvirt hook, which
+			// refuses every live migration without one, over SSH as well.
+			if needsGrant(action, req.Params) && serverGrantSigner != nil && destHostID != "" {
 				envelope, grant, gerr := serverGrantSigner.Issue(req.HostID, destHostID, req.VMUUID, req.VMName, modeLabel)
 				if gerr != nil {
 					log.Printf("grants: issue failed for %s→%s vm=%s: %v", req.HostID, destHostID, req.VMName, gerr)
@@ -1023,6 +1022,12 @@ func migrationTransport(store *Store, source, destination string) string {
 		return "tls"
 	}
 	return "ssh"
+}
+
+// needsGrant is false only for an offline migration over SSH: that copies the
+// disks itself, so the libvirt hook of the destination is not asked.
+func needsGrant(action string, params map[string]string) bool {
+	return action == "MIGRATE" || params["migration_transport"] == "tls"
 }
 
 // finalizeMigration stamps a record as complete or failed and

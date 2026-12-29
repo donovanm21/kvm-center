@@ -62,6 +62,24 @@ func TestLiveMigrationExecutionChecks(t *testing.T) {
 		})
 	}
 }
+
+// The hook of the destination asks for the grant whatever the transport is.
+func TestLiveMigrationOverSSHForwardsTheGrant(t *testing.T) {
+	prior := sshStrictMode.Load()
+	t.Cleanup(func() { setSSHStrict(prior) })
+	for _, refused := range []error{nil, errors.New("synthetic")} {
+		grant, migrated := "", false
+		w := httptest.NewRecorder()
+		handleMigrateWithChecks(w, models.CommandRequest{Action: "MIGRATE", Params: map[string]string{"destination": "192.0.2.20", "migration_transport": "ssh", "grant": "synthetic-grant"}}, "fixture-vm",
+			func(context.Context, string) (string, error) { return "running", nil },
+			func(_, g string) error { grant = g; return refused },
+			func([]string, string, string, string) ([]byte, error) { migrated = true; return nil, nil })
+		if w.Code != 200 || grant != "synthetic-grant" || !migrated {
+			t.Errorf("%v: status=%d grant=%q migrated=%v body=%s", refused, w.Code, grant, migrated, w.Body)
+		}
+	}
+}
+
 func TestLiveMigrationRechecksAfterDispatchWaitAndCachesRejection(t *testing.T) {
 	resetOutcomes(t)
 	withOpsStore(t)
@@ -106,8 +124,9 @@ func TestLiveMigrationRechecksAfterDispatchWaitAndCachesRejection(t *testing.T) 
 // The errors are those of libvirt 11.10.
 func TestLiveMigrationFailureSaysWhatToDo(t *testing.T) {
 	for msg, want := range map[string]string{
-		"error: Storage pool not found: no storage pool with matching target path '/srv/vms'": "The destination has no storage pool for /srv/vms. Create one",
-		"error: Unsafe migration: Migration without shared storage is unsafe":                 "Turn on copying the storage",
+		"error: Storage pool not found: no storage pool with matching target path '/srv/vms'":                                                              "The destination has no storage pool for /srv/vms. Create one",
+		"error: Hook script execution failed: internal error: Child process (/etc/libvirt/hooks/qemu fixture-vm migrate begin -) unexpected exit status 1": "The migration hook of the destination refused",
+		"error: Unsafe migration: Migration without shared storage is unsafe":                                                                              "Turn on copying the storage",
 		"error: something else": "error: something else",
 	} {
 		if got := explainLiveFailure(msg); !strings.Contains(got, want) || !strings.Contains(got, msg) {

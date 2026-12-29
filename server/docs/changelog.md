@@ -151,6 +151,7 @@ history for per-commit detail.
 - Migrations to a host whose agent was installed with another `--port` than 8081 work. On such hosts, change the port in `/etc/libvirt/hooks/qemu` by hand: the hook asked port 8081 and refused nothing.
 - The installer enrols hosts without a `qemu` group (Debian, Ubuntu), stores the whole certificate after an automatic approval, and keeps the identity of an enrolled host when a new request is refused.
 - Users stay signed in when an agent refuses a request, for example because the clocks differ. The message names the host and says what to check.
+- Live migrations over SSH work after libvirt was restarted on the destination. From then on its migration hook refused all of them, because the server's permission was sent only for migrations with mTLS. Upgrade the agents to get this.
 - Agents follow a change of the grant signing key. They refused migrations and their own updates until they were restarted.
 - Guest disks mounted at a path with a space appear in the guest report. Update kvm-tools to get this.
 - Form fields and search boxes have a name for screen readers, and clicking a label focuses its field.

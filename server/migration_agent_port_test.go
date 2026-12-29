@@ -23,7 +23,7 @@ func TestMigrationNamesThePortOfTheDestinationAgent(t *testing.T) {
 	if serverGrantSigner, err = EnsureGrantSigner(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	for _, way := range []string{"request", "drain"} {
+	for _, way := range []string{"request", "drain", "request over SSH", "drain over SSH"} {
 		t.Run(way, func(t *testing.T) {
 			s, u, _ := affinityStore(t)
 			got := make(chan models.CommandRequest, 1)
@@ -39,14 +39,20 @@ func TestMigrationNamesThePortOfTheDestinationAgent(t *testing.T) {
 			_, port, _ := net.SplitHostPort(strings.TrimPrefix(agent.URL, "http://"))
 			s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
 			s.hosts["target"].AgentPort = 9444
-			if way == "request" {
+			ssh := strings.HasSuffix(way, "SSH")
+			if strings.HasPrefix(way, "request") {
 				req := affinityRequest(s.hosts["target"].IP)
-				req.Params["migration_transport"] = "tls"
+				if req.Params["migration_transport"] = "tls"; ssh {
+					req.Params["migration_transport"] = "ssh"
+				}
 				if w := migrationRequest(s, u, req); w.Code != 200 {
 					t.Fatal(w.Code, w.Body)
 				}
 			} else {
 				for _, id := range []string{"source", "target"} {
+					if ssh {
+						break // without certificates
+					}
 					s.recordHypervisorCert(&models.HypervisorCert{HostID: id, Fingerprint: id, IssuedAt: time.Now(), NotAfter: time.Now().Add(time.Hour)})
 				}
 				if err := drainOneVM(context.Background(), s, "source", s.vms["source"][0], s.hosts["target"], "live"); err != nil {
@@ -54,7 +60,7 @@ func TestMigrationNamesThePortOfTheDestinationAgent(t *testing.T) {
 				}
 			}
 			c := <-got
-			if c.Params["grant"] == "" || c.Params["destination_agent_port"] != "9444" {
+			if (c.Params["migration_transport"] == "ssh") != ssh || c.Params["grant"] == "" || c.Params["destination_agent_port"] != "9444" {
 				t.Errorf("sent %v", c.Params)
 			}
 		})
