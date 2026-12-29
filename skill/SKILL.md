@@ -43,7 +43,8 @@ Read-only tools (list/get) run freely. Destructive tools require the
 operator to confirm in chat before the call:
 
 - `vm_action` with action in {STOP, FORCESTOP, RESTART, POWER_CYCLE,
-  MIGRATE, OFFLINE_MIGRATE, DELETE_VM, REVERT_SNAPSHOT, DELETE_SNAPSHOT}
+  MIGRATE, OFFLINE_MIGRATE, DELETE_VM, REVERT_SNAPSHOT, DELETE_SNAPSHOT},
+  and EDIT_VM with `allow_shutdown`
 - `create_snapshot` (non-destructive but burns storage; confirm if
   quota is tight)
 - `force_fail_migration`
@@ -62,10 +63,10 @@ Full schemas are in TOOL.md; quick reference:
 | `vm_detail` | GET /api/vms/{uuid} | Hardware + runtime detail |
 | `vm_action` | POST /api/command | Lifecycle verbs |
 | `list_migrations` | GET /api/migrations | Recent migrations |
-| `list_snapshots` | GET /api/vms/snapshots?uuid=... | Snapshots for one VM |
+| `list_snapshots` | GET /api/vms/snapshots?host=...&vm=... | Snapshots for one VM |
 | `create_snapshot` | POST /api/command (SNAPSHOT) | New internal snapshot |
 | `system_health` | GET /api/admin/system-health | Green/amber/red rollup |
-| `audit_search` | GET /api/audit/events?... | Recent audit events |
+| `audit_search` | GET /api/audit?... | Recent audit events |
 | `reconcile_host` | POST /api/admin/reconcile/{host} | Force telemetry refresh |
 
 ## Examples
@@ -88,18 +89,21 @@ running`, loop `create_snapshot` with `name=pre-patch-YYYYMMDD`.
 Summarise count + any failures.
 
 **"Migration stuck"**
-→ `list_migrations status=running`. If one is older than 90 min,
+→ `list_migrations`, keep those with `status == running`. If one is older than 90 min,
 suggest `force_fail_migration` with the operator's reason. Don't
 auto-force-fail.
 
 ## Gotchas
 
-- Mutating commands carry a `request_id` server-side for idempotency;
-  retries don't double-execute. Do NOT worry about retry logic.
+- Send a `request_id` of your own with every command. After a timeout or
+  a lost answer, repeat the call with the same `request_id`: the server
+  then answers with the outcome of the first one. Without it every call is
+  a new command, and a repeated RESTART or SNAPSHOT is executed again.
 - SSE events (inventory, migration) would be useful but the skill
   polls instead — simpler, always-on.
-- Admin-only tools (`system_health`, `audit_search`, `reconcile_host`)
-  require the token to belong to a user with `user.manage`. On 403,
+- Admin-only tools (`system_health`, `reconcile_host`,
+  `force_fail_migration`) require the token to belong to a user with
+  `user.manage`; `audit_search` needs `audit.view`. On 403,
   tell the operator: "token lacks user.manage permission; regenerate
   from an admin session."
 - Rate-limiting isn't enforced today but avoid tight loops; 5-10 RPS

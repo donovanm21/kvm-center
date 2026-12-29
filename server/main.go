@@ -577,13 +577,13 @@ func main() {
 	mux.Handle("/api/settings/database/test", requirePerm(store, "user.manage", handleDatabaseTest()))
 	mux.Handle("/api/settings/database/migrate", requirePerm(store, "user.manage", handleDatabaseMigrate(store)))
 	// Admin-only user/group/role CRUD (require user.manage permission).
-	mux.Handle("/api/users", requirePerm(store, "user.manage", handleUsersList(store)))
+	mux.Handle("/api/users", requirePerm(store, "user.manage", listOrCreate(handleUsersList(store), handleUsersCreate(store))))
 	mux.Handle("/api/users/new", requirePerm(store, "user.manage", handleUsersCreate(store)))
 	mux.Handle("/api/users/", requirePerm(store, "user.manage", handleUserUpdate(store)))
-	mux.Handle("/api/groups", requirePerm(store, "user.manage", handleGroupsList(store)))
+	mux.Handle("/api/groups", requirePerm(store, "user.manage", listOrCreate(handleGroupsList(store), handleGroupsCreate(store))))
 	mux.Handle("/api/groups/new", requirePerm(store, "user.manage", handleGroupsCreate(store)))
 	mux.Handle("/api/groups/", requirePerm(store, "user.manage", handleGroupUpdate(store)))
-	mux.Handle("/api/roles", requirePerm(store, "user.manage", handleRolesList(store)))
+	mux.Handle("/api/roles", requirePerm(store, "user.manage", listOrCreate(handleRolesList(store), handleRolesCreate(store))))
 	mux.Handle("/api/roles/new", requirePerm(store, "user.manage", handleRolesCreate(store)))
 	mux.Handle("/api/roles/", requirePerm(store, "user.manage", handleRoleUpdate(store)))
 
