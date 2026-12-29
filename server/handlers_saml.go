@@ -29,6 +29,7 @@ func handleSAMLStart(store *Store) http.HandlerFunc {
 			oidcFail(w, r, "build authn request: "+err.Error())
 			return
 		}
+		req.ID = newSAMLRequestID(p.ID, time.Now())
 		redirectURL, err := req.Redirect("", sp)
 		if err != nil {
 			oidcFail(w, r, "redirect url: "+err.Error())
@@ -64,9 +65,7 @@ func handleSAMLACS(store *Store) http.HandlerFunc {
 			fail("parse form: " + err.Error())
 			return
 		}
-		// Accept unsolicited assertions (IdP-initiated) by passing nil for
-		// possibleRequestIDs; crewjam/saml still fully validates signatures
-		// and temporal conditions.
+		// The service provider's ValidateRequestID decides about request IDs.
 		assertion, err := sp.ParseResponse(r, nil)
 		if err != nil {
 			// InvalidResponseError wraps a more detailed PrivateErr.
