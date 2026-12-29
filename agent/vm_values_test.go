@@ -30,7 +30,8 @@ pool-list) case "$*" in *--name*) echo data ;; *) printf ' Name   State    Autos
 pool-info) echo 'State: running' ;;
 pool-dumpxml) echo "<pool type='dir'><target><path>` + pool + `</path></target></pool>" ;;
 vol-pool) exit 1 ;;
-domstate) echo 'shut off' ;;
+domstate) cat "` + dir + `/state" ;;
+change-media) case "$(cat "` + dir + `/state") $*" in "shut off"*--live*) echo "error: Requested operation is not valid: domain is not running" >&2; exit 1 ;; esac; echo "virsh $*" >>"` + log + `" ;;
 dumpxml) case "$*" in *--security-info*) cat "` + dir + `/vm.xml" ;; *) sed "s/ passwd='[^']*'//" "` + dir + `/vm.xml" ;; esac ;;
 define) cp "$2" "` + dir + `/vm.xml"; echo "virsh $*" >>"` + log + `" ;;
 *) echo "virsh $*" >>"` + log + `" ;;
@@ -47,6 +48,7 @@ echo "virt-install $*" >>"` + log + `"`,
 		}
 	}
 	for file, data := range map[string]string{
+		"state":             "shut off\n",
 		"vm.xml":            "<domain><os><boot dev='hd'/></os><cpu mode='custom'/><devices><video><model type='vga'/></video></devices></domain>",
 		"pool/a.iso":        "iso",
 		"pool/plain.qcow2":  `{"filename":"` + pool + `/plain.qcow2","format":"qcow2"}`,
@@ -211,5 +213,52 @@ func TestEditVMKeepsTheConsolePassword(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "secret1") {
 		t.Errorf("the answer shows the password: %s", w.Body)
+	}
+}
+
+func TestChangeMediaOfARunningAndAStoppedVM(t *testing.T) {
+	pool, _, calls := poolHost(t)
+	want := ""
+	for _, state := range []string{"shut off", "running", "paused"} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(pool), "state"), []byte(state+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		scope := " --config --live\n"
+		if state == "shut off" {
+			scope = " --config\n"
+		}
+		for _, params := range []map[string]string{{"media_action": "eject"}, {"media_action": "insert", "path": pool + "/a.iso"}} {
+			params["target"] = "sda"
+			w := httptest.NewRecorder()
+			handleChangeMedia(w, models.CommandRequest{Params: params}, "web")
+			if !strings.Contains(w.Body.String(), `"success":true`) {
+				t.Errorf("%s, %s: %s", state, params["media_action"], w.Body)
+			}
+		}
+		want += "virsh change-media web sda --eject" + scope + "virsh change-media web sda " + pool + "/a.iso --insert" + scope
+	}
+	if got := calls(); got != want {
+		t.Errorf("calls:\n%swant:\n%s", got, want)
+	}
+}
+
+func TestEditVMRefusesBeforeItChangesAnything(t *testing.T) {
+	pool, _, calls := poolHost(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(pool), "state"), []byte("running\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, params := range []map[string]string{
+		{"vcpus": "2", "autostart": "true", "cpu_mode": "host-model"},
+		{"vcpus": "2", "mem_mb": "1G"},
+		{"vcpus": "2", "mem_mb": "0"},
+	} {
+		w := httptest.NewRecorder()
+		handleEditVM(w, models.CommandRequest{Params: params}, "web")
+		if !strings.Contains(w.Body.String(), `"success":false`) {
+			t.Errorf("%v: %s", params, w.Body)
+		}
+	}
+	if got := calls(); got != "" {
+		t.Errorf("a refused edit changed the VM:\n%s", got)
 	}
 }

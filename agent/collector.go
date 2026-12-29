@@ -668,6 +668,7 @@ func collectGuestInfo(ctx context.Context, vm *models.VM, name string) {
 		}
 		vm.GuestFS = append(vm.GuestFS, *fs)
 	}
+	slices.SortFunc(vm.GuestFS, func(a, b models.GuestFS) int { return strings.Compare(a.Mountpoint, b.Mountpoint) })
 
 	// Guest IPs via qemu-ga (not DHCP lease cache).
 	vm.GuestIPs = virshDomIfAddrAgent(ctx, name)
