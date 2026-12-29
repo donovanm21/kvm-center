@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -163,6 +164,25 @@ func pickDrainTargetReason(store *Store, sourceID string, vm *models.VM) (*model
 	return best, reason
 }
 
+// agentRefusal returns why an agent did not carry out a command, or "".
+func agentRefusal(status int, body []byte) string {
+	var a struct {
+		Success *bool  `json:"success"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(body, &a)
+	if status < 400 && (a.Success == nil || *a.Success) {
+		return ""
+	}
+	if a.Message == "" {
+		a.Message = strings.TrimSpace(string(body))
+	}
+	if a.Message == "" {
+		a.Message = fmt.Sprintf("agent replied %d", status)
+	}
+	return a.Message
+}
+
 // drainOneVM kicks the agent's MIGRATE/OFFLINE_MIGRATE for a single
 // VM and waits for the terminal state. Mirrors the bookkeeping
 // handleCommand does so the migration appears in the Migrations view
@@ -237,7 +257,7 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	// specific gaps + use the same HostMTLSReady() check handleCommand
 	// uses (the prior hypervisorHasActiveCert() was a parallel impl
 	// that could disagree at the margins).
-	params := map[string]string{"destination": dest.IP, "copy_storage": "true"}
+	params := map[string]string{"destination": dest.IP, "copy_storage": "true", "migration_id": rec.ID}
 	if store.GetFeatures().SSHStrictHostKeyChecking {
 		params["strict_host_key"] = "yes"
 	}
@@ -296,7 +316,13 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	}
 	defer resp.Body.Close()
 
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	refusal := agentRefusal(resp.StatusCode, answer)
 	if action == "OFFLINE_MIGRATE" {
+		if refusal != "" {
+			finalizeMigration(store, rec, "failed", refusal)
+			return errors.New(refusal)
+		}
 		// Async on the agent. Block here until the poller marks it
 		// terminal so the next VM in the drain queue doesn't trip the
 		// concurrent-migration gate.
@@ -308,9 +334,9 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	}
 	// Live migrations are synchronous in the agent; status is the
 	// HTTP outcome.
-	if resp.StatusCode >= 400 {
-		finalizeMigration(store, rec, "failed", fmt.Sprintf("agent replied %d", resp.StatusCode))
-		return fmt.Errorf("agent replied %d", resp.StatusCode)
+	if refusal != "" {
+		finalizeMigration(store, rec, "failed", refusal)
+		return errors.New(refusal)
 	}
 	finalizeMigration(store, rec, "complete", "live drain migration finished")
 	return nil
