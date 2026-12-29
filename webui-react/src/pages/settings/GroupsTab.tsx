@@ -90,6 +90,9 @@ function GroupFormModal({ form, onClose }: { form: FormMode; onClose: () => void
   const [desc, setDesc] = useState(existing?.description ?? '');
   const [roleIDs, setRoleIDs] = useState<string[]>(existing?.role_ids ?? []);
   const [err, setErr] = useState<string | null>(null);
+  // Set once the server has the group, so a retry after a failed member save
+  // updates it instead of creating it a second time.
+  const [groupID, setGroupID] = useState(existing?.id);
 
   const roles = useRoles();
   const users = useUsers();
@@ -119,20 +122,18 @@ function GroupFormModal({ form, onClose }: { form: FormMode; onClose: () => void
       return;
     }
     try {
-      let groupID = existing?.id;
-      if (isNew) {
-        const created = await create.mutateAsync({ name: name.trim(), description: desc.trim(), role_ids: roleIDs });
-        groupID = created.id;
+      const payload = { name: name.trim(), description: desc.trim(), role_ids: roleIDs };
+      let id = groupID;
+      if (id) {
+        await update.mutateAsync({ id, payload });
       } else {
-        await update.mutateAsync({
-          id: existing!.id,
-          payload: { name: name.trim(), description: desc.trim(), role_ids: roleIDs },
-        });
+        id = (await create.mutateAsync(payload)).id;
+        setGroupID(id);
       }
       // Skip the membership PUT when nothing changed on edit (avoids the
       // "Members updated (0/0)" no-op toast).
-      if (groupID && membersChanged) {
-        await setMembers.mutateAsync({ id: groupID, userIDs: memberIDs });
+      if (id && membersChanged) {
+        await setMembers.mutateAsync({ id, userIDs: memberIDs });
       }
       onClose();
     } catch {

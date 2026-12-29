@@ -97,3 +97,30 @@ test('the user editor reports failed roles and groups', async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   expect(api.saved['/api/users/alice']).toMatchObject({ role_ids: ['r1'], group_ids: ['g1'] });
 });
+
+test('a new group whose members failed to save is not created twice', async ({ page }) => {
+  const api = await setup(page);
+  const calls: string[] = [];
+  let membersStatus = 500;
+  await page.route('**/api/groups/new', async route => {
+    calls.push('create');
+    await route.fulfill({ json: { id: 'g2', ...route.request().postDataJSON() } });
+  });
+  await page.route('**/api/groups/g2/members', async route => {
+    calls.push('members');
+    await route.fulfill({ status: membersStatus, json: membersStatus === 200 ? { ok: true } : { error: 'fixture failure' } });
+  });
+  await page.goto('/settings/groups');
+  await page.getByRole('button', { name: '+ Add Group' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').first().fill('new group');
+  await dialog.getByRole('checkbox', { name: 'bob' }).check();
+  const save = dialog.getByRole('button', { name: 'Create Group' });
+  await save.click();
+  await expect.poll(() => calls).toEqual(['create', 'members']);
+  membersStatus = 200;
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls).toEqual(['create', 'members', 'members']);
+  expect(api.saved['/api/groups/g2']).toMatchObject({ name: 'new group' });
+});

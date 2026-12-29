@@ -39,6 +39,21 @@ test('VMs that became current, locked or absent are left out of the update', asy
   await expect(page.getByText(/left out/)).toHaveCount(0);
 });
 
+test('without the latest version, no VM is called current', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', [vm(1), vm(2, 'v2')]);
+  await mockGet(page, '**/api/migrations', []);
+  const latest = await mockGet(page, '**/api/kvm-tools/version', { version: 'v2' });
+  latest.status = 503;
+  await page.goto('/kvm-tools');
+  await expect(page.getByText('UNKNOWN', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/^Reporting v1 — the version the server ships is not known/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Current (0)' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Select vm-1' })).toBeDisabled();
+  await page.getByRole('button', { name: /^Warnings/ }).click();
+  await expect(page.getByText('No VMs match this filter.')).toBeVisible();
+});
+
 test('the selection survives a filter, and unloaded VMs are not "up to date"', async ({ page }) => {
   await loginAsAdmin(page);
   const vms = await mockGet(page, '**/api/vms', [vm(1), vm(2, 'v2')]);
