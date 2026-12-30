@@ -65,6 +65,21 @@ post_deploy_cleanup() {
   docker builder prune -f --filter "until=168h" 2>&1 | tail -1 || true
 }
 
+# volume_name prints the real name of a volume of docker-compose.yml. Compose
+# needs a password to be set, but does not use it here, and .env may not exist.
+volume_name() {
+  KVM_MONGO_PASSWORD=unused docker compose config --format json |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"][sys.argv[1]]["name"])' "$1"
+}
+
+# mongo_volume prints the name of the database volume if there is one.
+mongo_volume() {
+  local name
+  command -v docker >/dev/null 2>&1 || return 0
+  name=$(volume_name kvm-center-mongo-data 2>/dev/null) || name=kvm-center_kvm-center-mongo-data
+  if docker volume inspect "$name" >/dev/null 2>&1; then echo "$name"; fi
+}
+
 MODE="$1"; shift
 
 case "$MODE" in
@@ -183,9 +198,8 @@ case "$MODE" in
     #   * fresh     — nuke containers + named volumes + .env, start over
     HAS_ENV=0; [[ -f .env ]] && HAS_ENV=1
     HAS_MONGO=0
-    if command -v docker >/dev/null 2>&1; then
-      docker volume inspect kvm-center_kvm-center-mongo-data >/dev/null 2>&1 && HAS_MONGO=1
-    fi
+    MONGO_VOL=$(mongo_volume)
+    [[ -z "$MONGO_VOL" ]] || HAS_MONGO=1
     STACK_UP=0
     if command -v docker >/dev/null 2>&1; then
       docker inspect kvm-center-server >/dev/null 2>&1 && STACK_UP=1
@@ -218,8 +232,10 @@ case "$MODE" in
           fi
           # Stop the stack so the next --deploy starts clean against
           # the fresh Mongo volume we're about to wipe.
-          if [[ $STACK_UP -eq 1 ]]; then docker compose down; fi
-          if [[ $HAS_MONGO -eq 1 ]]; then docker volume rm -f kvm-center_kvm-center-mongo-data >/dev/null || true; fi
+          if [[ $STACK_UP -eq 1 || $HAS_MONGO -eq 1 ]]; then KVM_MONGO_PASSWORD=unused docker compose down; fi
+          if [[ $HAS_MONGO -eq 1 ]]; then
+            docker volume rm -f "$MONGO_VOL" >/dev/null || { echo "ERROR: could not remove the database volume $MONGO_VOL; .env is unchanged." >&2; exit 1; }
+          fi
           # Fall through to the prompts below.
           ;;
         fresh)
@@ -233,7 +249,7 @@ VM / hypervisor data on your hypervisors is NOT touched. Proceed?"; then
             echo "Cancelled."
             exit 0
           fi
-          docker compose down -v 2>&1 | grep -vE '^\s*$' || true
+          KVM_MONGO_PASSWORD=unused docker compose down -v 2>&1 | grep -vE '^\s*$' || true
           # docker compose down -v handles named volumes declared in
           # docker-compose.yml; be explicit about kvm-center-tls and
           # -data in case they were created under a different project
@@ -241,6 +257,10 @@ VM / hypervisor data on your hypervisors is NOT touched. Proceed?"; then
           for v in kvm-center_kvm-center-mongo-data kvm-center_kvm-center-data kvm-center_kvm-center-tls; do
             docker volume rm -f "$v" >/dev/null 2>&1 || true
           done
+          if [[ -n "$(mongo_volume)" ]]; then
+            echo "ERROR: could not remove the database volume $(mongo_volume); .env is unchanged." >&2
+            exit 1
+          fi
           rm -f .env .env.bak.*
           echo "Clean slate. Proceeding with fresh install…"
           ;;
@@ -337,6 +357,19 @@ VM / hypervisor data on your hypervisors is NOT touched. Proceed?"; then
     # volume holds the user that was created against this password,
     # and rotating it requires a separate mongo-side dance.
     if [ ! -f .env ]; then
+      # A database accepts only the password it was created with.
+      MONGO_VOL=$(mongo_volume)
+      if [[ -n "$MONGO_VOL" ]]; then
+        cat >&2 <<EOF_ERR
+ERROR: there is a database (volume $MONGO_VOL), but no .env with its password.
+Put the .env back, from a backup for example. While the database container
+exists, it still knows the user and the password:
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kvm-center-mongo | grep MONGO_INITDB
+They belong into .env as KVM_MONGO_USER and KVM_MONGO_PASSWORD.
+To give up the data and start over: $0 --interactive
+EOF_ERR
+        exit 1
+      fi
       echo "First-time deploy: generating .env with a fresh Mongo password…"
       pw=$(openssl rand -base64 33 | tr -d '=+/' | head -c 40)
       (umask 077; : > .env)
@@ -547,12 +580,6 @@ PYEOF
     # that path is read by no-one and the restore looked successful while
     # changing nothing. Restore now stages files into a one-shot helper
     # container that mounts the actual volume.
-    # Ask compose for the real names. It needs a password to be set, but does
-    # not use it here, and .env may not exist yet on a new machine.
-    volume_name() {
-      KVM_MONGO_PASSWORD=unused docker compose config --format json |
-        python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"][sys.argv[1]]["name"])' "$1"
-    }
     DATA_VOL=$(volume_name kvm-center-data)
     TLS_VOL=$(volume_name kvm-center-tls)
     MONGO_VOL=$(volume_name kvm-center-mongo-data)
