@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"kvm-center/internal/models"
@@ -1340,8 +1341,47 @@ func virshPoolInfo(name string) models.StoragePool {
 		}
 	}
 
+	// libvirt keeps the figures from the last time it refreshed the pool.
+	// Growing disks and deleted files are not in them.
+	if pool.State == "running" && slices.Contains([]string{"dir", "fs", "netfs"}, pool.PoolType) {
+		if size, free, ok := fileSystemSpace(pool.Path); ok {
+			pool.CapacityGB, pool.AllocationGB, pool.AvailableGB = toGB(size), toGB(size-free), toGB(free)
+		}
+	}
 	return pool
 }
+
+func toGB(bytes uint64) float64 { return math.Round(float64(bytes)/(1<<30)*100) / 100 }
+
+var stuckFileSystems sync.Map // paths that did not answer yet
+
+// fileSystemSpace counts like libvirt does for a pool that is a directory. The
+// answer never comes when an NFS server is gone.
+func fileSystemSpace(path string) (size, free uint64, ok bool) {
+	if _, stuck := stuckFileSystems.Load(path); stuck {
+		return 0, 0, false
+	}
+	done := make(chan error, 1)
+	var st syscall.Statfs_t
+	go func() { done <- statfs(path, &st) }()
+	select {
+	case err := <-done:
+		if err != nil || st.Bfree > st.Blocks {
+			return 0, 0, false
+		}
+		unit := uint64(cmp.Or(st.Frsize, st.Bsize))
+		return st.Blocks * unit, st.Bfree * unit, true
+	case <-time.After(statfsTimeout):
+		stuckFileSystems.Store(path, true)
+		go func() { <-done; stuckFileSystems.Delete(path) }()
+		return 0, 0, false
+	}
+}
+
+var (
+	statfs        = syscall.Statfs
+	statfsTimeout = 2 * time.Second
+)
 
 // poolUnits has the units of virsh pool-info, as powers of 1024 from GiB.
 var poolUnits = map[string]float64{"B": -3, "KIB": -2, "MIB": -1, "GIB": 0, "TIB": 1, "PIB": 2, "EIB": 3}
