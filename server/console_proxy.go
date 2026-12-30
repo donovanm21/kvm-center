@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -39,6 +40,9 @@ import (
 
 // consoleRecheck is how often an open console is checked again.
 var consoleRecheck = 5 * time.Second
+
+// maxConsoleAnswer limits what an agent sends before its console opens.
+const maxConsoleAnswer = 64 << 10
 
 const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -267,18 +271,20 @@ func dialWSClient(addr, path, subproto string) (net.Conn, *bufio.ReadWriter, err
 		return nil, nil, err
 	}
 
-	r := bufio.NewReader(conn)
+	// An agent answers with a few lines. After them the limit is lifted.
+	limited := &io.LimitedReader{R: conn, N: maxConsoleAnswer}
+	r := bufio.NewReader(limited)
 	statusLine, err := r.ReadString('\n')
 	if err != nil {
 		conn.Close()
 		return nil, nil, err
 	}
 	if !strings.Contains(statusLine, " 101 ") {
-		// Drain the rest of the headers so the error message is useful.
+		// Read what else it says so the error message is useful.
 		body, _ := io.ReadAll(r)
 		conn.Close()
 		return nil, nil, fmt.Errorf("agent refused upgrade: %s body=%s",
-			strings.TrimSpace(statusLine), strings.TrimSpace(string(body)))
+			strings.TrimSpace(statusLine), clip(strings.TrimSpace(string(body)), 1024))
 	}
 	// Consume headers up to the blank line.
 	for {
@@ -292,6 +298,7 @@ func dialWSClient(addr, path, subproto string) (net.Conn, *bufio.ReadWriter, err
 		}
 	}
 	// Clear deadline — session is live, subject to its own timeouts.
+	limited.N = math.MaxInt64
 	_ = conn.SetDeadline(time.Time{})
 	return conn, bufio.NewReadWriter(r, bufio.NewWriter(conn)), nil
 }
