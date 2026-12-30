@@ -225,17 +225,24 @@ func (s *Store) GetAuditEvents(filter AuditFilter) ([]*models.AuditEvent, int) {
 
 // AuditFilter is matched case-insensitively where sensible.
 type AuditFilter struct {
-	ActorID  string
-	Action   string
-	Resource string
-	Since    time.Time
-	Until    time.Time
-	Success  *bool // nil = both
-	Offset   int
-	Limit    int
+	RequestID string
+	ActorID   string
+	Action    string
+	Resource  string
+	Since     time.Time
+	Until     time.Time
+	Success   *bool // nil = both
+	Offset    int
+	Limit     int
 }
 
 func (f AuditFilter) matches(ev *models.AuditEvent) bool {
+	// Manual resolutions carry the command ID in the resource instead.
+	// Other actions use request/ for unrelated identifiers.
+	if f.RequestID != "" && ev.Detail["request_id"] != f.RequestID &&
+		!(ev.Action == "command.resolved" && ev.Resource == "request/"+f.RequestID) {
+		return false
+	}
 	if f.ActorID != "" && !strings.EqualFold(ev.ActorID, f.ActorID) {
 		return false
 	}

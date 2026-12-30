@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 import { Modal } from './Modal';
+import { TaskEvents } from './TaskEvents';
 import { TaskTarget, useTaskInventory } from './TaskTarget';
 
 // Recent Tasks pane (v5.48.1 PR-3b).
@@ -266,10 +267,13 @@ export function TaskDetails({ shownTask, inventory, onClose, onNavigate = onClos
   onClose: () => void;
   onNavigate?: () => void;
 }) {
+  const { user, hasPerm } = useAuth();
+  const progress = shownTask.last_progress;
+  const reported = progress?.reported_at ? new Date(progress.reported_at * 1000) : null;
   return (
     <Modal
       open
-      title={`Task ${shownTask.request_id}`}
+      title={<span style={{ overflowWrap: 'anywhere' }}>Task {shownTask.request_id}</span>}
       onClose={onClose}
       footer={<button type="button" className="btn-secondary-sm" onClick={onClose}>Close</button>}
     >
@@ -303,18 +307,27 @@ export function TaskDetails({ shownTask, inventory, onClose, onNavigate = onClos
             <dd>{shownTask.message}</dd>
           </>
         )}
-        {shownTask.last_progress && (
+        {progress && (
           <>
             <dt>Last progress</dt>
             <dd>
-              {shownTask.last_progress.progress_pct}% · {shownTask.last_progress.phase ?? '—'}
-              {shownTask.last_progress.detail && (
-                <div className="task-progress-detail">{shownTask.last_progress.detail}</div>
+              {progress.progress_pct}% · {progress.phase ?? '—'}
+              {shownTask.outcome === 'pending' && (
+                <progress aria-label="Task progress" value={progress.progress_pct} max={100} />
+              )}
+              {reported && Number.isFinite(reported.getTime()) && (
+                <time dateTime={reported.toISOString()}>Reported {reported.toLocaleString()}</time>
+              )}
+              {progress.detail && (
+                <div className="task-progress-detail">{progress.detail}</div>
               )}
             </dd>
           </>
         )}
       </dl>
+      {user && hasPerm('audit.view') && shownTask.request_id && (
+        <TaskEvents userID={user.id} requestID={shownTask.request_id} outcome={shownTask.outcome} />
+      )}
     </Modal>
   );
 }

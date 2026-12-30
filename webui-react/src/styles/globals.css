@@ -777,6 +777,14 @@ body.light-mode .recent-task-row:nth-child(odd) { background: rgba(0, 0, 0, 0.02
 .recent-task-row.task-cancelled .task-outcome { color: var(--warn, #d29922); }
 .recent-task-row.task-unknown .task-outcome { color: var(--fg-soft, #888); }
 .task-detail { display: grid; grid-template-columns: 130px 1fr; gap: 8px 16px; }
+.task-detail progress { display: block; width: 100%; margin: 5px 0; accent-color: var(--accent); }
+.task-detail time, .task-event-meta { display: block; font-size: 12px; color: var(--text-muted); }
+.task-events { border-top: 1px solid var(--border); padding-top: 12px; overflow-wrap: anywhere; }
+.task-events header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.task-events h4 { font-size: 14px; margin: 0; }
+.task-events ol { list-style: none; padding: 0; margin: 10px 0 0; }
+.task-events li { padding: 4px 0 4px 10px; border-left: 2px solid var(--border); line-height: 1.5; }
+.task-events li + li { margin-top: 8px; }
 .task-detail dt { font-weight: 600; opacity: 0.7; }
 .task-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .task-object { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }

@@ -26,6 +26,7 @@ export const qk = {
   snapshotPolicies: () => ['snapshot-policies'] as const,
   systemHealth: () => ['system-health'] as const,
   tasks: () => ['tasks'] as const,
+  taskEvents: (userID: string, id: string, outcome: string) => ['task-events', userID, id, outcome] as const,
   task: (id: string) => ['tasks', id] as const,
 
   // --- Identity / RBAC --------------------------------------------

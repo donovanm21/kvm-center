@@ -14,6 +14,7 @@ import (
 // GET /api/audit — paginated, filterable audit-log reader.
 // Query params (all optional):
 //
+//	request_id exact command request ID (case sensitive)
 //	actor    actor_id exact match
 //	action   action name (canonical; see audit.go constants)
 //	resource substring match (case-insensitive)
@@ -28,13 +29,22 @@ func handleAuditList(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "GET only")
 			return
 		}
-		q := r.URL.Query()
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid audit query")
+			return
+		}
+		if ids, ok := q["request_id"]; ok && (len(ids) != 1 || ids[0] == "") {
+			writeError(w, http.StatusBadRequest, "expected one nonempty request_id")
+			return
+		}
 		filter := AuditFilter{
-			ActorID:  q.Get("actor"),
-			Action:   q.Get("action"),
-			Resource: q.Get("resource"),
-			Offset:   max(0, parseIntDefault(q.Get("offset"), 0)),
-			Limit:    parseIntDefault(q.Get("limit"), 100),
+			RequestID: q.Get("request_id"),
+			ActorID:   q.Get("actor"),
+			Action:    q.Get("action"),
+			Resource:  q.Get("resource"),
+			Offset:    max(0, parseIntDefault(q.Get("offset"), 0)),
+			Limit:     parseIntDefault(q.Get("limit"), 100),
 		}
 		if filter.Limit > 500 {
 			filter.Limit = 500
@@ -54,12 +64,17 @@ func handleAuditList(store *Store) http.HandlerFunc {
 			filter.Success = &b
 		}
 		events, total := store.GetAuditEvents(filter)
-		writeJSON(w, http.StatusOK, map[string]any{
+		reply := map[string]any{
 			"events": events,
 			"total":  total,
 			"offset": filter.Offset,
 			"limit":  filter.Limit,
-		})
+		}
+		// Clients distinguish an empty result from older servers ignoring the filter.
+		if filter.RequestID != "" {
+			reply["request_id"] = filter.RequestID
+		}
+		writeJSON(w, http.StatusOK, reply)
 	}
 }
 

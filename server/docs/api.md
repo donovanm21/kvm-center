@@ -356,7 +356,16 @@ Revoke.
 ## Audit
 
 ### `GET /api/audit?action=<a>&actor=<a>&resource=<r>&since=<unix>&until=<unix>&success=true|false&limit=100&offset=0`
-Filter + paginate. Newest first.
+Requires `audit.view`. Returns retained events newest first. To investigate a
+task, pass its URL-encoded `request_id` once with a nonempty value. Matching
+is case sensitive and happens before pagination. It includes events with
+that ID in `detail.request_id` and manual resolutions with the resource
+`request/<id>`. Retries can produce multiple events for the same request.
+
+A filtered reply echoes `request_id` alongside `events`, `total`, `offset`
+and `limit`. Older servers can ignore this filter. Check the echoed ID
+before displaying the results. An event can record a pending command or
+an accepted cancellation request. Read the task for its current outcome.
 
 ## User management
 
