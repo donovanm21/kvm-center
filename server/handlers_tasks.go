@@ -19,6 +19,7 @@ package main
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -33,15 +34,38 @@ func handleTasksRecent(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "GET only")
 			return
 		}
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid task query")
+			return
+		}
+		for _, key := range []string{"host_id", "vm_uuid"} {
+			if values, ok := query[key]; ok && (len(values) != 1 || strings.TrimSpace(values[0]) == "") {
+				writeError(w, http.StatusBadRequest, "expected one nonempty "+key)
+				return
+			}
+		}
 		limit := 20
-		if v := r.URL.Query().Get("limit"); v != "" {
+		if v := query.Get("limit"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
 				limit = n
 			}
 		}
-		entries := visibleTasks(store, r, 0)
-		if len(entries) > limit {
-			entries = entries[:limit]
+		// Apply the limit after visibility and target matching. Busy hosts
+		// must not crowd another object's history out of the result.
+		host, uuid := query.Get("host_id"), query.Get("vm_uuid")
+		entries := make([]*models.CommandLogEntry, 0, limit)
+		for _, task := range visibleTasks(store, r, 0) {
+			if host != "" && task.HostID != host {
+				continue
+			}
+			if uuid != "" && !strings.EqualFold(task.VMUUID, uuid) {
+				continue
+			}
+			entries = append(entries, task)
+			if len(entries) == limit {
+				break
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"entries": entries,

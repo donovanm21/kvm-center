@@ -1,3 +1,4 @@
+import { ObjectTasks } from '@/components/ObjectTasks';
 import { formatMemory, formatMemoryUsage } from '@/utils/memory';
 import { VMTags } from '@/components/VMTags';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -162,6 +163,7 @@ function Tabs({ uuid }: { uuid: string }) {
         { to: 'hardware', label: 'Hardware' },
         { to: 'networks', label: 'Networks' },
         { to: 'snapshots', label: 'Snapshots' },
+        { to: 'tasks', label: 'Tasks' },
       ].map((t) => (
         <NavLink
           key={t.to}
@@ -185,6 +187,8 @@ function TabBody({ vm, host }: { vm: VM; host: Host | undefined }) {
   const isHardware = useMatch('/vms/:uuid/hardware');
   const isNetworks = useMatch('/vms/:uuid/networks');
   const isSnapshots = useMatch('/vms/:uuid/snapshots');
+  const isTasks = useMatch('/vms/:uuid/tasks');
+  if (isTasks) return <ObjectTasks field="vm_uuid" target={vm.uuid} />;
   if (isMonitor)   return <MonitorTab vm={vm} />;
   if (isHardware)  return <HardwareTab vm={vm} />;
   if (isNetworks)  return <NetworksTab vm={vm} />;
@@ -1794,6 +1798,7 @@ function MonitorIcon() {
 }
 
 const tabBarStyle: React.CSSProperties = {
+  flexWrap: 'wrap',
   display: 'flex',
   gap: 4,
   borderBottom: '1px solid var(--border)',

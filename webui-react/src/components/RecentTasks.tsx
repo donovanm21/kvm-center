@@ -26,7 +26,7 @@ interface CommandProgress {
   reported_at?: number;
 }
 
-interface TaskEntry {
+export interface TaskEntry {
   request_id: string;
   action: string;
   host_id: string;
@@ -42,7 +42,7 @@ interface TaskEntry {
   last_progress?: CommandProgress;
 }
 
-interface RecentTasksResponse {
+export interface RecentTasksResponse {
   entries: TaskEntry[];
   count: number;
 }
@@ -248,58 +248,63 @@ export function RecentTasks() {
           </p>
         </Modal>
       )}
-      {shownTask && (
-        <Modal
-          open
-          title={`Task ${shownTask.request_id}`}
-          onClose={() => setOpenTask(null)}
-        >
-          <dl className="task-detail">
-            <dt>Action</dt>
-            <dd>{shownTask.action}</dd>
-            <dt>Target</dt>
-            <dd>
-              {shownTask.vm_name ? `${shownTask.vm_name} on ${shownTask.host_id}` : shownTask.host_id}
-            </dd>
-            <dt>Outcome</dt>
-            <dd className={outcomeClass(shownTask.outcome)}>{shownTask.outcome}</dd>
-            <dt>Submitted</dt>
-            <dd>{new Date(shownTask.submitted_at).toLocaleString()}</dd>
-            {shownTask.applied_at && (
-              <>
-                <dt>Completed</dt>
-                <dd>
-                  {new Date(shownTask.applied_at).toLocaleString()} ·{' '}
-                  {fmtDuration(shownTask.submitted_at, shownTask.applied_at)}
-                </dd>
-              </>
-            )}
-            {shownTask.actor_id && (
-              <>
-                <dt>Initiated by</dt>
-                <dd>{shownTask.actor_id}</dd>
-              </>
-            )}
-            {shownTask.message && (
-              <>
-                <dt>Message</dt>
-                <dd>{shownTask.message}</dd>
-              </>
-            )}
-            {shownTask.last_progress && (
-              <>
-                <dt>Last progress</dt>
-                <dd>
-                  {shownTask.last_progress.progress_pct}% · {shownTask.last_progress.phase ?? '—'}
-                  {shownTask.last_progress.detail && (
-                    <div className="task-progress-detail">{shownTask.last_progress.detail}</div>
-                  )}
-                </dd>
-              </>
-            )}
-          </dl>
-        </Modal>
-      )}
+      {shownTask && <TaskDetails shownTask={shownTask} onClose={() => setOpenTask(null)} />}
     </>
+  );
+}
+
+export function TaskDetails({ shownTask, onClose }: { shownTask: TaskEntry; onClose: () => void }) {
+  return (
+    <Modal
+      open
+      title={`Task ${shownTask.request_id}`}
+      onClose={onClose}
+      footer={<button type="button" className="btn-secondary-sm" onClick={onClose}>Close</button>}
+    >
+      <dl className="task-detail">
+        <dt>Action</dt>
+        <dd>{shownTask.action}</dd>
+        <dt>Target</dt>
+        <dd>
+          {shownTask.vm_name ? `${shownTask.vm_name} on ${shownTask.host_id}` : shownTask.host_id}
+        </dd>
+        <dt>Outcome</dt>
+        <dd className={outcomeClass(shownTask.outcome)}>{shownTask.outcome}</dd>
+        <dt>Submitted</dt>
+        <dd>{new Date(shownTask.submitted_at).toLocaleString()}</dd>
+        {shownTask.applied_at && (
+          <>
+            <dt>Completed</dt>
+            <dd>
+              {new Date(shownTask.applied_at).toLocaleString()} ·{' '}
+              {fmtDuration(shownTask.submitted_at, shownTask.applied_at)}
+            </dd>
+          </>
+        )}
+        {shownTask.actor_id && (
+          <>
+            <dt>Initiated by</dt>
+            <dd>{shownTask.actor_id}</dd>
+          </>
+        )}
+        {shownTask.message && (
+          <>
+            <dt>Message</dt>
+            <dd>{shownTask.message}</dd>
+          </>
+        )}
+        {shownTask.last_progress && (
+          <>
+            <dt>Last progress</dt>
+            <dd>
+              {shownTask.last_progress.progress_pct}% · {shownTask.last_progress.phase ?? '—'}
+              {shownTask.last_progress.detail && (
+                <div className="task-progress-detail">{shownTask.last_progress.detail}</div>
+              )}
+            </dd>
+          </>
+        )}
+      </dl>
+    </Modal>
   );
 }
