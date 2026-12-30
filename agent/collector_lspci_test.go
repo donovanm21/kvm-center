@@ -13,8 +13,8 @@ func TestMissingLspciIsLoggedOnce(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	var logged bytes.Buffer
+	defer log.SetOutput(log.Writer())
 	log.SetOutput(&logged)
-	defer log.SetOutput(os.Stderr)
 	report := func() int { return len(collectPCIDevices()) + len(collectGPUs()) }
 	for range 3 {
 		if n := report(); n != 0 {
