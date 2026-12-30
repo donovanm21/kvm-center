@@ -321,9 +321,7 @@ type virshDomainXML struct {
 			Format string `xml:"format,attr"`
 			Path   string `xml:",chardata"`
 		} `xml:"nvram"`
-		Boot struct {
-			Dev string `xml:"dev,attr"`
-		} `xml:"boot"`
+		Boot bootOrder `xml:"boot"`
 	} `xml:"os"`
 	CPU struct {
 		Mode       string `xml:"mode,attr"`
@@ -349,6 +347,18 @@ type virshDomainXML struct {
 			Type string `xml:"type,attr"`
 		} `xml:"model"`
 	} `xml:"devices>video"`
+}
+
+type bootOrder []struct {
+	Dev string `xml:"dev,attr"`
+}
+
+// first is empty if the disks and network cards have an order instead.
+func (b bootOrder) first() string {
+	if len(b) == 0 {
+		return ""
+	}
+	return b[0].Dev
 }
 
 type virshDisk struct {
@@ -603,7 +613,7 @@ func buildVM(name string) (models.VM, error) {
 			// Machine type and CPU.
 			vm.MachineType = domXML.OS.Type.Machine
 			vm.CPUMode = domXML.CPU.Mode
-			vm.BootDev = domXML.OS.Boot.Dev
+			vm.BootDev = domXML.OS.Boot.first()
 
 			// Firmware: BIOS, EFI, or EFI+SecureBoot.
 			if domXML.OS.Loader.Path != "" {

@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -54,11 +55,8 @@ func patchDomainXML(in string, edits map[string]string) (string, error) {
 			}
 			out = newOut
 		case "boot_dev":
-			// <boot dev='hd'/> lives under <os>. There can be multiple
-			// <boot> elements (boot order); we replace the FIRST one
-			// which is historically the primary boot device.
-			newOut, err := replaceTagAttrFirst(out, "boot", "dev", val)
-			if err != nil {
+			newOut := putBootDevFirst(out, val)
+			if newOut == "" {
 				return "", errors.New("the boot device cannot be changed here: the definition of this VM sets the boot order on its disks and network cards. Change it on the host with virsh edit")
 			}
 			out = newOut
@@ -75,6 +73,26 @@ func patchDomainXML(in string, edits map[string]string) (string, error) {
 		}
 	}
 	return out, nil
+}
+
+var bootDevPattern = regexp.MustCompile(`<boot\s+dev=['"]([a-z]+)['"]`)
+
+// putBootDevFirst makes dev the first of the <boot dev='hd'/> elements below <os>.
+// If it is there already, it changes places with the first. Without any it returns "".
+func putBootDevFirst(in, dev string) string {
+	boots := bootDevPattern.FindAllStringSubmatchIndex(in, -1)
+	if boots == nil {
+		return ""
+	}
+	first := in[boots[0][2]:boots[0][3]]
+	for i, b := range slices.Backward(boots) {
+		if i == 0 {
+			in = in[:b[2]] + dev + in[b[3]:]
+		} else if in[b[2]:b[3]] == dev {
+			in = in[:b[2]] + first + in[b[3]:]
+		}
+	}
+	return in
 }
 
 // replaceTagAttr rewrites the `attr` of the first <tag ...>

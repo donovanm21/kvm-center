@@ -29,9 +29,7 @@ type postEditDomain struct {
 		Current int `xml:"current,attr"`
 	} `xml:"vcpu"`
 	OS struct {
-		Boot struct {
-			Dev string `xml:"dev,attr"`
-		} `xml:"boot"`
+		Boot bootOrder `xml:"boot"`
 	} `xml:"os"`
 	CPU struct {
 		Mode string `xml:"mode,attr"`
@@ -83,7 +81,7 @@ func collectPostEditFields(vmTarget string, params map[string]string) map[string
 		fields["mem_total_mb"] = int64(d.Memory) / 1024
 	}
 	if _, ok := params["boot_dev"]; ok {
-		fields["boot_dev"] = d.OS.Boot.Dev
+		fields["boot_dev"] = d.OS.Boot.first()
 	}
 	if _, ok := params["cpu_mode"]; ok {
 		fields["cpu_mode"] = d.CPU.Mode

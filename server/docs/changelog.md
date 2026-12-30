@@ -135,6 +135,7 @@ history for per-commit detail.
 - The Migrations page says in plain words why a live migration failed, and what to do when the destination has no storage pool for the disk. It showed cut-off JSON. `kvmctl vm migrate --copy-storage` copies local disks; without it such migrations could not work. Upgrade agents to get this.
 - VMs and storage pools with a space in their name are reported with their whole name, so they can be managed. The type of a storage pool is shown. Upgrade agents to get this.
 - SAML sign-in no longer fails when the provider's metadata address is down for a moment: the metadata is kept for five minutes.
+- **Edit resources** shows the first boot device of a VM that has several; it showed the last one, so the real first one could not be changed to it. When libvirt refuses to lower the memory of a VM, nothing is lowered. Upgrade agents to get this.
 - When a directory (LDAP or Active Directory) cannot be asked at sign-in, the audit log says why. It said "invalid credentials".
 - Reconciling a host says when the host's report was refused. It answered "refreshed" with no differences. Upgrade agents to get this, and live metrics with an IPv6 server address.
 - `POST /api/settings/update` changes the settings it names and keeps all others. A script that sent one switch turned off the others, among them the client certificate for agents and SSH host key checking: check them if you use such scripts or `scripts/e2e-hypervisor.sh`.
