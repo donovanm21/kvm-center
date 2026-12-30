@@ -174,6 +174,7 @@ history for per-commit detail.
 - A storage pool with less than 1 MB left is shown as full. It was shown with hundreds of GB free, and the alarm for full storage ended. Upgrade agents to get this.
 - System Health and `overall` of `/health` are no longer green while a problem is listed. A failed scheduled backup, or a hypervisor certificate that has expired, did not count.
 - System Health lists hypervisor certificates that expire within 30 days. They last one year and are not renewed automatically, as the documentation said: run `install.sh` on the host again before.
+- Live CPU values that are no finite number are ignored.
 - Notification channels can subscribe to tasks that failed, were cancelled or have an unknown result, and to hypervisors that wait for approval. These notifications were announced before, but no channel could get them. Choose them in Settings → Notifications.
 - kvm-tools updates can be queued from the web interface when it is opened over plain HTTP. Every attempt failed.
 - Editing an identity provider refuses a missing name or client ID. When the address of the provider changes, its secret has to be entered again.

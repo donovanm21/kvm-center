@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -179,5 +180,25 @@ func TestLiveSamplesWhileAReportIsExported(t *testing.T) {
 	}
 	if err := s.work.seal(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A live sample carries a double, and JSON cannot hold all of them.
+func TestLiveSampleThatIsNoNumber(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	s := newTestStore(t)
+	if err := s.ApplyTelemetry(&models.TelemetryPayload{HostID: "h1", Timestamp: time.Now(),
+		VMs: []models.VM{{UUID: id, Name: "web", State: models.VMRunning}}}); err != nil {
+		t.Fatal(err)
+	}
+	s.ApplyVMMetricSample("h1", id, 12.5, 512)
+	for _, cpu := range []float64{math.Inf(1), math.Inf(-1), math.NaN(), -1} {
+		s.ApplyVMMetricSample("h1", id, cpu, 512)
+		if got := s.GetVMByUUID(id).CPUUsage; got != 12.5 {
+			t.Errorf("%v is stored as %v", cpu, got)
+		}
+		if err := s.SaveChecked(); err != nil {
+			t.Errorf("save after %v: %v", cpu, err)
+		}
 	}
 }

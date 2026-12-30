@@ -9,6 +9,7 @@ package main
 import (
 	"cmp"
 	"log"
+	"math"
 	"net"
 	"slices"
 	"strings"
@@ -222,7 +223,7 @@ func (s *Store) ApplyVMMetricSample(hostID, vmUUID string, cpu float64, memMB in
 		if v.State != models.VMRunning {
 			return
 		}
-		if cpu >= 0 {
+		if cpu >= 0 && !math.IsInf(cpu, 1) { // JSON has no infinity
 			v.CPUUsage = cpu
 		}
 		if memMB > 0 {
