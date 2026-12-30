@@ -169,3 +169,23 @@ test('mTLS chosen for one target is not kept for a target without a certificate'
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]).toMatchObject({ destination: '192.0.2.20', migration_transport: 'tls' });
 });
+
+test('Advanced preselects a storage pool that is active', async ({ page }) => {
+  const pool = { host_id: 'fixture-target', path: '/pool', pool_type: 'dir', capacity_gb: 100, allocation_gb: 10, available_gb: 90 };
+  await page.route('**/api/storage?host=fixture-target', route => route.fulfill({ json: [
+    { ...pool, name: 'default', state: 'inactive' },
+    { ...pool, name: 'images', state: 'running' },
+  ] }));
+  let params: Record<string, string> = {};
+  await page.route('**/api/command', async route => {
+    params = route.request().postDataJSON().params;
+    await route.fulfill({ status: 409, json: { error: 'Synthetic request intercepted' } });
+  });
+  const modal = await fixture(page, 'stopped');
+  await modal.getByRole('button', { name: /Advanced/ }).click();
+  const pools = modal.locator('select').last();
+  await expect(pools).toHaveValue('images');
+  await expect(pools.locator('option', { hasText: 'default — inactive' })).toBeDisabled();
+  await modal.getByRole('button', { name: 'Migrate', exact: true }).click();
+  await expect.poll(() => params.target_pool).toBe('images');
+});

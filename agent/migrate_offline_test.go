@@ -65,9 +65,11 @@ domjobabort) [ "$1" = -- ] && shift; known "$1"; [ -e "$FAKE/job" ] || { echo "e
 domname) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && basename "$v" && exit 0; done; echo "error: failed to get domain" >&2; exit 1 ;;
 capabilities) echo "<capabilities><host><uuid>$(cat "$FAKE/$host/id")</uuid></host></capabilities>" ;;
 pool-list) echo default ;;
-pool-info|pool-refresh) ;;
+pool-info) echo "Name:           $1"; echo "State:          $(cat "$FAKE/$host/pool-state" 2>/dev/null || echo running)" ;;
+pool-refresh) ;;
 pool-dumpxml) echo "<pool><target><path>$FAKE/$host/images</path></target></pool>" ;;
-vol-create-as) [ -e "$FAKE/$host/images/$2" ] && { echo "error: storage volume '$2' exists already" >&2; exit 1; }; : >"$FAKE/$host/images/$2" ;;
+vol-create-as) [ -e "$FAKE/$host/pool-state" ] && { echo "error: Failed to create vol $2" >&2; echo "error: Requested operation is not valid: storage pool '$1' is not active" >&2; exit 1; }
+  [ -e "$FAKE/$host/images/$2" ] && { echo "error: storage volume '$2' exists already" >&2; exit 1; }; : >"$FAKE/$host/images/$2" ;;
 vol-info) [ -e "$FAKE/$host/images/$3" ] || { echo "error: failed to get vol '$3'" >&2; exit 1; } ;;
 vol-delete) rm "$FAKE/$host/images/$3" ;;
 vol-upload) cat "$4" >"$FAKE/$host/images/$3"; echo "$3" >>"$FAKE/uploads-ended" ;;
@@ -499,6 +501,18 @@ func TestOfflineMigrationToAnUnreachableDestination(t *testing.T) {
 	if err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", MTLSOptions{}); err == nil || !strings.Contains(err.Error(), "no active storage pools") {
 		t.Errorf("a destination without pools: %v", err)
 	}
+}
+
+// virsh pool-info also succeeds for a pool that takes no volumes.
+func TestOfflineMigrationToAnInactivePool(t *testing.T) {
+	f := newFakeHosts(t)
+	f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+	f.write("dst/pool-state", "inactive")
+	err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", MTLSOptions{TargetPool: "default"})
+	if err == nil || !strings.Contains(err.Error(), `storage pool "default" on 198.51.100.2 is inactive`) {
+		t.Errorf("error: %v", err)
+	}
+	f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
 }
 
 func TestOfflineMigrationWhenTheDestinationKnowsTheVM(t *testing.T) {

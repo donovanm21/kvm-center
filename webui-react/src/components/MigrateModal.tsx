@@ -38,6 +38,9 @@ interface Props {
   onClose: () => void;
 }
 
+/** A pool that takes new volumes. */
+const poolIsActive = (p: StoragePool) => p.state === 'running' || p.state === 'degraded';
+
 const matchesFilter = (h: Host, filter: string) => {
   const q = filter.trim().toLowerCase();
   return [h.id, h.ip, h.cpu_model || ''].some((text) => text.toLowerCase().includes(q));
@@ -178,9 +181,8 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     // Prefer "default" when present, else first active pool. Mirrors
     // the agent's server-side fallback so what the operator sees is
     // what the agent would have picked anyway.
-    const preferred = poolsQuery.data.find((p) => p.name === 'default')
-      ?? poolsQuery.data.find((p) => p.state === 'running' || p.state === 'active')
-      ?? poolsQuery.data[0];
+    const usable = poolsQuery.data.filter(poolIsActive);
+    const preferred = usable.find((p) => p.name === 'default') ?? usable[0];
     if (preferred) setTargetPool(preferred.name);
   }, [poolsQuery.data, targetPool]);
 
@@ -530,8 +532,8 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
                     style={selectStyle}
                   >
                     {poolsQuery.data.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name} — {p.pool_type || 'dir'}, {p.available_gb.toFixed(1)} GB free / {p.capacity_gb.toFixed(1)} GB ({p.path || 'no path'})
+                      <option key={p.name} value={p.name} disabled={!poolIsActive(p)}>
+                        {p.name} — {poolIsActive(p) ? '' : `${p.state || 'state unknown'}, `}{p.pool_type || 'dir'}, {p.available_gb.toFixed(1)} GB free / {p.capacity_gb.toFixed(1)} GB ({p.path || 'no path'})
                       </option>
                     ))}
                   </select>
