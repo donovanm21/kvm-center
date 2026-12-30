@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -11,7 +12,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -30,7 +30,14 @@ import (
 
 const screenshotTTL = 8 * time.Second
 
+// maxScreenshot has room for an uncompressed 8K picture. The guest chooses the
+// size of its screen, and the picture is converted in memory.
+const maxScreenshot = 100 << 20
+
+// screenshotEntry is the last picture of one VM. Its lock is held while a new
+// one is taken: when libvirt or the VM hangs, everybody waits for one virsh.
 type screenshotEntry struct {
+	sync.Mutex
 	png     []byte
 	takenAt time.Time
 	err     error // cached negative result (VM stopped, no display, etc.)
@@ -62,23 +69,20 @@ func handleVMScreenshot(w http.ResponseWriter, r *http.Request) {
 
 func getVMScreenshot(vmName string) ([]byte, error) {
 	screenshotMu.Lock()
-	e, ok := screenshotCache[vmName]
-	if ok && time.Since(e.takenAt) < screenshotTTL {
-		screenshotMu.Unlock()
-		if e.err != nil {
-			return nil, e.err
-		}
-		return e.png, nil
+	e := screenshotCache[vmName]
+	if e == nil {
+		e = &screenshotEntry{}
+		screenshotCache[vmName] = e
 	}
 	screenshotMu.Unlock()
 
-	png, err := captureVMScreenshot(vmName)
-
-	screenshotMu.Lock()
-	screenshotCache[vmName] = &screenshotEntry{png: png, takenAt: time.Now(), err: err}
-	screenshotMu.Unlock()
-
-	return png, err
+	e.Lock()
+	defer e.Unlock()
+	if e.takenAt.IsZero() || time.Since(e.takenAt) >= screenshotTTL {
+		e.png, e.err = captureVMScreenshot(vmName)
+		e.takenAt = time.Now()
+	}
+	return e.png, e.err
 }
 
 func captureVMScreenshot(vmName string) ([]byte, error) {
@@ -90,10 +94,15 @@ func captureVMScreenshot(vmName string) ([]byte, error) {
 	tmp.Close()
 	defer os.Remove(path)
 
-	cmd := exec.Command("virsh", "screenshot", "--file", path, "--", vmName)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("virsh screenshot failed: %s", strings.TrimSpace(string(out)))
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	if _, err := virshRead(ctx, "screenshot", "--file", path, "--", vmName); err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(path); err != nil {
+		return nil, err
+	} else if info.Size() > maxScreenshot {
+		return nil, fmt.Errorf("the screenshot is larger than %d MiB", maxScreenshot>>20)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -156,12 +165,12 @@ func ppmToPNG(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Consume the single whitespace byte after maxval.
-	if _, err := r.ReadByte(); err != nil {
-		return nil, err
-	}
+	// readToken has consumed the single whitespace byte after maxval.
 	if maxVal > 255 {
 		return nil, errors.New("16-bit PPM not supported")
+	}
+	if width <= 0 || height <= 0 || width > r.Len() || height > r.Len() || width*height > r.Len()/3 {
+		return nil, errors.New("the PPM is shorter than its header says")
 	}
 	pixels := make([]byte, width*height*3)
 	if _, err := io.ReadFull(r, pixels); err != nil {
