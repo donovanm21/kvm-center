@@ -225,7 +225,11 @@ func startsWithHost(vm string) (bool, error) {
 
 // domInfo returns one line of virsh dominfo, or "" if it is not there.
 func domInfo(vm, label string) (string, error) {
-	info, err := localVirsh("dominfo", vm)
+	return domInfoFrom(localVirsh, vm, label)
+}
+
+func domInfoFrom(virsh virshFunc, vm, label string) (string, error) {
+	info, err := virsh("dominfo", vm)
 	if err != nil {
 		return "", err
 	}
@@ -404,6 +408,21 @@ func checkDestinationVMs(uuid, name string, dst virshFunc) error {
 	}
 	if state != "shut off" {
 		return fmt.Errorf("the VM is already %s on the destination", state)
+	}
+	return checkOldMemory(uuid, dst)
+}
+
+// checkOldMemory refuses a destination that knows the VM and has saved its
+// memory, from when it ran there before. libvirt keeps that file when the VM
+// arrives, and the next start there would continue the old memory, with the old
+// definition, on the newer disks.
+func checkOldMemory(uuid string, dst virshFunc) error {
+	saved, err := domInfoFrom(dst, uuid, "Managed save:")
+	if err != nil {
+		return fmt.Errorf("cannot check whether the destination has saved memory of the VM: %w", err)
+	}
+	if saved == "yes" {
+		return fmt.Errorf("the destination has saved memory of this VM from when it ran there before; its next start there would load it and damage the disks. If the VM on this host is the current one, run `virsh managedsave-remove %s` on the destination, then migrate again", uuid)
 	}
 	return nil
 }

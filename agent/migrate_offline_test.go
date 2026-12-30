@@ -20,11 +20,11 @@ import (
 const (
 	fakeVirsh = `#!/bin/sh
 host=${FAKE_HOST:-src}
-if [ "$1" = -c ]; then case $2 in qemu+tls:*) host=dst ;; esac; shift 2; fi
+if [ "$1" = -c ]; then case $2 in qemu+*) host=dst ;; esac; shift 2; fi
 echo "$host $*" >>"$FAKE/log"
 vms=$FAKE/$host/vms; cmd=$1; shift
 [ -e "$FAKE/hook" ] && . "$FAKE/hook"
-case $cmd in destroy|undefine) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; done ;; esac
+case $cmd in destroy|undefine|dominfo) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; done ;; esac
 last() { for a; do :; done; echo "$a"; }
 known() { [ -d "$vms/$1" ] || { echo "error: failed to get domain '$1'" >&2; exit 1; }; }
 case $cmd in
@@ -760,6 +760,56 @@ func TestRewriteNVRAMWithASourceElement(t *testing.T) {
 	}
 	if file, err := nvramFile(out); err != nil || file != "/new/VARS.fd" {
 		t.Errorf("%q, %v in %s", file, err, out)
+	}
+}
+
+// The VM ran on the destination before and was saved there, for example when
+// that host was shut down. Its next start there would load the old memory.
+func TestMigrationRefusesADestinationWithOldMemory(t *testing.T) {
+	prepare := func(f fakeHosts) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.addVM("dst", "web", fakeUUID, "shut off", "qcow2", "leftover")
+		f.write("dst/vms/web/saved", "")
+	}
+	const want = "virsh managedsave-remove " + fakeUUID
+	t.Run("offline", func(t *testing.T) {
+		eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+			prepare(f)
+			if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("got %v", err)
+			}
+			f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+			f.untouched("dst", "web", fakeUUID, "shut off", "qcow2", "leftover")
+		})
+	})
+	for _, transport := range []string{"tls", "ssh"} {
+		t.Run("live/"+transport, func(t *testing.T) {
+			f := newFakeHosts(t)
+			prepare(f)
+			live := func() (string, bool) {
+				migrated := false
+				w := httptest.NewRecorder()
+				handleMigrateWithChecks(w, models.CommandRequest{Action: "MIGRATE", Params: map[string]string{"destination": "192.0.2.20", "migration_transport": transport}}, "web",
+					func(context.Context, string) (string, error) { return "running", nil },
+					func(string, string) error { return nil },
+					func([]string, string, string, string) ([]byte, error) { migrated = true; return nil, nil })
+				return w.Body.String(), migrated
+			}
+			if msg, migrated := live(); migrated || !strings.Contains(msg, want) {
+				t.Errorf("migrated=%v: %s", migrated, msg)
+			}
+			f.write("hook", `[ "$host $cmd" = "dst dominfo" ] && { echo "error: synthetic" >&2; exit 1; }`)
+			if msg, migrated := live(); migrated || !strings.Contains(msg, "cannot check whether") {
+				t.Errorf("not known: migrated=%v: %s", migrated, msg)
+			}
+			f.write("hook", "")
+			if err := os.Remove(filepath.Join(f.dir, "dst/vms/web/saved")); err != nil {
+				t.Fatal(err)
+			}
+			if msg, migrated := live(); !migrated {
+				t.Errorf("without saved memory: %s", msg)
+			}
+		})
 	}
 }
 

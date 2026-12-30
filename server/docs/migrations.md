@@ -57,6 +57,12 @@ It also refuses what it would lose:
   `libvirt-guests` service when the host was restarted). Such a VM is shown
   as shut off. Start it, then migrate it.
 
+Both kinds of migration refuse a target that still has the VM, switched
+off, with saved memory from when it ran there before. The next start
+there would continue the old memory on the newer disks. If the VM on the
+source is the current one, remove the old memory with the command in the
+error message.
+
 An ISO in a CD drive is not copied. If the target has no file with the
 same path, the drive is empty there.
 
