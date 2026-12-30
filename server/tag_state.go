@@ -181,6 +181,9 @@ func strictBSONKeys(raw bson.Raw, allowed ...string) error {
 	return nil
 }
 func uniqueJSONKeys(raw []byte) error {
+	if !json.Valid(raw) { // also limits the nesting, which Token does not
+		return errors.New("invalid JSON")
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	var value func() error
 	value = func() error {

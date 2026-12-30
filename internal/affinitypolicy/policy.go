@@ -333,6 +333,9 @@ func (s *State) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 func uniqueJSON(raw []byte) error {
+	if !json.Valid(raw) { // also limits the nesting, which Token does not
+		return errors.New("invalid affinity JSON")
+	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	var value func() error
 	value = func() error {

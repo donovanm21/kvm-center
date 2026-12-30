@@ -196,7 +196,7 @@ func Transition(old, next *State) error {
 // Strict requires every declared field, rejects aliases/duplicates/unknown fields
 // and refuses null in place of a concrete value. No normalization is implicit.
 func UniqueJSON(raw []byte) error {
-	if !utf8.Valid(raw) || len(raw) > 8<<20 {
+	if !utf8.Valid(raw) || len(raw) > 8<<20 || !json.Valid(raw) { // Valid also limits the nesting, which Token does not
 		return ErrRefused
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
