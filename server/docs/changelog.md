@@ -66,6 +66,7 @@ history for per-commit detail.
 - An update of `kvm-tools` may take 10 minutes to download instead of one. When up to 32 guests shared a slow connection to the server, most downloads were cut off, and these guests could then be updated only by hand. Guests with an older version still have the old limit: update a few at a time over a slow connection.
 - The icon of **Deploy** in the sidebar is drawn completely; the tray below the arrow was missing.
 - The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
+- The console opens for VMs with `%` in their name. The name was decoded twice, so the console did not open, or another VM's did.
 - The server reads at most 32 MiB of an agent's answer, and the audit log, Recent Tasks and migrations keep at most 16 KiB of an agent's message.
 - A VM that two hosts list, because the first one failed and the VM was started on the second, is managed on the host that still reports. Snapshot policies asked the dead host about every second time.
 - Reverting a VM to a snapshot deletes the memory that libvirt had saved of it before (`virsh managedsave`, or `libvirt-guests` when the host restarted). libvirt kept it and loaded it at the next start on top of the older disks, which damages their file systems. The answer to a change of a saved VM says that it goes on with its old hardware first.
