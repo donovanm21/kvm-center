@@ -181,6 +181,19 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual((self.root / "opt/kvm-tools/kvm-tools").read_text(), "local")
 
+    def test_failed_copy_leaves_the_running_tools_alone(self):
+        tools = self.root / "opt/kvm-tools/kvm-tools"
+        tools.parent.mkdir()
+        tools.write_text("old")
+        tools.chmod(0o755)
+        full = self.root / "bin/cp"
+        full.write_text("#!/bin/bash\necho 'cp: No space left on device' >&2; exit 1\n")
+        full.chmod(0o755)
+        run = self.install("--mode", "tools")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(tools.read_text(), "old")
+        self.assertNotIn("systemctl stop", (self.root / "calls").read_text())
+
     def test_piped_script_ignores_files_in_the_current_directory(self):
         (self.root / "cwd/kvm-tools").write_text("not ours")
         run = self.install("--mode", "tools")
