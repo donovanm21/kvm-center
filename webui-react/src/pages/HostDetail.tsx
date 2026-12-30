@@ -19,6 +19,7 @@ import { SortableTH, useSort } from '@/components/SortableTH';
 import { useVMLocks } from '@/hooks/useVMLocks';
 import { LockBadge, StatePill, type LockReason } from '@/components/StatePill';
 import { qk } from '@/queryKeys';
+import { realTime } from '@/utils/time';
 
 /**
  * MaintenanceToggle flips a host between operational and "draining"
@@ -528,6 +529,7 @@ function TabBody({ host }: { host: Host }) {
 
 /* ── Summary ─────────────────────────────────────────────── */
 function SummaryTab({ host }: { host: Host }) {
+  const eta = realTime(host.expected_return_at);
   const vms = useVMs();
   const storage = useStorage();
 
@@ -580,13 +582,13 @@ function SummaryTab({ host }: { host: Host }) {
               className="tone-pill warn"
               style={{ padding: '4px 12px', borderRadius: 12 }}
               title={(host.expected_down_reason || 'Host is expected-down') +
-                (host.expected_return_at ? ` — ETA ${new Date(host.expected_return_at).toLocaleString()}` : '') +
+                (eta ? ` — ETA ${eta.toLocaleString()}` : '') +
                 (host.expected_down_by ? ` (by ${host.expected_down_by})` : '')}
             >
               expected-down
-              {host.expected_return_at && (
+              {eta && (
                 <span style={{ marginLeft: 6, opacity: 0.75, fontSize: 10 }}>
-                  ETA {new Date(host.expected_return_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  ETA {eta.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </span>
               )}
             </span>

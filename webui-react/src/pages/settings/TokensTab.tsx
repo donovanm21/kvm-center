@@ -9,6 +9,7 @@ import { useCopyToken } from '@/hooks/useCopyToken';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { qk } from '@/queryKeys';
+import { realTime } from '@/utils/time';
 
 interface APIToken {
   id: string;
@@ -124,7 +125,7 @@ export function TokensTab() {
                 </td>
                 <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{fmtDate(t.created_at)}</td>
                 <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{hasExpiry ? fmtDate(t.expires_at!) : 'never'}</td>
-                <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t.last_used_at ? fmtDate(t.last_used_at) : 'never'}</td>
+                <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{realTime(t.last_used_at)?.toLocaleString() ?? 'never'}</td>
                 <td>
                   {t.revoked
                     ? <span className="tone-pill danger">revoked</span>
