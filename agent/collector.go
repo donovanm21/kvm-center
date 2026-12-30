@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -392,29 +394,97 @@ type virshHostdev struct {
 	} `xml:"source"`
 }
 
+// Every question to a QEMU that hangs keeps a worker of libvirtd, for as long as
+// QEMU hangs, also when virsh is gone. libvirtd has 20 by default. When none is
+// left, no command for any VM of the host is answered.
+const (
+	vmsAtOnce  = 8 // VMs that are read at the same time
+	maxHanging = 8 // when so many hang, no VM is asked what QEMU has to answer
+
+	hangRetry = 5 * time.Minute
+)
+
+var (
+	hangingBefore, hangingNow atomic.Int32 // VMs that hang, in the last report and in this one
+
+	hangTimes   = map[string]time.Time{} // when a VM did not answer, by name
+	hangTimesMu sync.Mutex
+)
+
+var occupiedTime = regexp.MustCompile(`^occupied \((\d+)\.`)
+
+// answers tells whether libvirt can be asked about a VM what needs its QEMU or
+// its disk files.
+func answers(ctx context.Context, ref string, vm models.VM) bool {
+	hangs := false
+	if vm.State == models.VMStopped {
+		hangTimesMu.Lock()
+		hangs = time.Since(hangTimes[vm.Name]) < hangRetry
+		hangTimesMu.Unlock()
+	} else if out, err := virshRead(ctx, "domcontrol", ref); err == nil {
+		// Says for how long libvirt has waited for QEMU, without asking it.
+		if m := occupiedTime.FindSubmatch(out); m != nil {
+			seconds, _ := strconv.Atoi(string(m[1]))
+			hangs = seconds >= 5
+		}
+	}
+	if hangs {
+		hangingNow.Add(1)
+	}
+	return !hangs && max(hangingNow.Load(), hangingBefore.Load()) < maxHanging
+}
+
+// noteHanging is for a VM about which libvirt was asked, and did not answer.
+func noteHanging(vm string) {
+	hangingNow.Add(1)
+	hangTimesMu.Lock()
+	defer hangTimesMu.Unlock()
+	maps.DeleteFunc(hangTimes, func(_ string, at time.Time) bool { return time.Since(at) > hangRetry })
+	hangTimes[vm] = time.Now()
+}
+
 func listVMs() ([]models.VM, error) {
 	names, err := virshList("list")
 	if err != nil {
 		return nil, err
 	}
 
-	vms := []models.VM{}
-	seen := make(map[string]struct{})
-	for _, name := range names {
-		vm, err := buildVM(name)
+	// One storage that is gone can hang dozens of VMs, and each costs the whole
+	// vmTimeout. One after the other they would make this host look offline.
+	vms, failed := make([]models.VM, len(names)), make([]error, len(names))
+	var wg sync.WaitGroup
+	free := make(chan struct{}, vmsAtOnce)
+	for i, name := range names {
+		free <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-free }()
+			vms[i], failed[i] = buildVM(name)
+		})
+	}
+	wg.Wait()
+	hangingBefore.Store(hangingNow.Swap(0))
+
+	if slices.ContainsFunc(failed, func(err error) bool { return err != nil }) {
+		// The VM was deleted a moment ago, or libvirt went away.
+		now, err := virshList("list")
 		if err != nil {
-			// The VM was deleted a moment ago, or libvirt went away.
-			now, err := virshList("list")
-			if err != nil {
-				return nil, err
-			}
-			if !slices.Contains(now, name) {
-				continue
-			}
-			vm = lastKnownVM(vm)
+			return nil, err
 		}
-		seen[name] = struct{}{}
-		vms = append(vms, vm)
+		left := vms[:0]
+		for i, vm := range vms {
+			if failed[i] != nil {
+				if !slices.Contains(now, vm.Name) {
+					continue
+				}
+				vm = lastKnownVM(vm)
+			}
+			left = append(left, vm)
+		}
+		vms = left
+	}
+	seen := make(map[string]struct{})
+	for _, vm := range vms {
+		seen[vm.Name] = struct{}{}
 	}
 	// Drop cpu.time baselines for VMs no longer present (deleted or
 	// renamed). Stop transitions are handled per-VM in buildVM; this
@@ -425,16 +495,34 @@ func listVMs() ([]models.VM, error) {
 }
 
 // lastKnownVM is what the last report said about a VM that libvirt lists but
-// says nothing about, for example because its process hangs in a storage that is
-// gone. Without its UUID the server would take it for another VM.
+// says nothing or only its state about, for example because its process hangs in
+// a storage that is gone. Without its UUID the server would take it for another VM.
 func lastKnownVM(vm models.VM) models.VM {
-	if last := lastVMs.Load(); last != nil {
-		if i := slices.IndexFunc(*last, func(v models.VM) bool { return v.Name == vm.Name }); i >= 0 {
-			vm = (*last)[i]
-			vm.State, vm.CPUUsage, vm.MemUsageMB = models.VMUnknown, 0, 0
-		}
+	if last := lastReported(vm.Name); last.Name != "" && (vm.UUID == "" || strings.EqualFold(vm.UUID, last.UUID)) {
+		last.State, last.CPUUsage, last.MemUsageMB = vm.State, 0, 0
+		return last
 	}
 	return vm
+}
+
+// lastReported is the last report about a VM, or empty.
+func lastReported(name string) models.VM {
+	if last := lastVMs.Load(); last != nil {
+		if i := slices.IndexFunc(*last, func(v models.VM) bool { return v.Name == name }); i >= 0 {
+			return (*last)[i]
+		}
+	}
+	return models.VM{}
+}
+
+// lastDiskSize is what the last report said about a disk of a VM.
+func lastDiskSize(name, path string) (capacityGB, allocationGB float64) {
+	for _, d := range lastReported(name).AllDisks {
+		if d.Path == path {
+			return d.CapacityGB, d.AllocGB
+		}
+	}
+	return 0, 0
 }
 
 // virshNames reads the output of a virsh list command with --name. Names may
@@ -469,6 +557,14 @@ func buildVM(name string) (models.VM, error) {
 		vm.MemTotalMB = parseKiBToMB(info["max memory"])
 		vm.Autostart = strings.TrimSpace(info["autostart"]) == "enable"
 	}
+	// These two still answer when the process of the VM hangs.
+	xmlData, xmlErr := virshRead(ctx, "dumpxml", ref)
+	if xmlErr != nil {
+		return vm, xmlErr
+	}
+	vm.SnapshotCount = countSnapshots(ctx, ref)
+	asked := answers(ctx, ref, vm)
+
 	// Only report runtime memory usage for VMs that are actually
 	// running — dominfo's "used memory" returns the persisted
 	// allocation for stopped VMs, which would appear in the UI as
@@ -476,8 +572,14 @@ func buildVM(name string) (models.VM, error) {
 	// works on running VMs anyway, so gate the balloon usage read
 	// on state=running. Stopped VMs report MemUsageMB = 0.
 	if vm.State == models.VMRunning {
-		if usedMB, ok := virshDomMemUsed(ctx, ref); ok {
+		usedMB, ok := uint64(0), false
+		if asked {
+			usedMB, ok = virshDomMemUsed(ctx, ref)
+		}
+		if ok {
 			vm.MemUsageMB = usedMB
+		} else if !asked || ctx.Err() != nil {
+			vm.MemUsageMB = lastReported(name).MemUsageMB
 		} else {
 			// Fallback for running VMs without virtio-balloon guest
 			// driver: dommemstat isn't available, fall back to
@@ -490,11 +592,7 @@ func buildVM(name string) (models.VM, error) {
 	}
 
 	// Parse domain XML for hardware config, disks, network interfaces, PCI passthrough, etc.
-	xmlData, err := virshRead(ctx, "dumpxml", ref)
-	if err != nil && info == nil {
-		return vm, err
-	}
-	if err == nil {
+	if xmlErr == nil {
 		var domXML virshDomainXML
 		if err := xml.Unmarshal(xmlData, &domXML); err == nil {
 			if domXML.UUID != "" {
@@ -555,7 +653,12 @@ func buildVM(name string) (models.VM, error) {
 					Path:     path,
 				}
 				if d.Device == "disk" && path != "" {
-					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d.Target.Dev)
+					if asked {
+						vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d.Target.Dev)
+					}
+					if !asked || ctx.Err() != nil {
+						vd.CapacityGB, vd.AllocGB = lastDiskSize(name, path)
+					}
 				}
 				vm.AllDisks = append(vm.AllDisks, vd)
 				// Primary disk for summary fields.
@@ -623,11 +726,12 @@ func buildVM(name string) (models.VM, error) {
 		forgetVMCPU(name)
 	}
 
-	// Snapshot count (fast metadata read; 0 on error or unsupported disk format).
-	vm.SnapshotCount = countSnapshots(ctx, ref)
+	if asked && ctx.Err() != nil {
+		noteHanging(name)
+	}
 
 	// Guest-agent info. Only attempt on running VMs — qemu-ga is unreachable otherwise.
-	if vm.State == models.VMRunning {
+	if asked && vm.State == models.VMRunning {
 		collectGuestInfo(ctx, &vm, ref)
 	}
 
@@ -854,7 +958,7 @@ func balloonUsedMB(stats map[string]uint64) (uint64, bool) {
 // Callers must only invoke on running VMs — stopped domains leak a
 // stale prevVMCPU entry that would underflow on the next start.
 func vmCPUUsage(ctx context.Context, ref, name string, cpuCount int) float64 {
-	stats, err := domStats(ctx, "--cpu-total", ref)
+	stats, err := domStats(ctx, "--cpu-total", "--nowait", ref)
 	if err != nil {
 		return 0
 	}

@@ -118,7 +118,7 @@ func sendLiveMetricsFrame(stream agentpb.AgentService_StreamVMMetricsClient, hos
 // that is not in it yet follows with the next one.
 func liveSamples(hostID string) []*agentpb.VMMetricSample {
 	known := lastVMs.Load()
-	if known == nil {
+	if known == nil || hangingBefore.Load() >= maxHanging {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), virshTimeout)
