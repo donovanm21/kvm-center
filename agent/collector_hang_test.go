@@ -37,11 +37,15 @@ ask() { # what needs QEMU or its files
 case "$1" in
 list) for i in $(seq 20); do echo "vm$i"; done ;;
 dominfo) echo "UUID: 11111111-1111-4111-8111-1111111111${name#vm}"; echo "State: $state" ;;
-dumpxml) echo "<domain><devices><disk type='file' device='disk'><source file='/images/$2.qcow2'/><target dev='vda'/></disk><interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/></interface></devices></domain>" ;;
+dumpxml) source="file='/images/$2.qcow2'"; case $2 in vm3|vm20) source="pool='images' volume='$2.qcow2'" ;; esac
+	echo "<domain><devices><disk type='file' device='disk'><source $source/><target dev='vda'/></disk><interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/></interface></devices></domain>" ;;
 snapshot-list) echo one ;;
 domcontrol) if grep -qsx "$name" "$0.asked"; then echo 'occupied (47.085s)'; else echo ok; fi ;;
-domblkinfo) ask; echo "Capacity: 10737418240"; echo "Allocation: 1073741824" ;;
+domblkinfo) [ "$name" = vm20 ] && { echo "error: internal error: missing storage backend for 'volume' storage" >&2; exit 1; }
+	ask; echo "Capacity: 10737418240"; echo "Allocation: 1073741824" ;;
 dommemstat) ask; printf 'actual 4194304\navailable 4194304\nunused 1048576\n' ;;
+vol-path) [ "$2 $3" = "--pool images" ] && echo "/images/$4" && echo ;;
+vol-info) ask; [ "$2 $3 $4" = "--bytes --pool images" ] && printf 'Name:           %s\nType:           file\nCapacity:       10737418240 bytes\nAllocation:     1073741824 bytes\n' "$5" ;;
 domstats) printf "Domain: '%s'\n  cpu.time=1\n" "$name" ;;
 esac
 `

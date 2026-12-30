@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -359,8 +360,10 @@ type virshDisk struct {
 		Type string `xml:"type,attr"` // "qcow2", "raw"
 	} `xml:"driver"`
 	Source struct {
-		File string `xml:"file,attr"`
-		Dev  string `xml:"dev,attr"`
+		File   string `xml:"file,attr"`
+		Dev    string `xml:"dev,attr"`
+		Pool   string `xml:"pool,attr"`
+		Volume string `xml:"volume,attr"`
 	} `xml:"source"`
 	Target struct {
 		Dev string `xml:"dev,attr"`
@@ -526,6 +529,20 @@ func lastDiskSize(name, path string) (capacityGB, allocationGB float64) {
 	return 0, 0
 }
 
+// volumePath is the path of a disk that is defined as a volume of a pool. If
+// libvirt does not answer, or the pool is stopped, the last report still knows it.
+func volumePath(ctx context.Context, name string, d virshDisk) string {
+	if out, err := virshRead(ctx, "vol-path", "--pool", d.Source.Pool, d.Source.Volume); err == nil {
+		return strings.TrimSpace(string(out))
+	}
+	for _, last := range lastReported(name).AllDisks {
+		if last.Target == d.Target.Dev {
+			return last.Path
+		}
+	}
+	return ""
+}
+
 // virshNames reads the output of a virsh list command with --name. Names may
 // contain spaces, so the tables that virsh prints without it are ambiguous.
 func virshNames(out string) []string {
@@ -642,9 +659,9 @@ func buildVM(name string) (models.VM, error) {
 			// All disks (including cdrom).
 			primarySet := false
 			for _, d := range domXML.Disks {
-				path := d.Source.File
-				if path == "" {
-					path = d.Source.Dev
+				path := cmp.Or(d.Source.File, d.Source.Dev)
+				if path == "" && d.Source.Volume != "" {
+					path = volumePath(ctx, name, d)
 				}
 				vd := models.VMDisk{
 					Target:   d.Target.Dev,
@@ -655,7 +672,7 @@ func buildVM(name string) (models.VM, error) {
 				}
 				if d.Device == "disk" && path != "" {
 					if asked {
-						vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d.Target.Dev)
+						vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d)
 					}
 					if !asked || ctx.Err() != nil {
 						vd.CapacityGB, vd.AllocGB = lastDiskSize(name, path)
@@ -1084,8 +1101,12 @@ func parseKiBToMB(s string) uint64 {
 // domBlkInfoGB runs `virsh domblkinfo <vm> <dev>` and returns the virtual
 // disk capacity and actual host allocation in GB. This gives the real VM-level
 // values instead of the hypervisor's storage pool stats.
-func domBlkInfoGB(ctx context.Context, vmName, targetDev string) (capacityGB, allocationGB float64) {
-	out, err := virshRead(ctx, "domblkinfo", vmName, targetDev)
+// For a VM that is off, libvirt cannot do this with a volume of a pool.
+func domBlkInfoGB(ctx context.Context, vmName string, d virshDisk) (capacityGB, allocationGB float64) {
+	out, err := virshRead(ctx, "domblkinfo", vmName, d.Target.Dev)
+	if err != nil && d.Source.Volume != "" {
+		out, err = virshRead(ctx, "vol-info", "--bytes", "--pool", d.Source.Pool, d.Source.Volume)
+	}
 	if err != nil {
 		return 0, 0
 	}
