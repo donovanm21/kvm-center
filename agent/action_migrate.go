@@ -216,9 +216,6 @@ func handleOfflineMigrateWithStarter(w http.ResponseWriter, req models.CommandRe
 		return
 	}
 	keepRaw := req.Params["keep_raw"] == "true"
-	// v5.11.4: if the server attached a grant (transport=tls),
-	// forward it to the destination so the libvirt hook on dest
-	// authorises the eventual VM start.
 	opts := MTLSOptions{
 		TargetPool:    req.Params["target_pool"],
 		NewVMName:     req.Params["new_vm_name"],
