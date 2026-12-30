@@ -132,3 +132,22 @@ func TestSavedScheduleShowsNextRunAndNotThePassphrase(t *testing.T) {
 		t.Fatalf("stored passphrase kept: %v, next run %s", got.EncryptionPassphrase == "stored-secret", got.NextRunAt)
 	}
 }
+
+// The backup ignores such a passphrase, but the page said that one is set.
+func TestBlankBackupPassphrase(t *testing.T) {
+	store := newTestStore(t)
+	put := func(passphrase string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handleBackupSchedulePut(store)(w, httptest.NewRequest("PUT", "/", strings.NewReader(`{"encryption_passphrase":"`+passphrase+`"}`)))
+		return w
+	}
+	if w := put("   "); w.Code != http.StatusBadRequest || store.GetBackupSchedule() != nil {
+		t.Errorf("a blank passphrase: %d %s", w.Code, w.Body)
+	}
+	if w := put(" correct horse "); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"has_passphrase":true`) {
+		t.Errorf("a passphrase: %d %s", w.Code, w.Body)
+	}
+	if backupScheduleView(&models.BackupSchedule{EncryptionPassphrase: "   "}).HasPassphrase {
+		t.Error("a blank passphrase from before is shown as configured")
+	}
+}

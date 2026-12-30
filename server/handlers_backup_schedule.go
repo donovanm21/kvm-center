@@ -41,7 +41,7 @@ func handleBackupScheduleGet(store *Store) http.HandlerFunc {
 func backupScheduleView(sc *models.BackupSchedule) scheduleResponse {
 	view := *sc
 	view.EncryptionPassphrase = ""
-	return scheduleResponse{BackupSchedule: &view, HasPassphrase: sc.EncryptionPassphrase != ""}
+	return scheduleResponse{BackupSchedule: &view, HasPassphrase: strings.TrimSpace(sc.EncryptionPassphrase) != ""}
 }
 
 func handleBackupSchedulePut(store *Store) http.HandlerFunc {
@@ -76,6 +76,10 @@ func handleBackupSchedulePut(store *Store) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, "retain_count must be 0..365")
 				return
 			}
+		}
+		if sc.EncryptionPassphrase != "" && strings.TrimSpace(sc.EncryptionPassphrase) == "" {
+			writeError(w, http.StatusBadRequest, "the passphrase must not be blank")
+			return
 		}
 		// Preserve outcome timestamps so a config change doesn't
 		// erase the operator's "last run was 3 hours ago" view.
