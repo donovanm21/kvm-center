@@ -44,6 +44,11 @@ func closeBootBackend(b Backend) {
 // Dependencies are explicit so readiness, load and migration failures can be
 // exercised with synthetic backends without services or timing sleeps.
 func bootstrapBackendWith(ctx context.Context, mongoURL, dataFile string, newMongo func() Backend, retry func(context.Context) error) (Backend, error) {
+	// An interrupted import may have written only some collections. Do
+	// not serve a partial store or switch to JSON while recovery is pending.
+	if _, err := os.Lstat(dataFile + ".importing"); !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("unfinished database import or inaccessible marker. Verify the source and destination before restarting")
+	}
 	if strings.TrimSpace(mongoURL) == "" {
 		marker, err := os.ReadFile(dataFile + ".backend")
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -60,8 +65,9 @@ func bootstrapBackendWith(ctx context.Context, mongoURL, dataFile string, newMon
 	}
 	// A backup overlay requests explicit fresh-destination restore. Detect it
 	// before Info/Load can initialize indexes on an existing destination.
-	var overlayRestore bool
+	var hasSource, overlayRestore bool
 	if raw, err := os.ReadFile(dataFile); err == nil {
+		hasSource = true
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return nil, errors.New("invalid existing recovery JSON; startup stopped before database initialization")
@@ -129,22 +135,58 @@ func bootstrapBackendWith(ctx context.Context, mongoURL, dataFile string, newMon
 	if err != nil {
 		return nil, errors.New("Mongo initial load failed; JSON fallback disabled")
 	}
-	// Preserve the existing legacy migration policy in this narrow repair.
-	// A separate reconciliation must replace the historical zero-host heuristic.
-	if d == nil || len(d.Hosts) == 0 {
-		if _, err := os.Stat(dataFile); err == nil {
-			if err := migrateBackend(loadCtx, NewJSONBackend(dataFile), mb); err != nil {
-				return nil, errors.New("Mongo legacy migration failed; JSON fallback disabled")
-			}
-			if err := os.Rename(dataFile, dataFile+".migrated"); err != nil {
-				return nil, errors.New("Mongo migration completed but source archive failed; startup stopped for recovery")
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("legacy migration source inaccessible; startup stopped")
+	if d == nil {
+		return nil, errors.New("Mongo initial load returned no snapshot")
+	}
+	if hasSource && (overlayRestore || len(d.Hosts) == 0) {
+		if err := importBootSource(loadCtx, dataFile, mb, overlayRestore); err != nil {
+			return nil, err
 		}
 	}
 	ok = true
 	return mb, nil
+}
+
+// An inventory with no hosts can still have accounts, policies and other
+// state. Check the database itself, including collections outside persistData.
+// An explicit overlay restore already enforces an empty destination both
+// before initialization and immediately before writing.
+func importBootSource(ctx context.Context, path string, dst Backend, overlayRestore bool) error {
+	if !overlayRestore {
+		target, ok := dst.(interface{ requireEmptyRestoreTarget(context.Context) error })
+		if !ok {
+			return errors.New("cannot verify the import destination")
+		}
+		err := target.requireEmptyRestoreTarget(ctx)
+		if errors.Is(err, errRestoreTargetNotEmpty) {
+			log.Print("mongo: existing database selected. Leaving legacy JSON in place")
+			return nil
+		}
+		if err != nil {
+			return errors.New("could not verify that the Mongo import destination is empty")
+		}
+	}
+	if _, err := os.Lstat(path + ".migrated"); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("previous migration archive exists or is inaccessible. Check the source before importing")
+	}
+	pending := path + ".importing"
+	f, err := os.OpenFile(pending, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("cannot mark the start of the database import")
+	}
+	if err := f.Close(); err != nil {
+		return errors.New("cannot close the database import marker")
+	}
+	if err := migrateBackend(ctx, NewJSONBackend(path), dst); err != nil {
+		return errors.New("Mongo legacy migration failed. Verify the destination before retrying")
+	}
+	if err := os.Rename(path, path+".migrated"); err != nil {
+		return errors.New("Mongo migration completed but source archive failed. Startup stopped for recovery")
+	}
+	if err := os.Remove(pending); err != nil {
+		return errors.New("Mongo migration completed but the import marker could not be cleared")
+	}
+	return nil
 }
 
 // Validate the Store's actual hydration before listeners or background workers

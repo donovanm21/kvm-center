@@ -113,6 +113,19 @@ including storage-only credential fields, but restoring `data.json`
 alone does **not** replace a populated Mongo database. It is not a live
 parallel cache.
 
+Automatic import of a plain JSON file requires an empty database, even
+when no hosts are registered. Startup leaves the file in place if the
+database contains records. An explicit overlay restore still requires a
+fresh destination. Keep other writers stopped throughout the import.
+
+For the default data path, a successful import archives the source as
+`data.json.migrated`. Preserve any earlier archive separately before a
+new import. A remaining `data.json.importing` marker stops startup.
+Preserve the source, archive and destination for diagnosis. After a
+partial write, restore the pre-import volume and retry against a fresh
+database. If the import completed, verify the destination and archived
+source before removing a leftover marker.
+
 Use a tested MongoDB-native restore plan, or import the snapshot into a
 separate fresh recovery database and verify it before changing the server's
 configuration. Keep the original database intact until recovery is
