@@ -109,8 +109,8 @@ func TestHostMetrics_Handler(t *testing.T) {
 	if envelope.WindowCap != hostMetricCap {
 		t.Errorf("window_cap=%d, want %d", envelope.WindowCap, hostMetricCap)
 	}
-	if envelope.IntervalSec != 30 {
-		t.Errorf("interval_sec=%d, want 30", envelope.IntervalSec)
+	if envelope.IntervalSec != 15 {
+		t.Errorf("interval_sec=%d, want 15", envelope.IntervalSec)
 	}
 	if len(envelope.Samples) != 1 || envelope.Samples[0].CPU != 25 {
 		t.Errorf("unexpected samples: %+v", envelope.Samples)
