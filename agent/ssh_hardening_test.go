@@ -79,6 +79,7 @@ func TestMigrationURIsWithIPv6(t *testing.T) {
 }
 
 func TestLiveMigrationOverSSHUsesTheHostKeyCheck(t *testing.T) {
+	newFakeHosts(t).addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
 	t.Cleanup(func() { setSSHStrict(false) })
 	var program string
 	w := httptest.NewRecorder()

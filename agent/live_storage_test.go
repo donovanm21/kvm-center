@@ -23,7 +23,7 @@ func TestLiveMigrationDoesNotCopySharedStorage(t *testing.T) {
 	}
 	script := `#!/bin/sh
 D=` + dir + ` U2=22222222-2222-4222-8222-222222222222
-if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "vol-path --pool here vol.img") echo $D/nfs/vol.img ;;
+if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "domuuid web") echo ` + fakeUUID + ` ;; "vol-path --pool here vol.img") echo $D/nfs/vol.img ;;
   "vol-pool /dev/vg/"*) echo vg ;; "pool-refresh vg") : >$D/fresh ;; "vol-key /dev/vg/lun") [ -e $D/fresh ] && echo new-uuid || echo old-uuid ;; "vol-key /dev/vg/part") echo $2 ;; "vol-key "*) echo here-uuid ;;
   "vol-pool /dev/disk/by-id/wwn-2") echo san ;; "pool-refresh san") ;; "vol-pool "*) echo "error: failed to get vol '$2'" >&2; exit 1 ;; *) exit 1 ;; esac; exit; fi
 shift 2
@@ -121,7 +121,7 @@ func TestLiveMigrationDoesNotOverwriteTheDiskOfAnotherVM(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 D=` + dir + `
-if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "vol-pool /dev/vg/web") echo vg ;; "vol-key /dev/vg/web") echo here-uuid ;; esac; exit; fi
+if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "domuuid web") echo ` + own + ` ;; "vol-pool /dev/vg/web") echo vg ;; "vol-key /dev/vg/web") echo here-uuid ;; esac; exit; fi
 shift 2
 case "$*" in
 "pool-list --name") printf 'images\nvg\n\n' ;;
@@ -131,6 +131,7 @@ case "$*" in
 "vol-create-as images "*|"vol-delete --pool images "*) ;;
 "vol-info --pool images web.img"|"vol-info --pool vg web") [ -e $D/exists ] && [ ! -e $D/busy ] || { echo "error: failed to get vol '$4'" >&2; exit 1; } ;;
 "list --all --uuid") cat $D/uuids ;;
+"dominfo ` + own + `") echo "Managed save:   no" ;;
 "dumpxml ` + other + `") cat $D/other.xml ;;
 "dumpxml --inactive ` + other + `") cat $D/other.xml ;;
 "vol-path --pool images web.img") echo /images/web.img ;;

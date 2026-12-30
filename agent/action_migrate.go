@@ -12,12 +12,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -101,6 +103,10 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 		return
 	}
 	defer done()
+	if err := checkOldMemoryLive(vmTarget, uri); err != nil {
+		respond(w, false, err.Error())
+		return
+	}
 	// --undefinesource removes the source domain definition once the
 	// live migration completes. Without it the UI still lists the
 	// "ghost" VM on the source host until the next libvirtd restart,
@@ -168,6 +174,26 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 		result += "; the old disk files are still on the source host"
 	}
 	respond(w, true, result)
+}
+
+// checkOldMemoryLive is checkOldMemory for a live migration. libvirt accepts a
+// destination that has a definition of the same VM that is switched off.
+func checkOldMemoryLive(vmTarget, uri string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	dst := tlsVirsh(ctx, uri)
+	uuid, err := localVirsh("domuuid", vmTarget)
+	if err != nil {
+		return fmt.Errorf("cannot identify the VM: %w", err)
+	}
+	known, err := dst("list", "--all", "--uuid")
+	if err != nil {
+		return fmt.Errorf("cannot list the destination's VMs: %w", err)
+	}
+	if !slices.ContainsFunc(strings.Fields(known), func(u string) bool { return strings.EqualFold(u, uuid) }) {
+		return nil
+	}
+	return checkOldMemory(uuid, dst)
 }
 
 // handleOfflineMigrate kicks the async offline-migrate worker and

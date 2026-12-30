@@ -30,6 +30,7 @@ func TestLiveMigrationExecutionChecks(t *testing.T) {
 		{"changed-during-grant", []string{"running", "shut off"}, nil, 409, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			newFakeHosts(t).addVM("src", "fixture-vm", fakeUUID, "running", "qcow2", "guest data")
 			prior := sshStrictMode.Load()
 			t.Cleanup(func() { setSSHStrict(prior) })
 			reads, grants, migrations := 0, 0, 0
@@ -65,6 +66,7 @@ func TestLiveMigrationExecutionChecks(t *testing.T) {
 
 // The hook of the destination asks for the grant whatever the transport is.
 func TestLiveMigrationOverSSHForwardsTheGrant(t *testing.T) {
+	newFakeHosts(t).addVM("src", "fixture-vm", fakeUUID, "running", "qcow2", "guest data")
 	prior := sshStrictMode.Load()
 	t.Cleanup(func() { setSSHStrict(prior) })
 	for _, refused := range []error{nil, errors.New("synthetic")} {
@@ -136,6 +138,7 @@ func TestLiveMigrationFailureSaysWhatToDo(t *testing.T) {
 }
 
 func TestCancelledLiveMigrationSaysSo(t *testing.T) {
+	newFakeHosts(t).addVM("src", "fixture-vm", fakeUUID, "running", "qcow2", "guest data")
 	w := httptest.NewRecorder()
 	handleMigrateWithChecks(w, models.CommandRequest{Action: "MIGRATE", Params: map[string]string{"destination": "192.0.2.20"}}, "fixture-vm",
 		func(context.Context, string) (string, error) { return "running", nil },

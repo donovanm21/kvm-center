@@ -17,8 +17,9 @@ func TestLiveMigrationRefreshesTheDestinationPools(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 D=` + dir + `
-if [ "$1" = -c ]; then shift 2; else [ "$1 $2" = "dumpxml web" ] && cat $D/vm.xml && exit 0; exit 1; fi
+if [ "$1" = -c ]; then shift 2; else case "$*" in "dumpxml web") cat $D/vm.xml ;; "domuuid web") echo ` + fakeUUID + ` ;; *) exit 1 ;; esac; exit; fi
 case "$*" in
+"list --all --uuid") echo ;;
 "pool-list --name") printf 'pool a\nunused\n\n' ;;
 "pool-dumpxml pool a") echo "<pool type='dir'><target><path>/pool a</path></target></pool>" ;;
 "pool-dumpxml unused") echo "<pool type='dir'><target><path>/unused</path></target></pool>" ;;
