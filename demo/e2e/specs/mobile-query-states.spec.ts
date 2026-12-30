@@ -53,6 +53,22 @@ for (const list of [
   });
 }
 
+test('paused and crashed VMs are not counted as stopped', async ({ page }) => {
+  await loginAsAdmin(page);
+  const vms = ['running', 'stopped', 'paused', 'crashed'].map((state, i) =>
+    ({ ...vm, state, name: `fixture-${state}`, uuid: vm.uuid.replace(/^1/, String(i + 1)) }));
+  await mockGet(page, '**/api/hosts', [host]);
+  await mockGet(page, '**/api/vms', vms);
+  const states = '1 stopped · 1 paused · 1 crashed';
+  await page.goto('/');
+  await expect(page.getByText(states, { exact: true })).toHaveCount(2); // all hosts, and the card of this one
+  await page.goto('/m');
+  await expect(page.getByText(states, { exact: true })).toBeVisible();
+  await page.goto('/m/vms');
+  await page.getByRole('button', { name: 'stopped', exact: true }).click();
+  await expect(page.locator('.m-card-title')).toHaveText(['fixture-stopped']);
+});
+
 test('/m: counts are unknown until they are loaded', async ({ page }) => {
   await loginAsAdmin(page);
   const apis = [await mockGet(page, '**/api/hosts', [host]), await mockGet(page, '**/api/vms', [vm]), await mockGet(page, '**/api/migrations', [])];

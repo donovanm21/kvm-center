@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { qk } from '@/queryKeys';
 import type { Host, MigrationRecord } from '@/types';
+import { notRunning } from '@/utils/vmStates';
 
 // Read-only overview: stat tiles + most-recent activity. The same
 // queries the desktop Dashboard uses, so the React Query cache is
@@ -36,7 +37,7 @@ export function MobileDashboard() {
 
       <div className="m-stats">
         <Stat label="Hosts online" value={hosts.data ? `${onlineHosts}/${hostList.length}` : '—'} foot={foot(hosts, `${hostList.length - onlineHosts} offline`)} />
-        <Stat label="VMs running" value={vms.data ? `${runningVMs}/${vmList.length}` : '—'} foot={foot(vms, `${vmList.length - runningVMs} stopped`)} />
+        <Stat label="VMs running" value={vms.data ? `${runningVMs}/${vmList.length}` : '—'} foot={foot(vms, notRunning(vmList))} />
         <Stat label="Active migrations" value={migrations.data ? String(activeMigs) : '—'} foot={foot(migrations, activeMigs ? 'in progress' : 'idle')} />
         <Stat label="Total VMs" value={vms.data ? String(vmList.length) : '—'} foot={foot(vms, 'across cluster')} />
       </div>
