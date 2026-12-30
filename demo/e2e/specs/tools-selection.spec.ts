@@ -103,3 +103,13 @@ test('a guest that the server cannot update says what to do and is not queued', 
   await page.getByRole('checkbox', { name: 'Select all updateable' }).check();
   await expect(page.getByRole('button', { name: 'Update 1 selected' })).toBeEnabled();
 });
+
+test('VMs are sorted by the numbers of their kvm-tools version', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', [vm(1, 'v5.60.13'), vm(2, 'v5.60.9'), vm(3, 'v5.9.20')]);
+  await mockGet(page, '**/api/migrations', []);
+  await mockGet(page, '**/api/kvm-tools/version', { version: 'v5.61.0' });
+  await page.goto('/kvm-tools');
+  await page.getByRole('button', { name: 'Reported version' }).click();
+  await expect(page.locator('tbody tr td:nth-child(5)')).toHaveText(['v5.9.20', 'v5.60.9', 'v5.60.13']);
+});

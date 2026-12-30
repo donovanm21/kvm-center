@@ -88,7 +88,8 @@ export function useSort<K extends string>(
       }
       const sa = String(a).toLowerCase();
       const sb = String(b).toLowerCase();
-      return sa.localeCompare(sb) * mul;
+      // Numbers inside a text count as numbers: 5.60.9 comes before 5.60.13.
+      return sa.localeCompare(sb, undefined, { numeric: true }) * mul;
     };
   }, [sort]);
   return { sort, onToggle, compare };
