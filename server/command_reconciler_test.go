@@ -119,6 +119,43 @@ func TestReconcilerAsksAboutCommandsFromBeforeARestart(t *testing.T) {
 	}
 }
 
+// A live migration or the merge of a big snapshot can take hours.
+func TestCommandThatTheAgentStillRunsStaysPending(t *testing.T) {
+	for outcome, extended := range map[string]bool{"running": true, "unknown": false} {
+		s, a := reconcilerTestSetup(t, "req_long", "MIGRATE")
+		a.hits["req_long"] = models.CommandOutcomeResponse{Outcome: outcome}
+		s.commandLog.MarkPending("req_long", time.Now().Add(5*time.Second), "")
+		reconcilerOnce(context.Background(), s, &http.Client{Timeout: reconcilerHTTPTimeout})
+		got := s.commandLog.List(0)[0]
+		if got.Outcome != "pending" || got.InflightUntil.After(time.Now().Add(time.Minute)) != extended {
+			t.Errorf("agent says %q: %s until %s", outcome, got.Outcome, got.InflightUntil)
+		}
+	}
+}
+
+// The agent of a host that is off never says how a command ended.
+func TestCommandWithoutAFinalAnswerIsReported(t *testing.T) {
+	s, _ := reconcilerTestSetup(t, "req_lost", "SNAPSHOT")
+	s.notifyQueue = make(chan *models.NotificationEvent, 4)
+	reconcileStrandedCommands(s)
+	if n := len(s.notifyQueue); n != 0 {
+		t.Fatalf("%d notifications before the deadline", n)
+	}
+	s.commandLog.MarkPending("req_lost", time.Now().Add(-time.Second), "")
+	reconcileStrandedCommands(s)
+	reconcileStrandedCommands(s) // says it once
+	got := s.commandLog.List(0)[0]
+	if got.Outcome != "unknown" || strings.Contains(got.Message, "restarted") || !strings.Contains(got.Message, "no final answer") {
+		t.Errorf("%s: %s", got.Outcome, got.Message)
+	}
+	if n := len(s.notifyQueue); n != 1 {
+		t.Fatalf("%d notifications, want 1", n)
+	}
+	if ev := <-s.notifyQueue; ev.Type != NotifyTaskUnknown || ev.Resource != "vm/vm-uuid-1" || ev.Message != got.Message {
+		t.Errorf("notification %+v", ev)
+	}
+}
+
 // TestReconciler_RecoversFromHTTPTimeout: the canonical happy path —
 // the entry was timed-out on /command, the agent's cache holds a
 // successful outcome, and the reconciler transitions pending →

@@ -947,7 +947,7 @@ func buildCommandLog(fx *fixtures) {
 			RequestID: reqID, Action: "MIGRATE", HostID: vm.host, VMUUID: vm.uuid, VMName: vm.name,
 			ActorID: adminUserID, SubmittedAt: submitted, AppliedAt: &applied,
 			Outcome: "unknown", StatusCode: 0,
-			Message:   "server restarted while command was in flight; outcome undetermined - check the target VM state and resolve manually",
+			Message:   "the agent gave no final answer in time; outcome undetermined - check the target VM state and resolve manually",
 			ExpiresAt: &expires,
 		}
 	}

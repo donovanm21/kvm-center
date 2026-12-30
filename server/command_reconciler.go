@@ -272,6 +272,10 @@ func reconcileOne(ctx context.Context, store *Store, client reconcileHTTPDoer, e
 	default:
 		// "running" / "unknown" — agent has a row but no terminal
 		// answer yet. Stay pending, try again next tick.
+		if parsed.Outcome == "running" {
+			// It is at work: the deadline is for agents that cannot tell.
+			store.commandLog.MarkPending(e.RequestID, time.Now().Add(outcomeReconcileWindow), "")
+		}
 		store.commandLog.RecordPoll(e.RequestID, time.Now())
 	}
 }

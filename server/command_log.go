@@ -296,8 +296,8 @@ func (l *CommandLog) replace(m map[string]*models.CommandLogEntry) {
 	l.enforceCap()
 }
 
-// reconcileStrandedCommands walks the command log at boot and flips
-// any "pending" entry older than pendingReconcileAge to "unknown".
+// reconcileStrandedCommands flips every "pending" entry whose agent gave no
+// final answer in time to "unknown". It runs at boot and every few minutes.
 // We deliberately do NOT retry — we don't know whether the agent
 // already applied the command (lost response) or didn't see it at
 // all (dropped connection). Either outcome might be correct; the
@@ -313,16 +313,19 @@ func reconcileStrandedCommands(store *Store) {
 		return
 	}
 	log.Printf("command-reconcile: found %d stranded command entries, marking unknown", len(pending))
+	const reason = "the agent gave no final answer in time; outcome undetermined — check the target VM state and resolve manually"
 	for _, e := range pending {
-		if !store.commandLog.Update(e.RequestID, "unknown", "server restarted while command was in flight; outcome undetermined — check the target VM state and resolve manually", 0, false) {
+		if !store.commandLog.Update(e.RequestID, "unknown", reason, 0, false) {
 			continue
 		}
+		store.hub.Publish(EventCommand, eventPayload(e.RequestID, "unknown", e.HostID, e.Action))
 		auditSystem(store, "command.stranded", "vm/"+e.VMUUID, map[string]string{
 			"request_id": e.RequestID,
 			"action":     e.Action,
 			"host_id":    e.HostID,
 			"vm_name":    e.VMName,
-		}, false, "stranded by server restart")
+		}, false, "no final answer from the agent")
+		notifyTaskOutcome(store, e, "unknown", reason)
 	}
 }
 
