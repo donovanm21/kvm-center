@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// agentUpdateTime is more than the 10 minutes that an agent gives its download
+// (agentDownloadTime in agent/selfupdate.go), so that its answer is seen.
+const agentUpdateTime = 11 * time.Minute
+
 func handleUpdateAgent(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -39,7 +43,7 @@ func handleUpdateAgent(store *Store) http.HandlerFunc {
 		}
 		// Agent downloads from whichever server URL it knows; we don't
 		// need to dictate one here.
-		client := store.newAgentClient(id, 60*time.Second)
+		client := store.newAgentClient(id, agentUpdateTime)
 		resp, err := client.Post("http://"+addr+"/self-update", "application/json", bytes.NewReader([]byte(`{}`)))
 		if err != nil {
 			// Agent may have already exited before the HTTP response
