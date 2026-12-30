@@ -273,16 +273,11 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 		// the persisted config clean regardless of direction and
 		// matches what the UI displays (persisted max).
 		//
-		// Order matters when crossing the current cap:
-		//   raising → setmaxmem first, then setmem
-		//   lowering → setmem first, then setmaxmem
-		// Using "try setmaxmem, then setmem, fall back if either
-		// fails" is brittle; instead we inspect the current max
-		// and branch.
+		// The cap comes first: when libvirt refuses it, nothing has changed,
+		// and when it lowers the cap it lowers the balloon target with it.
 		curMaxKiB := currentMaxMemKiB(vmTarget)
 		targetKiB := int64(mbN) * 1024
-		if targetKiB > curMaxKiB {
-			// Raising above current cap: setmaxmem first.
+		if targetKiB != curMaxKiB {
 			if o, e := exec.Command("virsh", "setmaxmem", vmTarget, kib, "--config").CombinedOutput(); e != nil {
 				fail("setmaxmem failed: " + strings.TrimSpace(string(o)))
 				return
@@ -302,14 +297,6 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 		} else {
 			if o, e := exec.Command("virsh", "setmem", vmTarget, kib, "--config").CombinedOutput(); e != nil {
 				fail("setmem failed: " + strings.TrimSpace(string(o)))
-				return
-			}
-		}
-		if targetKiB < curMaxKiB {
-			// Lowering: shrink the cap now that the balloon is at
-			// or below it.
-			if o, e := exec.Command("virsh", "setmaxmem", vmTarget, kib, "--config").CombinedOutput(); e != nil {
-				fail("setmaxmem (lower) failed: " + strings.TrimSpace(string(o)))
 				return
 			}
 		}
