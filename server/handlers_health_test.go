@@ -257,3 +257,20 @@ func TestFleetSeriesFollowsTime(t *testing.T) {
 		}
 	}
 }
+
+// The last report of a guest outlives its VM.
+func TestGuestToolsThatNoLongerReportDoNotCount(t *testing.T) {
+	s := NewStoreWithBackend(nil, t.TempDir()+"/state.json")
+	guest := func(uuid, version string, age time.Duration) {
+		s.guestData[uuid] = &guestEntry{Payload: models.GuestTelemetryPayload{VMUUID: uuid, KVMToolsVersion: version}, UpdatedAt: time.Now().Add(-age)}
+	}
+	guest("running", Version, time.Minute)
+	guest("deleted", "0.0.1", 24*time.Hour)
+	if h := checkGuestTools(s); h.Status != healthStatusGreen || h.Detail["total"] != "1" || h.Detail["outdated"] != "0" {
+		t.Errorf("with a deleted VM: %+v", h)
+	}
+	guest("old", "0.0.1", time.Minute)
+	if h := checkGuestTools(s); h.Status != healthStatusAmber || h.Detail["total"] != "2" || h.Detail["outdated"] != "1" {
+		t.Errorf("with an old guest: %+v", h)
+	}
+}
