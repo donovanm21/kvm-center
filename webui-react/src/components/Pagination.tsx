@@ -30,8 +30,12 @@ export interface Pagination<T> {
   setPageSize: (s: PageSize) => void;
 }
 
-export function usePagination<T>(source: readonly T[], defaultSize: PageSize = DEFAULT_PAGE_SIZE): Pagination<T> {
-  const [page, setPage] = useState(1);
+export function usePagination<T>(
+  source: readonly T[],
+  defaultSize: PageSize = DEFAULT_PAGE_SIZE,
+  { initialPage = 1, loading = false } = {},
+): Pagination<T> {
+  const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState<PageSize>(defaultSize);
 
   const total = source.length;
@@ -42,8 +46,9 @@ export function usePagination<T>(source: readonly T[], defaultSize: PageSize = D
 
   // Clamp the current page when the underlying list or page size shrinks.
   useEffect(() => {
-    if (page > pageCount) setPage(pageCount);
-  }, [page, pageCount]);
+    // A restored page may be waiting for its first response.
+    if (!loading && page > pageCount) setPage(pageCount);
+  }, [page, pageCount, loading]);
 
   const items = useMemo(() => {
     if (pageSize === 'all') return source.slice();

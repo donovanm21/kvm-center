@@ -1,20 +1,43 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { qk } from '@/queryKeys';
 import { InventoryStatus } from './InventoryStatus';
-import { PaginationBar, usePagination } from './Pagination';
+import { PAGE_SIZE_OPTIONS, PaginationBar, usePagination, type PageSize } from './Pagination';
 import { TaskDetails, type RecentTasksResponse } from './RecentTasks';
 import { TaskTarget, useTaskInventory } from './TaskTarget';
 
 type TargetField = 'host_id' | 'vm_uuid';
 
-export function ObjectTasks({ field, target }: { field: TargetField; target: string }) {
+type TaskScope = { field: TargetField; target: string };
+type TaskView = TaskScope & {
+  userID: string;
+  search: string;
+  outcome: string;
+  page: number;
+  pageSize: PageSize;
+};
+
+export function ObjectTasks(props: TaskScope) {
+  const { user } = useAuth();
+  const { key } = useLocation();
+  return <TaskHistory key={JSON.stringify([key, user?.id, props.field, props.target])}
+    {...props} userID={user?.id} entryKey={key} />;
+}
+
+function TaskHistory({ field, target, userID, entryKey }: TaskScope & { userID?: string; entryKey: string }) {
   const { hasPerm } = useAuth();
-  const [search, setSearch] = useState('');
-  const [outcome, setOutcome] = useState('');
+  const [saved] = useState(() => {
+    const view: TaskView | undefined = window.history.state?.taskView;
+    if (userID && view?.userID === userID && view.field === field && view.target === target &&
+        typeof view.search === 'string' && typeof view.outcome === 'string' &&
+        PAGE_SIZE_OPTIONS.includes(view.pageSize) && Number.isSafeInteger(view.page) && view.page > 0) return view;
+  });
+  const [search, setSearch] = useState(saved?.search ?? '');
+  const [outcome, setOutcome] = useState(saved?.outcome ?? '');
   const [openID, setOpenID] = useState<string | null>(null);
   const tasks = useQuery({
     queryKey: [...qk.tasks(), field, target],
@@ -35,7 +58,21 @@ export function ObjectTasks({ field, target }: { field: TargetField; target: str
     (!outcome || task.outcome === outcome) &&
     (!query || [task.action, task.vm_name, task.vm_uuid, task.host_id, task.actor_id, task.request_id, task.message]
       .some(value => value?.toLowerCase().includes(query))));
-  const pg = usePagination(matches);
+  const pg = usePagination(matches, saved?.pageSize, { initialPage: saved?.page, loading: !tasks.data });
+
+  // Keep free text out of URLs and avoid adding a Back step per keystroke.
+  // Preserve the router's state and never write into a newer history entry.
+  useLayoutEffect(() => {
+    const state = window.history.state;
+    if (!userID || (state?.key ?? 'default') !== entryKey) return;
+    const taskView: TaskView = { userID, field, target, search, outcome, page: pg.page, pageSize: pg.pageSize };
+    try {
+      window.history.replaceState({ ...state, taskView }, '');
+    } catch {
+      // Browsers can rate-limit history writes. Local filters still work.
+    }
+  }, [userID, entryKey, field, target, search, outcome, pg.page, pg.pageSize]);
+
   const selected = entries.find(task => task.request_id === openID);
 
   return (
