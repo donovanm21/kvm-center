@@ -42,25 +42,30 @@ func startLiveMetricsStreamer(ctx context.Context, serverURL string) {
 		return
 	}
 	hostID := hostname()
-	backoff := 2 * time.Second
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		if err := runOneLiveMetricsStream(ctx, grpcAddr, hostID); err != nil {
-			log.Printf("live-metrics: stream ended (%v) — reconnecting in %s", err, backoff)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(backoff):
-			}
-			if backoff < 30*time.Second {
-				backoff *= 2
-			}
+	var wait time.Duration
+	for ctx.Err() == nil {
+		started := time.Now()
+		err := runOneLiveMetricsStream(ctx, grpcAddr, hostID)
+		if err == nil {
 			continue
 		}
-		backoff = 2 * time.Second
+		wait = liveMetricsRetryWait(wait, time.Since(started))
+		log.Printf("live-metrics: stream ended (%v) — reconnecting in %s", err, wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
 	}
+}
+
+// liveMetricsRetryWait doubles the time between attempts from 2 to 32 seconds.
+// It begins anew after a stream that worked for a while.
+func liveMetricsRetryWait(previous, streamLasted time.Duration) time.Duration {
+	if previous == 0 || streamLasted >= time.Minute {
+		return 2 * time.Second
+	}
+	return min(2*previous, 32*time.Second)
 }
 
 func runOneLiveMetricsStream(ctx context.Context, grpcAddr, hostID string) error {
