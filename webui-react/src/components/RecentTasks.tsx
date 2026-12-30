@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 import { Modal } from './Modal';
+import { TaskTarget, useTaskInventory } from './TaskTarget';
 
 // Recent Tasks pane (v5.48.1 PR-3b).
 //
@@ -135,6 +136,11 @@ export function RecentTasks() {
   }, [collapsed, dialogOpen]);
 
   const entries = data?.entries ?? [];
+  const inventory = useTaskInventory(!collapsed && entries.length > 0);
+  const leavePane = () => {
+    setOpenTask(null);
+    setCollapsed(true);
+  };
   // The newest state of the task whose details are open.
   const shownTask = openTask && (entries.find((e) => e.request_id === openTask.request_id) ?? openTask);
   const inFlight = entries.filter((e) => e.outcome === 'pending');
@@ -170,7 +176,7 @@ export function RecentTasks() {
                 {/* For the keyboard; its click reaches the row. */}
                 <button type="button" className="task-action">{e.action}</button>
                 <span className="task-target">
-                  {e.vm_name || e.host_id}
+                  <TaskTarget task={e} inventory={inventory} mode="compact" onNavigate={leavePane} />
                 </span>
                 {e.last_progress && e.outcome === 'pending' && (
                   <span
@@ -248,12 +254,18 @@ export function RecentTasks() {
           </p>
         </Modal>
       )}
-      {shownTask && <TaskDetails shownTask={shownTask} onClose={() => setOpenTask(null)} />}
+      {shownTask && <TaskDetails shownTask={shownTask} inventory={inventory}
+        onNavigate={leavePane} onClose={() => setOpenTask(null)} />}
     </>
   );
 }
 
-export function TaskDetails({ shownTask, onClose }: { shownTask: TaskEntry; onClose: () => void }) {
+export function TaskDetails({ shownTask, inventory, onClose, onNavigate = onClose }: {
+  shownTask: TaskEntry;
+  inventory: ReturnType<typeof useTaskInventory>;
+  onClose: () => void;
+  onNavigate?: () => void;
+}) {
   return (
     <Modal
       open
@@ -264,10 +276,8 @@ export function TaskDetails({ shownTask, onClose }: { shownTask: TaskEntry; onCl
       <dl className="task-detail">
         <dt>Action</dt>
         <dd>{shownTask.action}</dd>
-        <dt>Target</dt>
-        <dd>
-          {shownTask.vm_name ? `${shownTask.vm_name} on ${shownTask.host_id}` : shownTask.host_id}
-        </dd>
+        <dt>Recorded target</dt>
+        <dd><TaskTarget task={shownTask} inventory={inventory} mode="details" onNavigate={onNavigate} /></dd>
         <dt>Outcome</dt>
         <dd className={outcomeClass(shownTask.outcome)}>{shownTask.outcome}</dd>
         <dt>Submitted</dt>
