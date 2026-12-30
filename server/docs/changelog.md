@@ -31,6 +31,7 @@ history for per-commit detail.
 - A snapshot always gets the name that was entered. When the browser was busy, the dialog could send the suggested name instead.
 - A host whose agent starts, or that is enrolled, in the three minutes after the agent secret was replaced accepts commands and consoles at once. It refused them until the time was over.
 - A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
+- `kvmctl vm migrate` works for a VM whose UUID was typed in capitals, also when there are affinity rules. They refused it.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
 - Storage pools that are folders show the free space of their file system now, and the alarm on their use follows it. The figures were as old as the last refresh of the pool in libvirt, so a disk could fill up without an alarm.
 - The "expected down" mark of a host is also cleared when the host reboots within two minutes. It stayed set, and the next outage was not notified.
