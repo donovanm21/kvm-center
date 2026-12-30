@@ -846,6 +846,12 @@ func handleCommand(store *Store) http.HandlerFunc {
 					store.goWork("migration-follow", func() { followMigrations(serverContext(), store, migRec) })
 				}
 			}
+			if neverSent(err) && replay {
+				// This says nothing about the first attempt, which may be at work.
+				auditOutcome, auditMessage = "pending", "retry did not reach the agent; outcome of the first attempt pending"
+				writeError(w, http.StatusBadGateway, "agent unreachable: "+err.Error()+"; the first attempt of this command may still be running. Recent Tasks shows the result when it is known")
+				return
+			}
 			if neverSent(err) {
 				// Nothing has happened, so nothing keeps the VM busy.
 				auditOutcome, auditMessage = "failed", "agent unreachable: "+err.Error()
