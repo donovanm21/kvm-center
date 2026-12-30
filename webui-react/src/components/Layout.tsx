@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useMatch } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
 import { BrandLogo } from './Brand';
@@ -205,6 +205,10 @@ const iconBtnStyle: React.CSSProperties = {
 
 function Breadcrumb() {
   const loc = useLocation();
+  // Detail pages render the path from their resolved inventory records.
+  const host = useMatch('/hosts/:id/:tab?');
+  const vm = useMatch('/vms/:uuid/:tab?');
+  if (host || vm) return null;
   const parts = loc.pathname === '/' ? ['Dashboard'] : loc.pathname.split('/').filter(Boolean);
   return (
     <nav className="breadcrumb" aria-label="breadcrumb">

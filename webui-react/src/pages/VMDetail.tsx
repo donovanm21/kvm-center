@@ -16,6 +16,7 @@ import { Modal } from '@/components/Modal';
 import { SnapshotActions } from '@/components/SnapshotActions';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { apiPost } from '@/api/client';
+import { ObjectBreadcrumb } from '@/components/ObjectBreadcrumb';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useHosts, useKVMToolsLatest, useMigrations, useVMs } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
@@ -33,6 +34,15 @@ import { copyText } from '@/utils/clipboard';
 
 type ModalKind = null | 'snapshot' | 'delete' | 'migrate';
 
+const detailTabs = [
+  { to: '', label: 'Summary' },
+  { to: 'monitor', label: 'Monitor' },
+  { to: 'hardware', label: 'Hardware' },
+  { to: 'networks', label: 'Networks' },
+  { to: 'snapshots', label: 'Snapshots' },
+  { to: 'tasks', label: 'Tasks' },
+];
+
 export function VMDetail() {
   const { uuid } = useParams<{ uuid: string }>();
   const vms = useVMs();
@@ -42,21 +52,27 @@ export function VMDetail() {
   const host = useMemo(() => (hosts.data ?? []).find((h) => h.id === vm?.host_id), [hosts.data, vm]);
   const [modal, setModal] = useState<ModalKind>(null);
 
+  const path = <ObjectBreadcrumb kind="vm" vm={vm} host={host} tabs={detailTabs} />;
+
   // Only a successful answer without this UUID says that the VM is gone.
-  if (vms.data === undefined || (!vm && vms.isError)) return <InventoryStatus label="VM inventory" query={vms} />;
+  if (vms.data === undefined || (!vm && vms.isError)) return <>{path}<InventoryStatus label="VM inventory" query={vms} /></>;
   if (!vm) {
     return (
-      <div className="panel">
-        <h2>VM not found</h2>
-        <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: 0 }}>
-          The requested VM isn't in the current inventory. It may have been deleted or migrated.
-        </p>
-      </div>
+      <>
+        {path}
+        <div className="panel">
+          <h2>VM not found</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: 0 }}>
+            The requested VM isn't in the current inventory. It may have been deleted or migrated.
+          </p>
+        </div>
+      </>
     );
   }
 
   return (
     <>
+      {path}
       <InventoryStatus label="VM inventory" query={vms} />
       <DetailHeader vm={vm} openModal={setModal} />
       <Tabs uuid={vm.uuid} />
@@ -155,19 +171,13 @@ function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => 
 }
 
 function Tabs({ uuid }: { uuid: string }) {
+  const base = '/vms/' + encodeURIComponent(uuid);
   return (
     <div style={tabBarStyle}>
-      {[
-        { to: '', label: 'Summary' },
-        { to: 'monitor', label: 'Monitor' },
-        { to: 'hardware', label: 'Hardware' },
-        { to: 'networks', label: 'Networks' },
-        { to: 'snapshots', label: 'Snapshots' },
-        { to: 'tasks', label: 'Tasks' },
-      ].map((t) => (
+      {detailTabs.map((t) => (
         <NavLink
           key={t.to}
-          to={t.to ? `/vms/${uuid}/${t.to}` : `/vms/${uuid}`}
+          to={t.to ? base + '/' + t.to : base}
           end
           style={({ isActive }) => ({
             ...tabStyle,
@@ -296,10 +306,7 @@ function Summary({ vm, host }: { vm: VM; host: Host | undefined }) {
           <KV
             label="Host"
             valueNode={
-              <Link to={`/hosts/${encodeURIComponent(vm.host_id)}`} style={{ color: 'var(--accent)' }}>
-                {vm.host_id}
-                {host?.ip && <span style={{ color: 'var(--text-faded)', marginLeft: 6 }}>({host.ip})</span>}
-              </Link>
+              <HostReference vm={vm} host={host} />
             }
           />
           <KV label="UUID" value={vm.uuid} mono />
@@ -513,6 +520,17 @@ function NotesPanel({ vm }: { vm: VM }) {
   );
 }
 
+function HostReference({ vm, host }: { vm: VM; host?: Host }) {
+  const { hasPerm } = useAuth();
+  if (!hasPerm('host.view') || !host) return <>{vm.host_id}</>;
+  return (
+    <Link to={`/hosts/${encodeURIComponent(host.id)}`}>
+      {host.id}
+      {host.ip && <span style={{ color: 'var(--text-faded)', marginLeft: 6 }}>({host.ip})</span>}
+    </Link>
+  );
+}
+
 function RelatedObjects({ vm, host }: { vm: VM; host: Host | undefined }) {
   // Pools reported for this host give the Related Objects side the same
   // at-a-glance view v3 had at the bottom of Summary.
@@ -524,10 +542,7 @@ function RelatedObjects({ vm, host }: { vm: VM; host: Host | undefined }) {
       <KV
         label="Host"
         valueNode={
-          <Link to={`/hosts/${encodeURIComponent(vm.host_id)}`} style={{ color: 'var(--accent)' }}>
-            {vm.host_id}
-            {host?.ip && <span style={{ color: 'var(--text-faded)', marginLeft: 6 }}>({host.ip})</span>}
-          </Link>
+          <HostReference vm={vm} host={host} />
         }
       />
       {vm.snapshots_blocked_reason ? (
