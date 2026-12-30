@@ -9,6 +9,7 @@ import { HostMetricsGraphs } from '@/components/HostMetricsGraphs';
 import { KVMToolsPill } from '@/components/KVMToolsPill';
 import { Modal } from '@/components/Modal';
 import { PaginationBar, usePagination } from '@/components/Pagination';
+import { ObjectBreadcrumb } from '@/components/ObjectBreadcrumb';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useHosts, useKVMToolsLatest, useStorage, useVMs } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
@@ -467,24 +468,38 @@ function DeleteHostButton({ host }: { host: Host }) {
   );
 }
 
+const detailTabs = [
+  { to: '', label: 'Summary' },
+  { to: 'vms', label: 'VMs' },
+  { to: 'storage', label: 'Storage' },
+  { to: 'hardware', label: 'Hardware' },
+  { to: 'tasks', label: 'Tasks' },
+];
+
 export function HostDetail() {
   const { id } = useParams<{ id: string }>();
   const hosts = useHosts();
   const host = useMemo(() => (hosts.data ?? []).find((h) => h.id === id), [hosts.data, id]);
 
-  if (hosts.data === undefined || (!host && hosts.isError)) return <InventoryStatus label="Hypervisors" query={hosts} />;
+  const path = <ObjectBreadcrumb kind="host" host={host} tabs={detailTabs} />;
+
+  if (hosts.data === undefined || (!host && hosts.isError)) return <>{path}<InventoryStatus label="Hypervisors" query={hosts} /></>;
   if (!host) {
     return (
-      <div className="panel">
-        <h2>Host not found</h2>
-        <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: 0 }}>
-          The requested hypervisor isn't in the current inventory.
-        </p>
-      </div>
+      <>
+        {path}
+        <div className="panel">
+          <h2>Host not found</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: 0 }}>
+            The requested hypervisor isn't in the current inventory.
+          </p>
+        </div>
+      </>
     );
   }
   return (
     <>
+      {path}
       <InventoryStatus label="Hypervisors" query={hosts} />
       <Tabs id={host.id} />
       <TabBody host={host} />
@@ -493,18 +508,13 @@ export function HostDetail() {
 }
 
 function Tabs({ id }: { id: string }) {
+  const base = '/hosts/' + encodeURIComponent(id);
   return (
     <div style={tabBar}>
-      {[
-        { to: '', label: 'Summary' },
-        { to: 'vms', label: 'VMs' },
-        { to: 'storage', label: 'Storage' },
-        { to: 'hardware', label: 'Hardware' },
-        { to: 'tasks', label: 'Tasks' },
-      ].map((t) => (
+      {detailTabs.map((t) => (
         <NavLink
           key={t.to}
-          to={t.to ? `/hosts/${id}/${t.to}` : `/hosts/${id}`}
+          to={t.to ? base + '/' + t.to : base}
           end
           style={({ isActive }) => ({
             ...tab,

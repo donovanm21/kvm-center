@@ -242,6 +242,10 @@ body.light-mode .nav-item.active { background: #FFF4EC; color: #C04512; }
 .breadcrumb {
   font-size: 11px; color: var(--text-muted); margin-bottom: 14px;
 }
+.object-path { font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.object-path a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+.object-path a:hover, .object-path a:focus-visible { color: var(--text-strong); }
+.object-path [aria-hidden] { padding: 0 4px; }
 .breadcrumb strong { color: var(--text-body); font-weight: 500; }
 
 /* ── Generic cards / panels ──────────────────────────────── */
