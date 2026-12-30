@@ -146,4 +146,17 @@ class PackagingInputTests(unittest.TestCase):
         self.assertIn('& $temp version',ps)
         self.assertLess(ps.index('& $temp version'),ps.index('Move-Item -Force'))
 
+class TrackedFileTests(unittest.TestCase):
+    def test_no_compiled_program_is_tracked(self):
+        names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout.split(b"\0")
+        programs = []
+        for name in filter(None, names):
+            path = ROOT / os.fsdecode(name)
+            if path.is_file():
+                with path.open("rb") as file:
+                    if file.read(4).startswith((b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe")):
+                        programs.append(str(path.relative_to(ROOT)))
+        self.assertEqual(programs, [], "compiled programs do not belong in the repository")
+
+
 if __name__=='__main__': unittest.main()
