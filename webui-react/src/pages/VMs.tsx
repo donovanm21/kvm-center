@@ -110,6 +110,10 @@ export function VMs() {
   );
 }
 
+// The row opens the same page. Both together leave the list also when a new tab
+// is opened, and put the page into the history twice.
+const onlyTheLink = (e: React.MouseEvent) => e.stopPropagation();
+
 function VMRow({ vm, lock, latestKVMTools }: { vm: VM; lock?: LockReason; latestKVMTools: string }) {
   const navigate = useNavigate();
   const locked = !!lock;
@@ -131,7 +135,7 @@ function VMRow({ vm, lock, latestKVMTools }: { vm: VM; lock?: LockReason; latest
         {locked ? (
           <span style={{ ...nameLink, color: 'var(--text-muted)' }}>{vm.name}</span>
         ) : (
-          <Link to={`/vms/${encodeURIComponent(vm.uuid)}`} style={nameLink}>
+          <Link to={`/vms/${encodeURIComponent(vm.uuid)}`} style={nameLink} onClick={onlyTheLink}>
             {vm.name}
           </Link>
         )}

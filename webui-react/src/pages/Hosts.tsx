@@ -104,6 +104,10 @@ export function Hosts() {
   );
 }
 
+// The row opens the same page. Both together leave the list also when a new tab
+// is opened, and put the page into the history twice.
+const onlyTheLink = (e: React.MouseEvent) => e.stopPropagation();
+
 function HostRow({ host, vmStats }: { host: Host; vmStats?: { total: number; running: number } }) {
   const navigate = useNavigate();
   const eta = realTime(host.expected_return_at);
@@ -116,7 +120,7 @@ function HostRow({ host, vmStats }: { host: Host; vmStats?: { total: number; run
       onClick={() => navigate(`/hosts/${encodeURIComponent(host.id)}`)}
     >
       <td>
-        <Link to={`/hosts/${encodeURIComponent(host.id)}`} style={nameLink}>
+        <Link to={`/hosts/${encodeURIComponent(host.id)}`} style={nameLink} onClick={onlyTheLink}>
           {host.id}
         </Link>
       </td>

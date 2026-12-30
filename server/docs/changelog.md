@@ -38,6 +38,8 @@ history for per-commit detail.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
 - Two first sign-ins of the same person through a sign-in provider at the same time create one account, not two.
 - Live migrations over mTLS to a hypervisor work after it was restarted. RHEL 9, Rocky Linux 9 and Fedora start `virtqemud` instead of `libvirtd` at boot, and the port 16514 was only opened for `libvirtd`; the destination refused the connection until somebody started it again. The installer opens it for the kind of libvirt that the host runs and does not switch hosts to `libvirtd` any more, updated agents open it on existing hosts, and new revocation lists are loaded there too.
+- An unsaved note on a VM page no longer stays in the editor when the browser goes to the page of another VM, where saving replaced that VM's note. "Edit resources" keeps what was entered when the VM changes meanwhile.
+- Opening a VM or host from its list in a new tab leaves the list open, and one press of Back returns to it.
 - The migration port of a retired hypervisor stays closed when it is restarted.
 - Retiring a hypervisor removes only the agent from `/opt/kvm-center`. It deleted the whole folder, and with it the server and the `.env` file with the database password when both run on one computer. A `/etc/libvirt/hooks/qemu` that KVM Center did not install is kept. Upgrade the agents before you retire such a host.
 - A snapshot policy or sign-in provider that a script reads, changes and sends back as a new one no longer replaces the original. A policy removes only its own old snapshots, also when the ID of another one begins with its ID.

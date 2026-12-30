@@ -20,6 +20,7 @@ import { Snapshots } from './pages/Snapshots';
 import { KVMTools } from './pages/KVMTools';
 import { Migrations } from './pages/Migrations';
 import { MobileApp } from './mobile/MobileApp';
+import { PerItem } from './components/PerItem';
 import { qk } from '@/queryKeys';
 
 // v5.47.0 bundle code-split: heavy/admin-only routes ride their own
@@ -130,11 +131,11 @@ function Shell() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/vms" element={<VMs />} />
-            <Route path="/vms/:uuid" element={<VMDetail />} />
-            <Route path="/vms/:uuid/:tab" element={<VMDetail />} />
+            <Route path="/vms/:uuid" element={<PerItem param="uuid" page={VMDetail} />} />
+            <Route path="/vms/:uuid/:tab" element={<PerItem param="uuid" page={VMDetail} />} />
             <Route path="/hosts" element={<Hosts />} />
-            <Route path="/hosts/:id" element={<HostDetail />} />
-            <Route path="/hosts/:id/:tab" element={<HostDetail />} />
+            <Route path="/hosts/:id" element={<PerItem param="id" page={HostDetail} />} />
+            <Route path="/hosts/:id/:tab" element={<PerItem param="id" page={HostDetail} />} />
             <Route path="/storage" element={<Storage />} />
             <Route path="/snapshots/*" element={<Snapshots />} />
             <Route path="/migrations" element={<Migrations />} />
