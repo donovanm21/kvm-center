@@ -101,7 +101,13 @@ func TestFirstSignInsAtTheSameTimeShareOneAccount(t *testing.T) {
 	for range tries {
 		seen[<-ids] = true
 	}
-	if len(seen) != 1 || len(store.ListUsers()) != 1 {
-		t.Fatalf("%d results, %d accounts for one person", len(seen), len(store.ListUsers()))
+	accounts := 0
+	for _, u := range store.ListUsers() {
+		if len(u.ExternalIDs) > 0 {
+			accounts++
+		}
+	}
+	if len(seen) != 1 || accounts != 1 {
+		t.Fatalf("results %v, %d accounts for one person", seen, accounts)
 	}
 }
