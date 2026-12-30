@@ -392,29 +392,51 @@ type virshHostdev struct {
 	} `xml:"source"`
 }
 
+// vmsAtOnce is how many VMs are read at the same time. libvirtd has 20 workers by
+// default, and the commands of users need some of them.
+const vmsAtOnce = 8
+
 func listVMs() ([]models.VM, error) {
 	names, err := virshList("list")
 	if err != nil {
 		return nil, err
 	}
 
-	vms := []models.VM{}
-	seen := make(map[string]struct{})
-	for _, name := range names {
-		vm, err := buildVM(name)
+	// One storage that is gone can hang dozens of VMs, and each costs the whole
+	// vmTimeout. One after the other they would make this host look offline.
+	vms, failed := make([]models.VM, len(names)), make([]error, len(names))
+	var wg sync.WaitGroup
+	free := make(chan struct{}, vmsAtOnce)
+	for i, name := range names {
+		free <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-free }()
+			vms[i], failed[i] = buildVM(name)
+		})
+	}
+	wg.Wait()
+
+	if slices.ContainsFunc(failed, func(err error) bool { return err != nil }) {
+		// The VM was deleted a moment ago, or libvirt went away.
+		now, err := virshList("list")
 		if err != nil {
-			// The VM was deleted a moment ago, or libvirt went away.
-			now, err := virshList("list")
-			if err != nil {
-				return nil, err
-			}
-			if !slices.Contains(now, name) {
-				continue
-			}
-			vm = lastKnownVM(vm)
+			return nil, err
 		}
-		seen[name] = struct{}{}
-		vms = append(vms, vm)
+		left := vms[:0]
+		for i, vm := range vms {
+			if failed[i] != nil {
+				if !slices.Contains(now, vm.Name) {
+					continue
+				}
+				vm = lastKnownVM(vm)
+			}
+			left = append(left, vm)
+		}
+		vms = left
+	}
+	seen := make(map[string]struct{})
+	for _, vm := range vms {
+		seen[vm.Name] = struct{}{}
 	}
 	// Drop cpu.time baselines for VMs no longer present (deleted or
 	// renamed). Stop transitions are handled per-VM in buildVM; this
@@ -435,6 +457,21 @@ func lastKnownVM(vm models.VM) models.VM {
 		}
 	}
 	return vm
+}
+
+// lastDiskSize is what the last report said about a disk of a VM that does not
+// answer now.
+func lastDiskSize(vm, path string) (capacityGB, allocationGB float64) {
+	if last := lastVMs.Load(); last != nil {
+		for _, v := range *last {
+			for _, d := range v.AllDisks {
+				if v.Name == vm && d.Path == path {
+					return d.CapacityGB, d.AllocGB
+				}
+			}
+		}
+	}
+	return 0, 0
 }
 
 // virshNames reads the output of a virsh list command with --name. Names may
@@ -469,6 +506,14 @@ func buildVM(name string) (models.VM, error) {
 		vm.MemTotalMB = parseKiBToMB(info["max memory"])
 		vm.Autostart = strings.TrimSpace(info["autostart"]) == "enable"
 	}
+	// These two still answer when the process of the VM hangs. What comes after
+	// them asks that process, and may use up the time for this VM.
+	xmlData, xmlErr := virshRead(ctx, "dumpxml", ref)
+	if xmlErr != nil && info == nil {
+		return vm, xmlErr
+	}
+	vm.SnapshotCount = countSnapshots(ctx, ref)
+
 	// Only report runtime memory usage for VMs that are actually
 	// running — dominfo's "used memory" returns the persisted
 	// allocation for stopped VMs, which would appear in the UI as
@@ -490,11 +535,7 @@ func buildVM(name string) (models.VM, error) {
 	}
 
 	// Parse domain XML for hardware config, disks, network interfaces, PCI passthrough, etc.
-	xmlData, err := virshRead(ctx, "dumpxml", ref)
-	if err != nil && info == nil {
-		return vm, err
-	}
-	if err == nil {
+	if xmlErr == nil {
 		var domXML virshDomainXML
 		if err := xml.Unmarshal(xmlData, &domXML); err == nil {
 			if domXML.UUID != "" {
@@ -556,6 +597,9 @@ func buildVM(name string) (models.VM, error) {
 				}
 				if d.Device == "disk" && path != "" {
 					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d.Target.Dev)
+					if ctx.Err() != nil {
+						vd.CapacityGB, vd.AllocGB = lastDiskSize(name, path)
+					}
 				}
 				vm.AllDisks = append(vm.AllDisks, vd)
 				// Primary disk for summary fields.
@@ -622,9 +666,6 @@ func buildVM(name string) (models.VM, error) {
 	} else {
 		forgetVMCPU(name)
 	}
-
-	// Snapshot count (fast metadata read; 0 on error or unsupported disk format).
-	vm.SnapshotCount = countSnapshots(ctx, ref)
 
 	// Guest-agent info. Only attempt on running VMs — qemu-ga is unreachable otherwise.
 	if vm.State == models.VMRunning {
