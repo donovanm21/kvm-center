@@ -64,6 +64,7 @@ history for per-commit detail.
 - An account can have 100 sessions and 100 API tokens of its own. One more sign-in ends the longest unused session, first of the same program, so a script that signs in for every request ends its own and not the one in the browser.
 - An account can have 64 open event streams, which carry the live updates of the web interface. The server allows 256 in all.
 - An update of `kvm-tools` may take 10 minutes to download instead of one. When up to 32 guests shared a slow connection to the server, most downloads were cut off, and these guests could then be updated only by hand. Guests with an older version still have the old limit: update a few at a time over a slow connection.
+- The inventory shows the path and size of disks that are defined as a volume of a storage pool, as Terraform does. Such VMs were shown with 0 GB of disk. Upgrade agents to get this.
 - The icon of **Deploy** in the sidebar is drawn completely; the tray below the arrow was missing.
 - The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
 - The console opens for VMs with `%` in their name. The name was decoded twice, so the console did not open, or another VM's did.
