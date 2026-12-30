@@ -56,6 +56,7 @@ history for per-commit detail.
 - After **Remove host** the message stays that the agent could not be reached and must be cleaned up by hand. It vanished at once.
 - An edit of a snapshot policy is checked like a new one, and VMs that no longer exist can be taken out of it.
 - **StartTLS** for LDAP directories works with the certificate checked. Every sign-in failed unless **Skip TLS verification** was on, although StartTLS is preselected for a new directory. If you turned the check off for this reason, turn it on again: the certificate must be valid for the host name in the URL, and signed by an authority that the server's system trusts.
+- API tokens that were never used, snapshot policies that never ran and hosts that are expected down without a return time no longer show a date in the year 1.
 - **Eject** and **Insert** of an ISO work for VMs that are off. An edit of a running VM that is refused, for example because of the boot device, no longer restarts the VM or changes its vCPUs first. The filesystems of a guest keep their order in the VM's details.
 - Users of an LDAP directory or Active Directory keep their account after a restart of the server. With Active Directory each restart gave them a new account without their roles. A search filter may use its placeholder more than once.
 - **Force Off** works for VMs that are paused, for example by a full disk, or crashed. **Edit resources** shows the real boot device, CPU mode, video adapter and number of vCPUs also when they are not in its lists.

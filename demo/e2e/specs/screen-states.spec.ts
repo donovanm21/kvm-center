@@ -324,3 +324,37 @@ test('the PCI devices of a host show which VM has them', async ({ page }) => {
   await expect(page.getByRole('row', { name: /06:00\.0/ }).getByRole('cell').last()).toHaveText('—');
   await expect(page.getByRole('row', { name: /06:00\.0/ }).getByRole('cell').nth(3)).toHaveText('—');
 });
+
+// The server sends the year 1 for a time that has not come.
+test('a time that has not come is not shown as a date', async ({ page }) => {
+  await inventory(page);
+  const made = await page.request.post('/api/tokens', { data: { name: 'fixture-unused' } });
+  expect(made.ok()).toBe(true);
+  const { record } = await made.json();
+  const unset = record.last_used_at;
+  try {
+    await page.goto('/settings/tokens');
+    await expect(page.getByRole('row', { name: /fixture-unused/ }).getByText('never')).toHaveCount(2); // expires, last used
+
+    await mockGet(page, '**/api/tokens/me', [{ ...record, expires_at: '2100-01-01T00:00:00Z', kind: 'user' }]);
+    await page.getByRole('button', { name: 'User menu' }).click();
+    await page.getByRole('menuitem', { name: /tokens/i }).click();
+    await expect(page.getByRole('dialog', { name: 'My API tokens' }).getByRole('row', { name: /fixture-unused/ }).getByText('never')).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/tokens/${record.id}`);
+  }
+
+  await mockGet(page, '**/api/snapshot-policies', [{ id: 'p', name: 'fixture-policy', enabled: true, vm_uuids: [uuid],
+    every_minutes: 60, retention_keep: 3, created_at: '2026-01-01T00:00:00Z', last_run_at: unset }]);
+  await page.goto('/snapshots/policies');
+  await expect(page.getByRole('row', { name: /fixture-policy/ }).getByRole('cell', { name: '—', exact: true })).toBeVisible();
+
+  await page.route('**/api/hosts', async route => {
+    const [base] = await (await route.fetch()).json();
+    await route.fulfill({ json: [{ ...base, id: 'fixture-a', status: 'offline', expected_down: true, expected_down_reason: 'new disk', expected_return_at: unset }] });
+  });
+  await page.goto('/hosts/fixture-a');
+  await expect(page.getByTitle('new disk')).toHaveText('expected-down');
+  await page.goto('/hosts');
+  await expect(page.getByTitle('new disk', { exact: true })).toBeVisible();
+});

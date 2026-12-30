@@ -12,6 +12,7 @@ import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { qk } from '@/queryKeys';
 import { z } from 'zod';
 import { Field, NumberInput } from '@/components/FormBits';
+import { realTime } from '@/utils/time';
 
 // Policy-name schema: human-readable, but server stores it as-is so
 // we lock against script-injection-shaped strings + long titles. The
@@ -171,9 +172,9 @@ export function SnapshotPolicies() {
                   <td style={{ fontSize: 12 }}>{humanInterval(p.every_minutes)}</td>
                   <td style={{ fontSize: 12 }}>{p.retention_keep}</td>
                   <td>
-                    {p.last_run_at ? (
+                    {realTime(p.last_run_at) ? (
                       <>
-                        <div style={{ fontSize: 11, color: 'var(--text-faded)' }}>{new Date(p.last_run_at).toLocaleString()}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-faded)' }}>{realTime(p.last_run_at)?.toLocaleString()}</div>
                         {p.last_run_error ? (
                           <div className="tone-pill danger" style={{ marginTop: 4, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', padding: '2px 8px' }} title={p.last_run_error}>{p.last_run_error}</div>
                         ) : (

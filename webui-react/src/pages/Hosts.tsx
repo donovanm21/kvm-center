@@ -6,6 +6,7 @@ import { SortableTH, useSort } from '@/components/SortableTH';
 import { HostStatusPill } from '@/components/StatePill';
 import { useHosts, useVMs } from '@/hooks/useInventory';
 import type { Host } from '@/types';
+import { realTime } from '@/utils/time';
 
 type HostSortKey = 'id' | 'ip' | 'status' | 'vm_count' | 'cpu_usage' | 'mem_total_mb' | 'os' | 'uptime';
 
@@ -107,6 +108,7 @@ export function Hosts() {
 
 function HostRow({ host, vmStats }: { host: Host; vmStats?: { total: number; running: number } }) {
   const navigate = useNavigate();
+  const eta = realTime(host.expected_return_at);
   const memUsedGB = ((host.mem_total_mb - host.mem_free_mb) / 1024).toFixed(1);
   const memTotalGB = (host.mem_total_mb / 1024).toFixed(0);
   const cpuTone = host.cpu_usage > 85 ? '#F85149' : host.cpu_usage > 65 ? '#FFB020' : 'var(--text-body)';
@@ -129,7 +131,7 @@ function HostRow({ host, vmStats }: { host: Host; vmStats?: { total: number; run
             className="tone-pill warn"
             style={{ marginLeft: 6 }}
             title={(host.expected_down_reason || 'Expected down') +
-              (host.expected_return_at ? ` — ETA ${new Date(host.expected_return_at).toLocaleString()}` : '')}
+              (eta ? ` — ETA ${eta.toLocaleString()}` : '')}
           >
             expected-down
           </span>

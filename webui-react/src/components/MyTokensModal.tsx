@@ -11,6 +11,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { useCopyToken } from '@/hooks/useCopyToken';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
+import { realTime } from '@/utils/time';
 
 interface APIToken {
   id: string;
@@ -200,7 +201,7 @@ export function MyTokensModal({ open, onClose }: { open: boolean; onClose: () =>
                       : <span style={{ color: 'var(--text-faded)' }}>full (inherit)</span>}
                   </td>
                   <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{hasExpiry ? fmt(t.expires_at!) : 'never'}</td>
-                  <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t.last_used_at ? fmt(t.last_used_at) : 'never'}</td>
+                  <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{realTime(t.last_used_at)?.toLocaleString() ?? 'never'}</td>
                   <td>
                     {t.revoked
                       ? <span className="tone-pill danger">revoked</span>
