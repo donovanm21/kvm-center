@@ -173,7 +173,8 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 				if h.LastSeen.IsZero() {
 					silent = 0
 				}
-				advance(id, silent, !h.LastSeen.IsZero() && silent >= a.Threshold, false, false)
+				// Like the host.offline notification, it says nothing about a host that is off on purpose.
+				advance(id, silent, !h.LastSeen.IsZero() && silent >= a.Threshold, false, h.ExpectedDown)
 			case alarmAgentVersion:
 				want := strings.TrimPrefix(strings.TrimSpace(Version), "v")
 				got := strings.TrimPrefix(strings.TrimSpace(h.AgentVersion), "v")

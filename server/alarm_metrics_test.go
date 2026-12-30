@@ -113,6 +113,36 @@ func TestRemainingAlarmPredicatesAndDuration(t *testing.T) {
 		t.Fatal("future LastSeen breached")
 	}
 }
+
+func TestOfflineAlarmOfAHostThatIsExpectedDown(t *testing.T) {
+	s := NewStoreWithBackend(nil, t.TempDir()+"/state.json")
+	t.Cleanup(func() { s.saveWG.Wait() })
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	seedAlarmMetricInventory(s, now)
+	if err := s.SetResourceAlarms(remainingAlarmSet(t)[:1]); err != nil {
+		t.Fatal(err)
+	}
+	h := s.hosts["fixture-host"]
+	step := func(seconds int, expectedDown bool, want string) {
+		t.Helper()
+		s.mu.Lock()
+		h.ExpectedDown = expectedDown
+		s.mu.Unlock()
+		got := ""
+		for _, e := range s.evaluateResourceAlarms(now.Add(time.Duration(seconds) * time.Second)) {
+			got += e.Type
+		}
+		if got != want {
+			t.Errorf("after %d seconds, expected down %v: sent %q, want %q", seconds, expectedDown, got, want)
+		}
+	}
+	step(0, true, "")
+	step(1, false, "alarm.fired") // still silent, and no longer on purpose
+	step(2, true, "")             // marked too late: the alarm stays until the host returns
+	h.LastSeen = now.Add(3 * time.Second)
+	step(3, false, "alarm.cleared")
+}
+
 func TestPoolVMAlarmPausedTargetsAndScope(t *testing.T) {
 	s := NewStoreWithBackend(nil, t.TempDir()+"/state.json")
 	t.Cleanup(func() { s.saveWG.Wait() })
