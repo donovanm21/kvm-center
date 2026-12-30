@@ -181,3 +181,29 @@ func TestIDPUpdateSetsTrustEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeNumericSubjectsStayApart(t *testing.T) {
+	s := newTestStore(t)
+	p := &models.IdentityProvider{Kind: "oidc", SubjectClaim: "id"}
+	signIn := func(id int64) *models.User {
+		t.Helper()
+		u, reason := oidcSignIn(t, s, p, map[string]any{"id": id, "preferred_username": "someone"})
+		if u == nil {
+			t.Fatal(reason)
+		}
+		s.mu.Lock()
+		clear(s.sessions) // oidcSignIn looks for the user by the session
+		s.mu.Unlock()
+		return u
+	}
+	first, second := signIn(1234567890123456768), signIn(1234567890123456789)
+	if first.ID == second.ID {
+		t.Error("one account for two IDs")
+	}
+	if again := signIn(1234567890123456789); again.ID != second.ID || again.ExternalIDs[0].Subject != "1234567890123456789" {
+		t.Errorf("%+v, want the account %s", again, second.ID)
+	}
+	if small := signIn(583231); small.ExternalIDs[0].Subject != "583231" {
+		t.Errorf("%+v", small.ExternalIDs)
+	}
+}
