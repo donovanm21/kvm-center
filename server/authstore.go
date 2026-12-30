@@ -18,6 +18,11 @@ import (
 // get logged out unexpectedly.
 const sessionLifetime = 7 * 24 * time.Hour
 
+// sessionsPerUser is how many sessions one account can have. The store holds
+// sessionAdmissionMax of all accounts together: without a limit for each, a
+// script that signs in for every request keeps everybody else out.
+const sessionsPerUser = 100
+
 // ── Users ───────────────────────────────────────────────────────────
 
 func (s *Store) UserCount() int {
@@ -434,17 +439,45 @@ func (s *Store) addSession(sess models.Session, owner *models.User) error {
 	if owner != nil && (u == nil || u.PasswordHash != owner.PasswordHash || u.Enabled != owner.Enabled) {
 		return errors.New("the account was changed during the sign-in; try again")
 	}
-	if len(s.sessions) >= sessionAdmissionMax {
-		return errors.New("session admission exceeds bound")
-	}
 	if _, exists := s.sessions[sess.Token]; exists {
 		return errors.New("session identity collision")
+	}
+	s.endSurplusSessionsLocked(sess)
+	if len(s.sessions) >= sessionAdmissionMax {
+		return errors.New("session admission exceeds bound")
 	}
 	s.sessions[sess.Token] = &sess
 	if u != nil {
 		u.LastLoginAt = sess.CreatedAt
 	}
 	return nil
+}
+
+// endSurplusSessionsLocked makes room for a new session of an account that has
+// sessionsPerUser of them. Those of the same program end first, the longest
+// unused before the others, so that a script ends its own and not the browser's.
+func (s *Store) endSurplusSessionsLocked(next models.Session) {
+	var own []*models.Session
+	for _, sess := range s.sessions {
+		if sess.UserID == next.UserID {
+			own = append(own, sess)
+		}
+	}
+	if len(own) < sessionsPerUser {
+		return
+	}
+	slices.SortFunc(own, func(a, b *models.Session) int {
+		if same := a.UserAgent == next.UserAgent; same != (b.UserAgent == next.UserAgent) {
+			if same {
+				return -1
+			}
+			return 1
+		}
+		return a.ExpiresAt.Compare(b.ExpiresAt)
+	})
+	for _, sess := range own[:len(own)-sessionsPerUser+1] {
+		delete(s.sessions, sess.Token)
+	}
 }
 
 func (s *Store) GetSession(token string) *models.Session {

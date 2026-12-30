@@ -43,7 +43,9 @@ again if the server was restarted in the meantime.
 
 Session cookies are `HttpOnly`, `SameSite=Strict`, scoped to `/`.
 A session ends after 7 days without activity. The store prunes
-expired sessions every 10 minutes.
+expired sessions every 10 minutes. An account can have 100 sessions:
+one more sign-in ends its longest unused one, first of the same
+program. Scripts should use an API token instead of signing in.
 
 When an administrator sets a new password for a user or disables the
 account, the user's sessions end. API tokens keep working after a new
@@ -68,6 +70,10 @@ Authorization: Bearer kvmc_<id>.<secret>
 
 The secret is shown **once** at creation and persisted as SHA-256
 only. Lose it, mint a new one.
+
+An account can have 100 user tokens. At the limit its revoked and
+expired ones are removed from the list to make room; the audit log
+keeps their history.
 
 ### Token scopes (v5.51+)
 

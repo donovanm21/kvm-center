@@ -174,6 +174,10 @@ func (s *Store) CreateAPIToken(name, ownerID, kind string, expiresAt time.Time, 
 		s.mu.Unlock()
 		return "", nil, errors.New("token identity collision; retry mint")
 	}
+	if kind == "user" && !s.roomForUserTokenLocked(ownerID) {
+		s.mu.Unlock()
+		return "", nil, fmt.Errorf("you have %d API tokens; revoke some that you no longer need", userTokensPerOwner)
+	}
 	if len(s.apiTokens) >= tokenAdmissionMax {
 		s.mu.Unlock()
 		return "", nil, errors.New("API token admission exceeds bound")
@@ -183,6 +187,33 @@ func (s *Store) CreateAPIToken(name, ownerID, kind string, expiresAt time.Time, 
 	s.mu.Unlock()
 	s.AsyncSave()
 	return full, result, nil
+}
+
+// userTokensPerOwner is how many tokens an account can keep for itself. Without
+// it one account could take all tokenAdmissionMax places.
+const userTokensPerOwner = 100
+
+// roomForUserTokenLocked tells whether the account can have another token. At
+// the limit it forgets those that no longer work; the audit log still has them.
+func (s *Store) roomForUserTokenLocked(ownerID string) bool {
+	var ended []string
+	n := 0
+	for id, t := range s.apiTokens {
+		if t.OwnerID != ownerID || t.Kind != "user" {
+			continue
+		}
+		n++
+		if t.Revoked || !t.ExpiresAt.IsZero() && time.Now().After(t.ExpiresAt) {
+			ended = append(ended, id)
+		}
+	}
+	if n < userTokensPerOwner {
+		return true
+	}
+	for _, id := range ended {
+		delete(s.apiTokens, id)
+	}
+	return n-len(ended) < userTokensPerOwner
 }
 
 func (s *Store) RevokeAPIToken(id string) error {
