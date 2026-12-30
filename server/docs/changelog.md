@@ -99,6 +99,7 @@ history for per-commit detail.
 - API tokens that were never used, snapshot policies that never ran and hosts that are expected down without a return time no longer show a date in the year 1.
 - **Eject** and **Insert** of an ISO work for VMs that are off. An edit of a running VM that is refused, for example because of the boot device, no longer restarts the VM or changes its vCPUs first. The filesystems of a guest keep their order in the VM's details.
 - Users of an LDAP directory or Active Directory keep their account after a restart of the server. With Active Directory each restart gave them a new account without their roles. A search filter may use its placeholder more than once.
+- When a new VM cannot be created, the reason is shown without the 30 lines around it. They began with a missing OS name, which was not the reason. Upgrade agents to get this.
 - **Force Off** works for VMs that are paused, for example by a full disk, or crashed. **Edit resources** shows the real boot device, CPU mode, video adapter and number of vCPUs also when they are not in its lists.
 - **Resume** continues a paused VM, in the web UI and with `kvmctl vm start`. libvirt pauses a VM when its storage is full; after space was freed, KVM Center offered only Force Off, which cuts its power. Upgrade agents to get this.
 - The dashboards name the states of VMs that do not run, for example "3 stopped · 1 crashed". Before, paused and crashed VMs were counted as stopped, and the filter "stopped" of the phone view listed them too.

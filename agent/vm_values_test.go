@@ -295,3 +295,23 @@ func TestEditVMSaysWhatItChangedBeforeAnError(t *testing.T) {
 		t.Errorf("a refused edit changed the VM:\n%s", got)
 	}
 }
+
+func TestReasonOfAFailedVirtInstall(t *testing.T) {
+	for output, want := range map[string]string{
+		"WARNING  \n--osinfo/--os-variant OS name is required, but no value was\nset or detected.\n\nThis is now a fatal error.\n" +
+			"WARNING  VIRTINSTALL_OSINFO_DISABLE_REQUIRE set. Skipping fatal error.\n\nStarting install...\n\rRemoving disk 'web.qcow2'  | 00:00     \n" +
+			"ERROR    Cannot get interface MTU on 'br9': No such device\nDomain installation does not appear to have been successful.\nIf it was, you can restart your domain": "Cannot get interface MTU on 'br9': No such device",
+		"ERROR    Validating install media failed:\nno such file": "Validating install media failed:\nno such file",
+		"virt-install: error: unrecognized arguments: --pxe":      "virt-install: error: unrecognized arguments: --pxe",
+	} {
+		if got := virtInstallError(output); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	fakeTools(t, map[string]string{"virt-install": "echo 'WARNING  OS name is required'; echo 'ERROR    no such device'; exit 1"})
+	w := httptest.NewRecorder()
+	handleVMCreate(w, httptest.NewRequest("POST", "/vm-create", strings.NewReader(`{"name":"no-such-vm-web","memory_mb":512,"vcpus":1,"disk_size_gb":1}`)))
+	if !strings.Contains(w.Body.String(), `"error":"no such device"`) {
+		t.Errorf("answer %d %s", w.Code, w.Body)
+	}
+}

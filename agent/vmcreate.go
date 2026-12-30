@@ -311,7 +311,7 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]any{
 			"success": false,
-			"error":   output,
+			"error":   cmp.Or(virtInstallError(output), err.Error()),
 		})
 		return
 	}
@@ -331,6 +331,14 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 	log.Printf("vm-create ok: %s", req.Name)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(answer)
+}
+
+// virtInstallError returns the reason in the output of a failed virt-install. Before
+// it come warnings and progress, after it general advice.
+func virtInstallError(output string) string {
+	_, reason, _ := strings.Cut("\n"+output, "\nERROR ")
+	reason, _, _ = strings.Cut(reason, "\nDomain installation does not appear to have been successful")
+	return cmp.Or(strings.TrimSpace(reason), output)
 }
 
 // parseBridges reads the output of "ip link show type bridge". It returns the
