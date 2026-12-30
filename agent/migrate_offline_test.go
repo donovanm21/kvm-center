@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -901,4 +902,92 @@ func TestOfflineMigrationRollsBackWhenTheDestinationAnswersAgain(t *testing.T) {
 			t.Error("the VM was not removed from the destination")
 		}
 	})
+}
+
+// endOfMigration runs an offline migration as the server starts it. While
+// holdUntilGo waits, during runs once.
+func endOfMigration(t *testing.T, f fakeHosts, transport string, during func()) MigrationStatus {
+	t.Helper()
+	startOfflineMigrate("web", "198.51.100.2", "m1", false, transport, MTLSOptions{})
+	end := time.Now().Add(20 * time.Second)
+	for f.read("held") == "" && getMigStatus().Active && time.Now().Before(end) {
+		time.Sleep(time.Millisecond)
+	}
+	during()
+	f.write("go", "x")
+	for getMigStatus().Active && time.Now().Before(end) {
+		time.Sleep(time.Millisecond)
+	}
+	return getMigStatus()
+}
+
+func cancelRequest() int {
+	w := httptest.NewRecorder()
+	handleCancelMigrate(w, httptest.NewRequest(http.MethodPost, "/migrate-cancel?vm=web", nil))
+	return w.Code
+}
+
+const holdUntilGo = `echo x >"$FAKE/held"; while [ ! -e "$FAKE/go" ]; do sleep 0.01; done`
+
+func TestCancelledMigrationSaysThatTheVMStaysOff(t *testing.T) {
+	for _, transport := range []string{"tls", "ssh"} {
+		t.Run(transport, func(t *testing.T) {
+			f := newFakeHosts(t)
+			f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+			f.write("refuse", "1000000")
+			f.write("hook", `[ "$host $cmd" = "dst start" ] && { echo running >"$vms/web/state"; : >"$FAKE/lost"; `+holdUntilGo+`; }
+`+lostAtStart)
+			got := endOfMigration(t, f, transport, func() {
+				if code := cancelRequest(); code != http.StatusOK {
+					t.Errorf("cancel: %d", code)
+				}
+			})
+			for _, text := range []string{got.Error, got.Detail} {
+				if !strings.Contains(text, "web may run on the destination now") || strings.Contains(text, "restored") {
+					t.Errorf("reported: %q", text)
+				}
+			}
+			if state := f.read("src/vms/web/state"); state != "shut off" {
+				t.Errorf("the source is %s", state)
+			}
+		})
+	}
+}
+
+func TestFailedMigrationSaysThatTheVMDidNotStartAgain(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.write("hook", `[ "$cmd" = start ] && { echo "error: no memory on $host" >&2; exit 1; }
+:`)
+		if err := migrate(MTLSOptions{}); err == nil || !strings.Contains(err.Error(), "no memory on dst") || !strings.Contains(err.Error(), "no memory on src") {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
+// The server takes "failed" for the end: it lets others start the VM again.
+func TestMigrationHasNotFailedBeforeItIsRolledBack(t *testing.T) {
+	for _, transport := range []string{"tls", "ssh"} {
+		t.Run(transport, func(t *testing.T) {
+			f := newFakeHosts(t)
+			f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+			f.write("hook", `case "$host $cmd" in
+"dst start") echo "error: no memory" >&2; exit 1 ;;
+"dst destroy") `+holdUntilGo+` ;;
+esac
+:`)
+			got := endOfMigration(t, f, transport, func() {
+				if s := getMigStatus(); !s.Active || s.Phase != "rollback" {
+					t.Errorf("during the rollback: %+v", s)
+				}
+				if code := cancelRequest(); code != http.StatusConflict {
+					t.Errorf("cancel during the rollback: %d", code)
+				}
+			})
+			if got.Phase != "failed" || !strings.Contains(got.Error, "no memory") {
+				t.Errorf("at the end: %+v", got)
+			}
+			f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		})
+	}
 }

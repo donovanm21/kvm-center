@@ -23,7 +23,8 @@ If the target is lost just after it started the VM, nobody can tell
 whether the VM runs there. KVM Center then tries for two minutes to
 remove it there, and otherwise leaves it shut off on the source host. The
 error of the migration says so. Look at the target, and remove the VM
-there before you start it on the source host.
+there before you start it on the source host. This is also so when you
+cancel the migration at that moment.
 
 While a VM is being migrated, KVM Center refuses every other action for
 it, on both hosts. Wait for the end, or cancel the migration. Scheduled

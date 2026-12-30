@@ -444,16 +444,21 @@ func stopForMigration(ctx context.Context, vmName string, timeout time.Duration)
 	return err
 }
 
+// vmLeftOff is the error of a migration that stopped the VM and did not start it
+// on the source again.
+type vmLeftOff struct{ error }
+
 // restartAfterRollback starts a VM again that the migration has stopped.
-func restartAfterRollback(vmName string, wasRunning bool, logStep func(string)) {
-	if state, _ := localVirsh("domstate", vmName); !wasRunning || state != "shut off" {
-		return
+func restartAfterRollback(vmName string, wasRunning bool, logStep func(string)) error {
+	if state, err := localVirsh("domstate", vmName); !wasRunning || err == nil && state != "shut off" {
+		return nil
 	}
 	if _, err := localVirsh("start", vmName); err != nil {
 		logStep("ROLLBACK: failed to restart the source VM: " + err.Error())
-		return
+		return err
 	}
 	logStep("ROLLBACK: source VM restarted")
+	return nil
 }
 
 // rollbackWait is how long a rollback tries to stop the VM on the destination.
@@ -559,11 +564,13 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 			return
 		}
 		m.log("ROLLBACK: " + err.Error())
-		setMigStatus("failed", 0, "Rolling back: "+err.Error())
+		// Not "failed" yet: the server would take that for the end, and allow
+		// others to start the VM while it may run on the destination.
+		setMigStatus("rollback", 0, "Rolling back: "+err.Error())
 		if starting {
 			if lost := m.removeFromDestination(uuid, rollbackWait); lost != nil {
 				// Two running copies of a VM are worse than none.
-				err = fmt.Errorf("%w. %s may run on the destination now, so it stays off here (%v). Only one of them may run: remove it there before you start it here", err, m.finalName, lost)
+				err = vmLeftOff{fmt.Errorf("%w. %s may run on the destination now, so it stays off here (%v). Only one of them may run: remove it there before you start it here", err, m.finalName, lost)}
 				m.log("ROLLBACK incomplete: " + err.Error())
 				return
 			}
@@ -571,7 +578,9 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 			_ = m.removeFromDestination(uuid, 0)
 		}
 		m.discard()
-		restartAfterRollback(m.vmName, running, m.log)
+		if off := restartAfterRollback(m.vmName, running, m.log); off != nil {
+			err = vmLeftOff{fmt.Errorf("%w. %s could not be started again on this host: %v", err, m.vmName, off)}
+		}
 	}()
 
 	if running {

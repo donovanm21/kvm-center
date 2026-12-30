@@ -175,6 +175,10 @@ func handleCancelMigrate(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, "too late to cancel: "+vm+" is on "+m.Dest+" already")
 			return
 		}
+		if m.Phase == "rollback" {
+			refuse(http.StatusConflict, "the migration has failed or was cancelled already, and is being undone")
+			return
+		}
 		cancel()
 	} else {
 		ctx, stop := context.WithTimeout(r.Context(), 8*time.Second)
@@ -289,7 +293,7 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 			migStatus.Phase = "complete"
 			migStatus.Progress = 100
 			migStatus.Detail = "Migration completed successfully"
-		case errors.Is(err, errCancelled) || errors.Is(ctx.Err(), context.Canceled):
+		case !errors.As(err, &vmLeftOff{}) && (errors.Is(err, errCancelled) || errors.Is(ctx.Err(), context.Canceled)):
 			migStatus.Phase = "failed"
 			migStatus.Error = "cancelled by operator"
 			migStatus.Detail = "Migration cancelled — source VM restored"
