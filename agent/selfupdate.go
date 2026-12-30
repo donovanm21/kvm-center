@@ -123,54 +123,27 @@ func handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 	url := fmt.Sprintf("%s/downloads/kvm-center-agent-%s", server, arch)
 
 	log.Printf("self-update: downloading %s", url)
-	// Tolerate the self-signed control-plane cert — same rationale as
-	// install-agent.sh uses `curl -k`. Use the existing httpClient
-	// which already has InsecureSkipVerify when the server URL is
-	// https (see agent/main.go).
-	resp, err := httpClient.Get(url)
+	tmp, n, digest, err := downloadAgent(url, filepath.Dir(selfUpdateBinaryPath))
 	if err != nil {
-		writeSelfUpdateErr(w, "download failed: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		writeSelfUpdateErr(w, fmt.Sprintf("download: HTTP %d", resp.StatusCode))
-		return
-	}
-
-	// Stream to a tmp file in the same directory so the atomic rename
-	// works (os.Rename across filesystems is not atomic).
-	dir := filepath.Dir(selfUpdateBinaryPath)
-	tmp, err := os.CreateTemp(dir, ".kvm-center-agent-new-*")
-	if err != nil {
-		writeSelfUpdateErr(w, "tmp create: "+err.Error())
-		return
-	}
-	hasher := sha256.New()
-	n, err := io.Copy(tmp, io.TeeReader(resp.Body, hasher))
-	tmp.Close()
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		writeSelfUpdateErr(w, "download write: "+err.Error())
+		writeSelfUpdateErr(w, err.Error())
 		return
 	}
 	// Basic sanity — agent binary is ~14 MB, refuse anything tiny.
 	if n < 1_000_000 {
-		_ = os.Remove(tmp.Name())
+		_ = os.Remove(tmp)
 		writeSelfUpdateErr(w, fmt.Sprintf("downloaded binary too small (%d bytes) — aborting", n))
 		return
 	}
 	// C2: verify the binary's signature against the server's grant key
 	// BEFORE making it executable or swapping it in. Fail closed — never
 	// run an unsigned or tampered binary.
-	digest := hasher.Sum(nil)
 	if err := verifyDownloadedBinary(server, arch, digest); err != nil {
-		_ = os.Remove(tmp.Name())
+		_ = os.Remove(tmp)
 		writeSelfUpdateErr(w, "signature verification failed: "+err.Error())
 		return
 	}
-	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
-		_ = os.Remove(tmp.Name())
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		_ = os.Remove(tmp)
 		writeSelfUpdateErr(w, "chmod: "+err.Error())
 		return
 	}
@@ -180,8 +153,8 @@ func handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		oldBytes = st.Size()
 	}
 
-	if err := os.Rename(tmp.Name(), selfUpdateBinaryPath); err != nil {
-		_ = os.Remove(tmp.Name())
+	if err := os.Rename(tmp, selfUpdateBinaryPath); err != nil {
+		_ = os.Remove(tmp)
 		writeSelfUpdateErr(w, "rename: "+err.Error())
 		return
 	}
@@ -209,6 +182,43 @@ func handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		log.Println("self-update: exiting for systemd restart")
 		os.Exit(0)
 	}()
+}
+
+const (
+	// The server waits a minute longer, see server/handlers_update_agent.go.
+	agentDownloadTime = 10 * time.Minute
+	maxAgentBinary    = 256 << 20
+)
+
+// downloadAgent stores the file at url in dir, where a rename over the running
+// binary is atomic. After an error there is no file.
+func downloadAgent(url, dir string) (path string, size int64, digest []byte, err error) {
+	// Tolerates the self-signed control-plane cert as install-agent.sh does.
+	// The usual time limit is for JSON, and includes reading the answer.
+	client := *httpClient
+	client.Timeout = agentDownloadTime
+	resp, err := client.Get(url)
+	if err != nil {
+		return "", 0, nil, fmt.Errorf("download failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", 0, nil, fmt.Errorf("download: HTTP %d", resp.StatusCode)
+	}
+	tmp, err := os.CreateTemp(dir, ".kvm-center-agent-new-*")
+	if err != nil {
+		return "", 0, nil, fmt.Errorf("tmp create: %w", err)
+	}
+	hasher := sha256.New()
+	size, err = io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(resp.Body, maxAgentBinary+1))
+	if err == nil && size > maxAgentBinary {
+		err = errors.New("the file is too large")
+	}
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", 0, nil, fmt.Errorf("download write: %w", err)
+	}
+	return tmp.Name(), size, hasher.Sum(nil), nil
 }
 
 // verifyDownloadedBinary fetches the binary's signed manifest from the server

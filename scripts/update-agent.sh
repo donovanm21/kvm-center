@@ -47,7 +47,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-curl -fsSL "${CURL_TLS[@]}" --connect-timeout 10 --max-time 120 \
+curl -fsSL "${CURL_TLS[@]}" --connect-timeout 10 --max-time 600 \
   "${BUILD_URL%/}/kvm-center-agent-$ARCH" -o "$TMP"
 [[ -s "$TMP" ]] || die "empty download"
 chmod 0755 "$TMP"
