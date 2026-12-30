@@ -778,7 +778,10 @@ body.light-mode .recent-task-row:nth-child(odd) { background: rgba(0, 0, 0, 0.02
 .recent-task-row.task-unknown .task-outcome { color: var(--fg-soft, #888); }
 .task-detail { display: grid; grid-template-columns: 130px 1fr; gap: 8px 16px; }
 .task-detail dt { font-weight: 600; opacity: 0.7; }
-.task-detail dd { margin: 0; }
+.task-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.task-object { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.task-object:hover, .task-object:focus-visible { color: var(--text-strong); }
+.task-current { margin-top: 5px; color: var(--text-muted); }
 .task-progress-detail { font-size: 12px; opacity: 0.7; margin-top: 4px; font-family: var(--font-mono, monospace); }
 
 /* ── Responsive mobile (v5.33.0, P1.2) ─────────────────────── */

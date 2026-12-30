@@ -7,6 +7,7 @@ import { qk } from '@/queryKeys';
 import { InventoryStatus } from './InventoryStatus';
 import { PaginationBar, usePagination } from './Pagination';
 import { TaskDetails, type RecentTasksResponse } from './RecentTasks';
+import { TaskTarget, useTaskInventory } from './TaskTarget';
 
 type TargetField = 'host_id' | 'vm_uuid';
 
@@ -28,10 +29,11 @@ export function ObjectTasks({ field, target }: { field: TargetField; target: str
   const entries = (tasks.data?.entries ?? []).filter(task => field === 'host_id'
     ? task.host_id === target
     : task.vm_uuid?.toLowerCase() === target.toLowerCase());
+  const inventory = useTaskInventory(entries.length > 0);
   const query = search.trim().toLowerCase();
   const matches = entries.filter(task =>
     (!outcome || task.outcome === outcome) &&
-    (!query || [task.action, task.vm_name, task.host_id, task.actor_id, task.request_id, task.message]
+    (!query || [task.action, task.vm_name, task.vm_uuid, task.host_id, task.actor_id, task.request_id, task.message]
       .some(value => value?.toLowerCase().includes(query))));
   const pg = usePagination(matches);
   const selected = entries.find(task => task.request_id === openID);
@@ -69,7 +71,7 @@ export function ObjectTasks({ field, target }: { field: TargetField; target: str
           <div className="data-table-scroll">
             <table className="data-table">
               <thead>
-                <tr><th>Action</th><th>Target</th><th>Outcome</th><th>Initiated by</th><th>Submitted</th></tr>
+                <tr><th>Action</th><th>Recorded target</th><th>Outcome</th><th>Initiated by</th><th>Submitted</th></tr>
               </thead>
               <tbody>
                 {pg.items.map(task => (
@@ -79,7 +81,7 @@ export function ObjectTasks({ field, target }: { field: TargetField; target: str
                         {task.action}
                       </button>
                     </td>
-                    <td>{task.vm_name ? task.vm_name + ' on ' : ''}{task.host_id}</td>
+                    <td><TaskTarget task={task} inventory={inventory} /></td>
                     <td>
                       {task.outcome}
                       {task.outcome === 'pending' && task.last_progress &&
@@ -95,7 +97,7 @@ export function ObjectTasks({ field, target }: { field: TargetField; target: str
           <PaginationBar pagination={pg} noun="tasks" />
         </>
       )}
-      {selected && <TaskDetails shownTask={selected} onClose={() => setOpenID(null)} />}
+      {selected && <TaskDetails inventory={inventory} shownTask={selected} onClose={() => setOpenID(null)} />}
     </section>
   );
 }

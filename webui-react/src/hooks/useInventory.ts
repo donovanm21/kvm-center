@@ -12,11 +12,11 @@ import { qk } from '@/queryKeys';
 // browser throttling a background tab, etc.).
 const SAFETY_POLL_MS = 60_000;
 
-export const useHosts = () =>
-  useQuery({ queryKey: qk.hosts(), queryFn: () => apiGet<Host[]>('/api/hosts'), refetchInterval: SAFETY_POLL_MS });
+export const useHosts = (enabled = true) =>
+  useQuery({ enabled, queryKey: qk.hosts(), queryFn: () => apiGet<Host[]>('/api/hosts'), refetchInterval: SAFETY_POLL_MS });
 
-export const useVMs = () =>
-  useQuery({ queryKey: qk.vms(), queryFn: () => apiGet<VM[]>('/api/vms'), refetchInterval: SAFETY_POLL_MS });
+export const useVMs = (enabled = true) =>
+  useQuery({ enabled, queryKey: qk.vms(), queryFn: () => apiGet<VM[]>('/api/vms'), refetchInterval: SAFETY_POLL_MS });
 
 export const useStorage = () =>
   useQuery({ queryKey: qk.storage(), queryFn: () => apiGet<StoragePool[]>('/api/storage'), refetchInterval: SAFETY_POLL_MS });
