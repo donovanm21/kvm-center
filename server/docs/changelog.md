@@ -26,6 +26,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
 - A VM or snapshot that is still being created when its dialog is closed no longer closes the next dialog, or shows its error there. What was entered in the new dialog was lost.
 - `bootstrap.sh --deploy` stops when there is a database but no `.env` with its password, and says where to find it. It invented a new password, with which the server could not open the database. **Start over** in `--interactive` works without `.env` too, and no longer reports a clean slate when the old database is still there. `--restore` stops the stack without `.env` too.
