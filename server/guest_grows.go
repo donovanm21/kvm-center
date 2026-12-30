@@ -5,6 +5,7 @@ import (
 	"io"
 	"kvm-center/internal/growprotocol"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -199,10 +200,15 @@ func handleGuestGrow(s *Store) http.HandlerFunc {
 				writeError(w, 400, "invalid grow request")
 				return
 			}
+			detail := map[string]string{
+				"request": clip(req.ID, 128), "filesystem": clip(req.Target.FilesystemUUID, 128), "bytes": strconv.FormatUint(req.DesiredBytes, 10),
+			}
 			if e = s.QueueGrow(req); e != nil {
+				audit(s, r, AuditGuestGrow, "vm/"+clip(req.Target.VMUUID, 128), detail, false, e.Error())
 				writeError(w, 409, e.Error())
 				return
 			}
+			audit(s, r, AuditGuestGrow, "vm/"+req.Target.VMUUID, detail, true, "")
 			view, _ := s.GrowStatus(req.Target.VMUUID)
 			writeJSON(w, 202, view)
 		default:
