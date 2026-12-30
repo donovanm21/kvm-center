@@ -62,6 +62,7 @@ if cmp -s "$TMP" "$TARGET"; then echo 'Already up to date'; exit 0; fi
 cp -p "$TARGET" "$TARGET.previous"
 STOPPED=1
 systemctl stop "$SERVICE"
+sync "$TMP" 2>/dev/null || true # a power cut must not leave an empty program
 SWAPPED=1
 mv -f "$TMP" "$TARGET"
 if command -v restorecon >/dev/null 2>&1; then restorecon -F "$TARGET"; fi

@@ -249,6 +249,7 @@ install_agent() {
   cp "$binary" "${target}.new"
   chown root:root "${target}.new"
   chmod 0755 "${target}.new"
+  sync "${target}.new" 2>/dev/null || true # a power cut must not leave an empty program
   mv -f "${target}.new" "$target"
   command -v restorecon >/dev/null 2>&1 && restorecon -F "$target" || true
   info "Binary installed at $target"
@@ -721,6 +722,7 @@ install_tools() {
   if [[ -f "$target" ]]; then
     cp -f "$target" "${target}.old" 2>/dev/null || true
   fi
+  sync "${target}.new" 2>/dev/null || true # a power cut must not leave an empty program
   mv -f "${target}.new" "$target"
   info "Binary installed to $target"
   # Updates are accepted from the server whose key is stored here. Installing

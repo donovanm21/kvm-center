@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"kvm-center/internal/durable"
 )
 
 func (c *ClusterCA) crlPath() string { return filepath.Join(filepath.Dir(c.certPath), "crl.pem") }
@@ -87,7 +89,7 @@ func (c *ClusterCA) Revoke(serials ...string) error {
 		return fmt.Errorf("sign revocation list: %w", err)
 	}
 	tmp := c.crlPath() + ".tmp"
-	if err := os.WriteFile(tmp, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644); err != nil {
+	if err := durable.WriteFile(tmp, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, c.crlPath())
@@ -144,7 +146,7 @@ func (c *ClusterCA) recordIssued(certs ...issuedCert) error {
 		}
 	}
 	tmp := c.issuedPath() + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+	if err := durable.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, c.issuedPath())

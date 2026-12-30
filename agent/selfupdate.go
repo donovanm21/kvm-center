@@ -26,6 +26,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"kvm-center/internal/durable"
 )
 
 // agentBinaryManifest is the signed manifest the server publishes next to
@@ -214,7 +216,7 @@ func downloadAgent(url, dir string) (path string, size int64, digest []byte, err
 	if err == nil && size > maxAgentBinary {
 		err = errors.New("the file is too large")
 	}
-	if err = errors.Join(err, tmp.Close()); err != nil {
+	if err = durable.Close(tmp, err); err != nil {
 		_ = os.Remove(tmp.Name())
 		return "", 0, nil, fmt.Errorf("download write: %w", err)
 	}
