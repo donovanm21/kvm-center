@@ -60,6 +60,7 @@ history for per-commit detail.
 - The audit log records changes of the resource alarms, queued updates of kvm-tools, requests to grow a guest's disk, and migration records that a client sends to the API. These left no trace.
 - The audit log says whether a migration went over mTLS or SSH; the field was never filled. Migrations that a drain started show it on the Migrations page as well.
 - The server takes answers of the agents only in the form in which agents send them: no redirects, and only PNG images as screenshots.
+- Screenshots appear for VMs on hosts with QEMU before 7.1. The agent could not read their picture format. A VM that hangs no longer collects `virsh` processes on its host while its page is open. Upgrade agents for both.
 - Agents read `/etc/kvm-center/agent.env`, as the deployment page says. Until now nothing read this file, so agents did not check the server's certificate although `KVM_CENTER_AGENT_VERIFY_TLS=1` was set there. **If you have this file, they start to check with this upgrade:** make sure that the certificate and `KVM_CENTER_SERVER_CA` are right, or the host goes offline until you correct them. If the CA file cannot be read, the agent trusts no server, but keeps running.
 - After **Remove host** the message stays that the agent could not be reached and must be cleaned up by hand. It vanished at once.
 - An edit of a snapshot policy is checked like a new one, and VMs that no longer exist can be taken out of it.
