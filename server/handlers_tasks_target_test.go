@@ -28,18 +28,24 @@ func TestRecentTasksByTarget(t *testing.T) {
 				e.Outcome = "success"
 				s.commandLog.Record(&e)
 			}
+			other := []string{}
 			first := "after"
 			host := []string{"host-only", "after"}
 			if scope == "user.manage" {
 				first = "other-user"
+				other = []string{"other-user"}
 				host = append([]string{first}, host...)
 			}
 			for query, want := range map[string][]string{
-				"host_id=dest":               host,
-				"vm_uuid=one&limit=1":        {first},
-				"vm_uuid=one&host_id=source": {"before"},
-				"vm_uuid=missing":            {},
-				"limit=1":                    {"same-name"},
+				"host_id=dest":                   host,
+				"request_id=before&limit=1":      {"before"},
+				"request_id=Before":              {},
+				"request_id=other-user":          other,
+				"request_id=before&host_id=dest": {},
+				"vm_uuid=one&limit=1":            {first},
+				"vm_uuid=one&host_id=source":     {"before"},
+				"vm_uuid=missing":                {},
+				"limit=1":                        {"same-name"},
 			} {
 				w := do("GET", "/api/tasks/recent?"+query, "")
 				var got struct {
@@ -57,7 +63,7 @@ func TestRecentTasksByTarget(t *testing.T) {
 					t.Errorf("%s: got %v count %d, want %v", query, ids, got.Count, want)
 				}
 			}
-			for _, query := range []string{"host_id=", "vm_uuid=", "host_id=a&host_id=b", "vm_uuid=x&vm_uuid=y"} {
+			for _, query := range []string{"request_id=", "request_id=a&request_id=b", "host_id=", "vm_uuid=", "host_id=a&host_id=b", "vm_uuid=x&vm_uuid=y"} {
 				if w := do("GET", "/api/tasks/recent?"+query, ""); w.Code != http.StatusBadRequest {
 					t.Errorf("%s: status %d, want 400", query, w.Code)
 				}

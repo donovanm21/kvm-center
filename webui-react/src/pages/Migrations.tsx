@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 
+import { MigrationTask, MigrationTaskButton } from '@/components/MigrationTask';
 import { Pagination } from '@/components/Pagination';
 import { useMigrations } from '@/hooks/useInventory';
 import type { MigrationRecord } from '@/types';
@@ -11,6 +12,7 @@ const HISTORY_PER_PAGE = 15;
 
 export function Migrations() {
   const migrations = useMigrations();
+  const [selected, setSelected] = useState<MigrationRecord | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
@@ -92,7 +94,7 @@ export function Migrations() {
           <SectionHeader label={`Active migrations (${active.length})`} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {active.map((m) => (
-              <ActiveCard key={m.id} m={m} />
+              <ActiveCard key={m.id} m={m} onOpen={setSelected} />
             ))}
           </div>
         </>
@@ -143,7 +145,7 @@ export function Migrations() {
         )}
       </div>
 
-      {known && <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+      {known && <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
         {filteredPast.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
             {past.length === 0
@@ -163,6 +165,7 @@ export function Migrations() {
                 <th>Started</th>
                 <th>Duration</th>
                 <th>Detail</th>
+                <th>Task</th>
               </tr>
             </thead>
             <tbody>
@@ -191,12 +194,14 @@ export function Migrations() {
                       ? <span className="tone-pill danger" style={{ fontSize: 10 }}>{summariseMigrationError(m.error)}</span>
                       : cleanMigrationDetail(m.detail) || '—'}
                   </td>
+                  <td><MigrationTaskButton migration={m} onOpen={setSelected} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>}
+      {selected && <MigrationTask migration={selected} onClose={() => setSelected(null)} />}
       {totalPages > 1 && (
         <Pagination
           page={clampedPage}
@@ -264,7 +269,7 @@ function StatCard({ label, value, sub, accent }: { label: string; value: number 
   );
 }
 
-function ActiveCard({ m }: { m: MigrationRecord }) {
+function ActiveCard({ m, onOpen }: { m: MigrationRecord; onOpen: (m: MigrationRecord) => void }) {
   const pct = m.progress ?? 0;
   return (
     <div className="panel" style={{ borderLeft: '3px solid var(--accent)' }}>
@@ -275,7 +280,10 @@ function ActiveCard({ m }: { m: MigrationRecord }) {
             {m.source_host} → {m.dest_host} · {m.mode}
           </div>
         </div>
-        <StatusPill status={m.status} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <MigrationTaskButton migration={m} onOpen={onOpen} />
+          <StatusPill status={m.status} />
+        </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
         <span style={{ fontSize: 12, color: 'var(--text-body)' }}>{m.phase || 'starting'}</span>

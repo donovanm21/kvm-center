@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
+import { MigrationTask, MigrationTaskButton } from './MigrationTask';
 import { Modal } from './Modal';
 import { apiPost } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -22,15 +24,17 @@ interface Props {
  */
 export function MigrationCenter({ open, onClose }: Props) {
   const migrations = useMigrations();
+  const [selected, setSelected] = useState<MigrationRecord | null>(null);
+  const closeCenter = () => { setSelected(null); onClose(); };
   const active = (migrations.data ?? []).filter((m) => m.status === 'running');
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={closeCenter}
       width={620}
       title={`Active migrations${active.length > 0 ? ` (${active.length})` : ''}`}
-      footer={<button className="btn-secondary-sm" onClick={onClose}>Close</button>}
+      footer={<button className="btn-secondary-sm" onClick={closeCenter}>Close</button>}
     >
       {active.length === 0 ? (
         <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 0' }}>
@@ -39,10 +43,12 @@ export function MigrationCenter({ open, onClose }: Props) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {active.map((m) => (
-            <MigrationProgressCard key={m.id} m={m} />
+            <MigrationProgressCard key={m.id} m={m} onOpen={setSelected} />
           ))}
         </div>
       )}
+      {selected && <MigrationTask migration={selected} onClose={() => setSelected(null)}
+        onNavigate={closeCenter} />}
     </Modal>
   );
 }
@@ -53,7 +59,7 @@ export function MigrationCenter({ open, onClose }: Props) {
  * store via useMigrations; Cancel hits the new server endpoint which
  * proxies to the agent's /cancel-migrate.
  */
-export function MigrationProgressCard({ m }: { m: MigrationRecord }) {
+export function MigrationProgressCard({ m, onOpen }: { m: MigrationRecord; onOpen?: (m: MigrationRecord) => void }) {
   const pct = Math.min(m.progress ?? 0, 100);
   const { hasPerm } = useAuth();
   const { toast } = useToast();
@@ -111,6 +117,7 @@ export function MigrationProgressCard({ m }: { m: MigrationRecord }) {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {onOpen && <MigrationTaskButton migration={m} onOpen={onOpen} />}
           <StatusPill status={alreadyCancelling ? 'cancelling' : m.status} />
           {m.status === 'running' && (
             <button

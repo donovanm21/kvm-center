@@ -17,6 +17,7 @@ history for per-commit detail.
 ### Added
 - Returning to a host or VM task tab with Back or Forward restores the search, outcome filter, page and row count for that visit.
 - Recent Tasks and task history now link to visible hosts and VMs. Details show the current VM name and host after a rename or move.
+- Active migrations and migration history can open the originating task when a request ID is recorded. Task access still depends on the signed-in user.
 - Host and VM breadcrumbs now show inventory names and link back to the current object, its host and sibling VMs when accessible.
 - Open Inventory in the sidebar to browse VMs under their hosts or search by name, address, VM UUID or tag. Requires both host and VM viewing permissions.
 - Opt-in `-performance-history` collects bounded host history for a read-only `host.view` API: at most 64 hosts and 576 five-minute buckets per host, with versioned JSON/Mongo/backup persistence. Collection defaults off; longer tiers and a history chart remain future work.
