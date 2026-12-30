@@ -215,6 +215,7 @@ func TestAgentLeavesOtherQEMUCertificatesAlone(t *testing.T) {
 }
 
 func TestLiveMigrationUsesTheCertificates(t *testing.T) {
+	newFakeHosts(t).addVM("src", "fixture-vm", fakeUUID, "running", "qcow2", "guest data")
 	for _, stream := range []string{"yes", "", "no"} {
 		var args string
 		w := httptest.NewRecorder()

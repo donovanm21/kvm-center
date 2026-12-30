@@ -66,8 +66,16 @@ live migration.
 After a live migration that copied the storage, the old disk files stay
 on the source host. Delete them there when you no longer need them.
 
-Existing files on the target are never replaced. If a disk name is
-taken, the new disk gets a number, such as `web-vda-2.qcow2`.
+A live migration leaves disks where they are if both hosts use the same
+folder, for example on NFS, whether or not **Copy storage** is ticked.
+The agent finds out by creating a small file in the storage pool of the
+destination.
+
+An offline migration never replaces files on the target. If a disk name
+is taken, the new disk gets a number, such as `web-vda-2.qcow2`. A live
+migration cannot rename disks. It is refused if a VM on the target uses
+a file with the same path. A file that no VM there uses, such as an old
+copy of the disk, **is overwritten**.
 
 An offline migration from the UI, with the progress bar running:
 

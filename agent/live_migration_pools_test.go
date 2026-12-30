@@ -19,9 +19,12 @@ func TestLiveMigrationRefreshesTheDestinationPools(t *testing.T) {
 D=` + dir + `
 if [ "$1" = -c ]; then shift 2; else [ "$1 $2" = "dumpxml web" ] && cat $D/vm.xml && exit 0; exit 1; fi
 case "$*" in
-"vol-pool /pool a/web.img"|"vol-pool /pool a/data.img") echo "pool a"; echo ;;
+"pool-list --name") printf 'pool a\nunused\n\n' ;;
+"pool-dumpxml pool a") echo "<pool type='dir'><target><path>/pool a</path></target></pool>" ;;
+"pool-dumpxml unused") echo "<pool type='dir'><target><path>/unused</path></target></pool>" ;;
 "pool-refresh pool a") echo x >>$D/refreshed ;;
-*) echo "error: failed to get vol '$2'" >&2; exit 1 ;;
+"vol-create-as pool a "*|"vol-delete --pool pool a "*) ;;
+*) echo "error: unexpected $*" >&2; exit 1 ;;
 esac
 `
 	for name, data := range map[string]string{"virsh": script, "vm.xml": `<domain><devices>
