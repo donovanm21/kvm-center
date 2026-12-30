@@ -130,7 +130,7 @@ func handleAgentSSHKnownHosts(store *Store) http.HandlerFunc {
 					prefix += "," + h.IP
 				}
 				for _, k := range h.SSHHostKeys {
-					k = strings.TrimSpace(k)
+					k = firstLine(k)
 					if k == "" {
 						continue
 					}
@@ -145,4 +145,11 @@ func handleAgentSSHKnownHosts(store *Store) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write([]byte(sb.String()))
 	}
+}
+
+// firstLine returns the key in a value that a host reported. One key is one
+// line, and what follows a line break would stand for itself in the file.
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(s)
 }
