@@ -31,6 +31,7 @@ history for per-commit detail.
 - A snapshot always gets the name that was entered. When the browser was busy, the dialog could send the suggested name instead.
 - A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
+- Storage pools that are folders show the free space of their file system now, and the alarm on their use follows it. The figures were as old as the last refresh of the pool in libvirt, so a disk could fill up without an alarm.
 - The "expected down" mark of a host is also cleared when the host reboots within two minutes. It stayed set, and the next outage was not notified.
 - A VM or snapshot that is still being created when its dialog is closed no longer closes the next dialog, or shows its error there. What was entered in the new dialog was lost.
 - A command that takes longer than an hour, such as a long live migration, stays "pending" as long as the agent works on it. It became "unknown", and its result was never shown. One whose agent gives no answer in time says so instead of "server restarted", and sends the "Task unknown" notification.
