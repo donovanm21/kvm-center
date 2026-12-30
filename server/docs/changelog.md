@@ -138,6 +138,7 @@ history for per-commit detail.
 - When a directory (LDAP or Active Directory) cannot be asked at sign-in, the audit log says why. It said "invalid credentials".
 - Reconciling a host says when the host's report was refused. It answered "refreshed" with no differences. Upgrade agents to get this, and live metrics with an IPv6 server address.
 - `POST /api/settings/update` changes the settings it names and keeps all others. A script that sent one switch turned off the others, among them the client certificate for agents and SSH host key checking: check them if you use such scripts or `scripts/e2e-hypervisor.sh`.
+- Reloading the page of a host whose name ends in `.sh`, `.zip` or another file ending no longer shows "404 page not found".
 - The bearer token and basic auth of audit shipping can be removed, and replaced by each other. For another server they have to be entered again.
 - When only one of the server's HTTPS certificate and key is missing, the other one is kept as `.old` instead of being overwritten by the new self-signed pair.
 - VM consoles work without internet access: noVNC comes with KVM Center. A VM that has its own VNC password can be opened, the console page asks for it. Upgrade agents to get this for consoles opened directly on the host.

@@ -57,6 +57,10 @@ func isNonSPAPath(p string) bool {
 			return true
 		}
 	}
+	// The pages of hosts end in a host name, and .sh and .zip are top-level domains.
+	if strings.HasPrefix(strings.TrimPrefix(p, "m/"), "hosts/") {
+		return false
+	}
 	// Extensions that are never client routes. Missing a file at one
 	// of these paths means the resource really is gone, not that the
 	// user hit /hosts/abc123 in the browser.
