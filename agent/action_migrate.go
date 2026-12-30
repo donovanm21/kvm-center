@@ -12,7 +12,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"log"
 	"net"
 	"net/http"
@@ -108,17 +107,21 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	// surfacing as a duplicate inventory entry (exactly what bit us
 	// on the offline path in v5.4.3).
 	args := []string{"migrate", "--live", "--persistent", "--undefinesource", "--verbose"}
-	if req.Params["copy_storage"] == "true" {
-		args = append(args, "--copy-storage-all")
-	}
 	encrypted := req.Params["stream_tls"] == "yes"
 	if encrypted {
 		args = append(args, "--tls")
 	}
-	args = append(args, "--", vmTarget, uri)
+	copies, shared := false, false
 	if req.Params["copy_storage"] == "true" {
-		refreshDestinationPools(vmTarget, uri)
+		var copyArgs []string
+		if copyArgs, shared, err = storageToCopy(vmTarget, uri); err != nil {
+			respond(w, false, err.Error())
+			return
+		}
+		copies = len(copyArgs) > 0
+		args = append(args, copyArgs...)
 	}
+	args = append(args, "--", vmTarget, uri)
 	// v5.32.9: mark the shared MigrationStatus.Active=true so
 	// /self-update + bootstrap.sh --update-agents refuse to restart
 	// this agent mid-flight.
@@ -133,6 +136,9 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 
 	if err != nil {
 		msg := liveFailure(out)
+		if shared && strings.Contains(msg, unsafeWithoutCopy) {
+			msg = "Both hosts use the same files for the VM's disks, but on this host the folder is not network storage, so libvirt does not move the VM while it runs. Migrate it offline."
+		}
 		log.Printf("command failed: MIGRATE: %v — %s", err, msg)
 		respond(w, false, msg)
 		return
@@ -153,42 +159,15 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 		log.Printf("migrate: autostart of %s: %v", vmTarget, autostartErr)
 		result += "; check the VM's autostart setting, it could not be carried over"
 	}
-	if req.Params["copy_storage"] == "true" {
+	switch {
+	case shared && copies:
+		result += "; disks on storage that both hosts share were not copied, and the old files of the others are still on the source host"
+	case shared:
+		result += "; its disks are on storage that both hosts share and were not copied"
+	case copies:
 		result += "; the old disk files are still on the source host"
 	}
 	respond(w, true, result)
-}
-
-// refreshDestinationPools makes libvirt on the destination look again at the
-// pools where it knows a volume with the path of a disk of the VM. It creates
-// the files for copied disks only when it knows none, and a volume whose file
-// was deleted stays on its list.
-func refreshDestinationPools(vmTarget, uri string) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	definition, err := virshRead(ctx, "dumpxml", vmTarget)
-	if err != nil {
-		log.Printf("migrate: the pools of the destination were not refreshed: %v", err)
-		return
-	}
-	var domain struct {
-		Disks []domainDisk `xml:"devices>disk"`
-	}
-	_ = xml.Unmarshal(definition, &domain)
-	dst, done := tlsVirsh(ctx, uri), map[string]bool{}
-	for _, d := range domain.Disks {
-		if d.Source.File == "" {
-			continue
-		}
-		pool, err := dst("vol-pool", d.Source.File)
-		if err != nil || done[pool] {
-			continue
-		}
-		done[pool] = true
-		if _, err := dst("pool-refresh", pool); err != nil {
-			log.Printf("migrate: refresh of the pool %s on the destination: %v", pool, err)
-		}
-	}
 }
 
 // handleOfflineMigrate kicks the async offline-migrate worker and
@@ -250,6 +229,8 @@ func liveFailure(out []byte) string {
 	return explainLiveFailure(strings.TrimSpace(progressLine.ReplaceAllString(string(out), "")))
 }
 
+const unsafeWithoutCopy = "Migration without shared storage is unsafe"
+
 var missingPoolPath = regexp.MustCompile(`no storage pool with matching target path '([^']*)'`)
 
 // explainLiveFailure puts what to do before the libvirt errors that users meet
@@ -258,7 +239,7 @@ func explainLiveFailure(msg string) string {
 	if m := missingPoolPath.FindStringSubmatch(msg); m != nil {
 		return "The destination has no storage pool for " + m[1] + ". Create one there for this folder, then try again. (" + msg + ")"
 	}
-	if strings.Contains(msg, "Migration without shared storage is unsafe") {
+	if strings.Contains(msg, unsafeWithoutCopy) {
 		return "The VM's disks are on its own host. Turn on copying the storage (copy_storage=true, in kvmctl --copy-storage). (" + msg + ")"
 	}
 	if strings.Contains(msg, "Hook script execution failed") {
