@@ -6,10 +6,11 @@ package main
 // Settings → Hypervisors. The agent acknowledges the command (so the
 // server's HTTP call returns cleanly), then in a background goroutine:
 //
-//   1. stops libvirtd-tls.socket — closes the qemu+tls migration
-//      listener so peers stop trying to migrate to / from this host;
+//   1. disables the TLS socket of libvirt — closes the qemu+tls migration
+//      listener, also after the next boot, so peers stop trying to migrate
+//      to / from this host;
 //   2. removes the boot-order systemd drop-in we installed during
-//      enrolment (libvirtd-tls.socket.d/0-bootorder.conf);
+//      enrolment, which would start that socket together with libvirtd;
 //   3. removes the migration-grant qemu hook, unless somebody changed it;
 //   4. wipes the cert + key + CA bundle under /etc/kvm-center/tls;
 //   5. (optionally) removes the agent's files from /opt/kvm-center;
@@ -77,11 +78,9 @@ func runRetireCleanup(removeFiles bool) {
 		desc string
 		fn   func() error
 	}{
-		{"stop libvirtd-tls.socket", func() error {
-			return runOK("systemctl", "stop", "libvirtd-tls.socket")
-		}},
+		{"close the migration port", closeMigrationPort},
 		{"remove libvirtd-tls boot-order drop-in", func() error {
-			return removeIfExists("/etc/systemd/system/libvirtd-tls.socket.d/0-bootorder.conf")
+			return removeIfExists("/etc/systemd/system/libvirtd.service.d/10-kvm-center-tls-socket.conf")
 		}},
 		{"remove migration-grant qemu hook", func() error {
 			return removeMigrationHook("/etc/libvirt/hooks/qemu")
@@ -132,6 +131,21 @@ func runRetireCleanup(removeFiles bool) {
 		}
 		log.Printf("retire: %s ✓", s.desc)
 	}
+}
+
+// closeMigrationPort disables the TLS sockets of both kinds of libvirt; a host
+// may have only one of them.
+func closeMigrationPort() error {
+	migrationPort.Lock()
+	defer migrationPort.Unlock()
+	migrationPort.retired = true
+	var errs []error
+	for _, socket := range []string{"libvirtd-tls.socket", "virtproxyd-tls.socket"} {
+		if err := runOK("systemctl", "disable", "--now", socket); err != nil && anyUnit("is-active", socket) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // removeAgentFiles removes what the installer and the updates put into dir. The

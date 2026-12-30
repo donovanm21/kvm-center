@@ -11,6 +11,7 @@ order: 80
 | Symptom | Fix |
 |---------|-----|
 | `No route to host` connecting to 16514 | Firewall. `firewall-cmd --permanent --add-port=16514/tcp --add-port=49152-49215/tcp && firewall-cmd --reload` on both source + dest. |
+| `Connection refused` connecting to 16514 | Nothing listens on the destination. `systemctl status libvirtd-tls.socket virtproxyd-tls.socket` there: hosts that run `libvirtd` need the first one, hosts that run `virtqemud` (the default of RHEL 9, Rocky Linux 9 and Fedora) the second. The agent opens the right one within a minute, unless both are disabled; its log says so. |
 | `authentication failed: Failed to verify peer's certificate` | Certs signed by different CAs (partial re-enrollment). Re-run `install-agent.sh --enroll-token` on both sides. |
 | `Certificate owner does not match the hostname` | Connecting by IP/FQDN not in the cert's SAN list. Re-enroll with the FQDN you actually dial. |
 | Ghost VM on source after live migration | Pre-v5.10.4 agent. Upgrade via `bootstrap.sh --update-agents`. |

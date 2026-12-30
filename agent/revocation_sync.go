@@ -32,7 +32,11 @@ var (
 var loadLibvirtTLS = func() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "virt-admin", "server-update-tls", "libvirtd").CombinedOutput()
+	args := []string{"server-update-tls", "libvirtd"}
+	if modularLibvirt() {
+		args = []string{"-c", "virtproxyd:///system", "server-update-tls", "virtproxyd"}
+	}
+	out, err := exec.CommandContext(ctx, "virt-admin", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("virt-admin server-update-tls: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -141,7 +145,7 @@ func (r *revocationSync) pull() error {
 		r.changed()
 	}
 	if err := loadLibvirtTLS(); err != nil {
-		return fmt.Errorf("%s is installed, but libvirt does not use it until libvirtd restarts: %w", libvirtCRLPath, err)
+		return fmt.Errorf("%s is installed, but libvirt does not use it until its TLS service restarts: %w", libvirtCRLPath, err)
 	}
 	r.loaded = list.Number
 	return nil
