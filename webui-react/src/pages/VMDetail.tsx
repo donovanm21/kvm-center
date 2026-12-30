@@ -107,13 +107,14 @@ function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => 
 
   const running = vm.state === 'running';
   const stopped = vm.state === 'stopped';
+  const paused = vm.state === 'paused';
   const run = (action: VMAction) => () =>
     cmd.mutate({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, action });
 
   const groups: ActionGroup[] = [
     {
       items: [
-        { label: '▶ Start',   enabled: stopped && life.ok, tooltip: life.reason, onSelect: run('START') },
+        { label: paused ? '▶ Resume' : '▶ Start', enabled: (stopped || paused) && life.ok, tooltip: life.reason, onSelect: run('START') },
         { label: '■ Shutdown',enabled: running && life.ok, tooltip: life.reason, onSelect: run('STOP') },
         { label: '↺ Restart', enabled: running && life.ok, tooltip: life.reason, onSelect: run('RESTART') },
         { label: '⚡ Force Off', danger: true, enabled: !stopped && life.ok, tooltip: life.reason, onSelect: run('FORCESTOP') },

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -194,6 +195,37 @@ func shutDownVM(vmTarget string) (note string, err error) {
 		log.Printf("%s: %s", vmTarget, note)
 	}
 	return note, err
+}
+
+// resumeWait is how long a resumed guest has to run into the same error again.
+var resumeWait = 2 * time.Second
+
+// pauseReason says why a VM is paused that START may continue, or "". libvirt
+// pauses a VM when a write to its disk fails, mostly because the storage is
+// full. A VM that is paused for a migration, a dump or a save is not ours.
+func pauseReason(vmTarget string) string {
+	state, _ := localVirsh("domstate", vmTarget, "--reason")
+	reason, _ := strings.CutPrefix(state, "paused (")
+	switch reason = strings.TrimSuffix(reason, ")"); reason {
+	case "user", "I/O error", "watchdog", "from snapshot":
+		return reason
+	}
+	return ""
+}
+
+// resumeVM continues a paused VM. A guest whose disk still cannot be written is
+// paused again at once, which virsh does not report.
+func resumeVM(ctx context.Context, req models.CommandRequest, vmTarget, reason string) ([]byte, error) {
+	out, err := runWithWatchdog(ctx, req, "START", "virsh", "resume", vmTarget)
+	if err != nil || reason != "I/O error" {
+		return out, err
+	}
+	time.Sleep(resumeWait)
+	if pauseReason(vmTarget) == reason {
+		err = errors.New("the VM was paused again at once: a write to its disk still fails. Is there free space in its storage pool?")
+		return []byte(err.Error()), err
+	}
+	return out, nil
 }
 
 // powerCycleVM shuts the VM down and starts it, so that qemu is spawned again
@@ -497,6 +529,10 @@ func runCommandBody(w http.ResponseWriter, req models.CommandRequest) {
 	bgCtx := context.Background()
 	switch strings.ToUpper(req.Action) {
 	case "START":
+		if reason := pauseReason(vmTarget); reason != "" {
+			out, err = resumeVM(bgCtx, req, vmTarget, reason)
+			break
+		}
 		out, err = runWithWatchdog(bgCtx, req, "START", "virsh", "start", vmTarget)
 	case "STOP":
 		// Prefer graceful shutdown; fall back to destroy after 30s (handled by the caller).

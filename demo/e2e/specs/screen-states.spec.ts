@@ -33,6 +33,19 @@ test('a VM that hangs or is paused can be forced off, a stopped one cannot', asy
   }
 });
 
+test('a paused VM can be resumed', async ({ page }) => {
+  await inventory(page, vm({ state: 'paused' }));
+  const sent: any[] = [];
+  await page.route('**/api/command', route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { success: true, message: 'Domain resumed' } }); });
+  await page.goto(`/vms/${uuid}`);
+  await page.getByRole('button', { name: /^Actions/i }).click();
+  await page.getByRole('menuitem', { name: /Resume/ }).click();
+  await expect.poll(() => sent.map(c => c.action)).toEqual(['START']);
+  await page.goto('/hosts/fixture-a/vms');
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect.poll(() => sent.map(c => c.action)).toEqual(['START', 'START']);
+});
+
 test('Edit resources shows the values the VM has', async ({ page }) => {
   await inventory(page, vm({ state: 'stopped', cpu_mode: 'maximum', video_model: '' }));
   await page.goto(`/vms/${uuid}/hardware`);
