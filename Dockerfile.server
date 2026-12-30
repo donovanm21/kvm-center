@@ -1,7 +1,7 @@
 # ── Stage 1a: Build the React SPA ─────────────────────────────────────────────
 # Produces webui-react/dist, which the Go stage copies into
 # server/staticv4/dist before `go build` so //go:embed can pick it up.
-FROM node:24-alpine AS webui
+FROM node:26-alpine AS webui
 
 WORKDIR /webui
 COPY webui-react/package.json webui-react/package-lock.jso[n] ./
