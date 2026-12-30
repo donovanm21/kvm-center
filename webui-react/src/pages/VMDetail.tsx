@@ -1554,7 +1554,9 @@ export function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boole
   // RHF retains form state across mounts — re-prime the default name
   // every time the modal opens so the visible timestamp matches now.
   useEffect(() => {
-    if (open) form.reset({ name: defaultSnapshotName() });
+    // Without keepFieldsRef the form ignores what is entered before the next
+    // render, and the snapshot gets the suggested name.
+    if (open) form.reset({ name: defaultSnapshotName() }, { keepFieldsRef: true });
   }, [open, form]);
 
   const onSubmit = form.handleSubmit(async (values) => {

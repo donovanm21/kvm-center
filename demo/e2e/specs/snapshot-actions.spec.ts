@@ -71,3 +71,29 @@ test('a snapshot whose dialog was closed leaves the next dialog open', async ({ 
   await expect(dialog.getByRole('button', { name: 'Create Snapshot' })).toBeEnabled();
   await expect(dialog.getByLabel('Name')).toHaveValue('second');
 });
+
+test('a snapshot gets the entered name, however fast it was entered', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', [vm]);
+  await mockGet(page, '**/api/vms/snapshots?*', { snapshots: [] });
+  const names: string[] = [];
+  await page.route('**/api/command', (route) => {
+    names.push(route.request().postDataJSON().params.name);
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.goto(`/vms/${UUID}`);
+  for (const name of ['first', 'second']) {
+    await page.getByRole('button', { name: /Actions/ }).click();
+    // Opens the dialog and enters the name before the page is drawn again.
+    await page.getByRole('menuitem', { name: /Snapshot/ }).evaluate(async (item: HTMLElement, value) => {
+      item.click();
+      let input: HTMLInputElement | null = null;
+      for (let i = 0; i < 100 && !(input = document.querySelector('#snapshot-name')); i++) await Promise.resolve();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input!.dispatchEvent(new Event('input', { bubbles: true }));
+    }, name);
+    await page.getByRole('dialog').getByRole('button', { name: 'Create Snapshot' }).click();
+    await expect(page.getByText(`Snapshot "${name}" created`)).toBeVisible();
+  }
+  expect(names).toEqual(['first', 'second']);
+});

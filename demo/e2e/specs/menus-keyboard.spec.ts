@@ -55,9 +55,9 @@ test('a table can be sorted with the keyboard', async ({ page }) => {
   }]);
   await page.goto('/vms');
   const name = page.getByRole('columnheader', { name: 'Name', exact: true });
+  await expect(name).toHaveAttribute('aria-sort', 'ascending');
   await name.getByRole('button').press('Enter');
-  const first = await name.getAttribute('aria-sort');
-  expect(first).toMatch(/^(as|des)cending$/);
+  await expect(name).toHaveAttribute('aria-sort', 'descending');
   await page.keyboard.press('Enter');
-  await expect(name).toHaveAttribute('aria-sort', first === 'ascending' ? 'descending' : 'ascending');
+  await expect(name).toHaveAttribute('aria-sort', 'ascending');
 });

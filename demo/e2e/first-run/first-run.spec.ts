@@ -116,6 +116,9 @@ test('the first administrator is created once and survives a restart', async ({ 
   });
 
   await test.step('a restart keeps the account, the session and the finished setup', async () => {
+    // Sessions are saved in the background after the answer. stop() kills the
+    // server, so one that is a few milliseconds old may not be saved yet.
+    await page.waitForTimeout(2_000);
     await stop();
     await start(page);
     await page.goto(url);
