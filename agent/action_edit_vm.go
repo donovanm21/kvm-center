@@ -347,11 +347,15 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 		respond(w, false, "EDIT_VM requires at least one of params.vcpus, params.mem_mb")
 		return
 	}
+	note := ""
+	if !isRunning {
+		note = savedMemoryNote(vmTarget)
+	}
 	// v5.27.7: build updated_fields from the post-edit dumpxml so
 	// the server refreshes its cache immediately instead of
 	// waiting for the next telemetry tick.
 	updated := collectPostEditFields(vmTarget, req.Params)
-	respondWithFlagsAndFields(w, true, "EDIT_VM: "+strings.Join(msgs, ", "), requiresReboot, updated)
+	respondWithFlagsAndFields(w, true, "EDIT_VM: "+strings.Join(msgs, ", ")+note, requiresReboot, updated)
 }
 
 // applyVCPUAndMemDuringOneCycle is the v5.58.1 single-reboot fast

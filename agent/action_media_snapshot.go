@@ -62,6 +62,9 @@ func handleChangeMedia(w http.ResponseWriter, req models.CommandRequest, vmTarge
 		respond(w, false, msg)
 		return
 	}
+	if len(scope) == 1 {
+		msg = strings.TrimSuffix(msg, ".") + savedMemoryNote(vmTarget)
+	}
 	log.Printf("command ok: CHANGE_MEDIA vm=%s: %s", vmTarget, msg)
 	respond(w, true, msg)
 }

@@ -36,7 +36,7 @@ func TestSnapshotNamesAreNeverOptions(t *testing.T) {
 	const name = "--diskspec=vda,snapshot=external,file=/dev/sdb"
 	for action, want := range map[string]string{
 		"SNAPSHOT":        "snapshot-create-as options: operands: [vm] [" + name + "]",
-		"REVERT_SNAPSHOT": "snapshot-revert options: [--force] operands: [vm] [" + name + "]",
+		"REVERT_SNAPSHOT": "snapshot-revert options: [--force] operands: [vm] [" + name + "]\nmanagedsave-remove options: operands: [vm]",
 		"DELETE_SNAPSHOT": "snapshot-delete options: operands: [vm] [" + name + "]",
 	} {
 		_ = os.Remove(logFile)

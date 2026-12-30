@@ -197,6 +197,26 @@ func shutDownVM(vmTarget string) (note string, err error) {
 	return note, err
 }
 
+// dropSavedMemory deletes the memory of a VM that was saved (virsh managedsave,
+// or libvirt-guests when the host restarted) before it was reverted. libvirt
+// keeps it, and would load it at the next start on top of the older disks: the
+// guest then writes what it remembers of the newer ones and destroys them.
+func dropSavedMemory(vmTarget string) error {
+	if _, err := localVirsh("managedsave-remove", vmTarget); err != nil {
+		return fmt.Errorf("the snapshot was restored, but the memory that libvirt saved of this VM before could not be deleted: %w. Do not start the VM before `virsh managedsave-remove` works; the old memory would damage its disks", err)
+	}
+	return nil
+}
+
+// savedMemoryNote is added to the answer about a changed definition. A saved VM
+// goes on with the hardware it had when it was saved.
+func savedMemoryNote(vmTarget string) string {
+	if saved, _ := domInfo(vmTarget, "Managed save:"); saved != "yes" {
+		return ""
+	}
+	return "; the VM is saved, not shut down: its next start continues it with the old hardware, and the change applies after it was shut down once"
+}
+
 // resumeWait is how long a resumed guest has to run into the same error again.
 var resumeWait = 2 * time.Second
 
@@ -563,6 +583,11 @@ func runCommandBody(w http.ResponseWriter, req models.CommandRequest) {
 			return
 		}
 		out, err = runWithWatchdog(bgCtx, req, "REVERT_SNAPSHOT", "virsh", "snapshot-revert", "--force", "--", vmTarget, snapName)
+		if err == nil {
+			if err = dropSavedMemory(vmTarget); err != nil {
+				out = []byte(err.Error())
+			}
+		}
 	case "EDIT_VM":
 		handleEditVM(w, req, vmTarget)
 		return
