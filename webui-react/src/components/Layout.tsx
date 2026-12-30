@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
 import { BrandLogo } from './Brand';
+import { InventoryNavigator } from './InventoryNavigator';
 import { MigrationCenter } from './MigrationCenter';
 import { RecentTasks } from './RecentTasks';
 import { SSEStatusPill } from './SSEStatusPill';
@@ -56,6 +57,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <div className={'nav-backdrop' + (navOpen ? ' open' : '')} onClick={() => setNavOpen(false)} />
       <div className="app-body">
         <nav className={'sidebar' + (navOpen ? ' open' : '')}>
+          {hasPerm('host.view') && hasPerm('vm.view') && <InventoryNavigator />}
           <div className="sidebar-section-title">Overview</div>
           {NAV_MAIN.filter((e) => !e.requires || hasPerm(e.requires)).map((e) => (
             <NavLink
