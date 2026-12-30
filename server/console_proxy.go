@@ -48,6 +48,7 @@ const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 // parseConsolePath pulls the host id and VM name out of /api/console[-ws]/<host>/<vm>.
 // Returns empty strings if the path is malformed — handlers then 400.
+// reqPath is decoded already: a "%" in it belongs to the name of the VM.
 func parseConsolePath(reqPath, prefix string) (string, string) {
 	rest := strings.TrimPrefix(reqPath, prefix)
 	rest = strings.TrimPrefix(rest, "/")
@@ -55,15 +56,7 @@ func parseConsolePath(reqPath, prefix string) (string, string) {
 	if i <= 0 || i == len(rest)-1 {
 		return "", ""
 	}
-	host, err := url.PathUnescape(rest[:i])
-	if err != nil {
-		return "", ""
-	}
-	vm, err := url.PathUnescape(rest[i+1:])
-	if err != nil {
-		return "", ""
-	}
-	return host, vm
+	return rest[:i], rest[i+1:]
 }
 
 // handleConsolePage serves the noVNC HTML with its WebSocket URL
