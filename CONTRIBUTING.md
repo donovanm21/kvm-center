@@ -71,7 +71,7 @@ make docker-down    # docker compose down
 For a quick non-Docker server loop against a local JSON file (no Mongo):
 
 ```sh
-make run-server     # KVM_CENTER_DATA=./data.json go run ./server -addr :8090
+make run-server     # KVM_CENTER_DATA=./data.json go run ./server -tls-addr :8190
 ```
 
 ### Frontend (React SPA)
