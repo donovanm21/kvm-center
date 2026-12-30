@@ -282,6 +282,26 @@ func rewriteDisks(definition string, moved []migrationDisk) (string, error) {
 	return out, failed
 }
 
+var sourceFile = regexp.MustCompile(`<source\b[^>]*\sfile=[^>]*>`)
+
+// allowMissingMedia lets the VM start without a CD or floppy image that the
+// destination does not have: libvirt leaves it out then. A VM that was installed
+// from an ISO still names it, and would be refused after all disks were copied.
+func allowMissingMedia(definition string) string {
+	return diskElement.ReplaceAllStringFunc(definition, func(disk string) string {
+		var d domainDisk
+		if err := xml.Unmarshal([]byte(disk), &d); err != nil || d.Type != "file" || d.Device != "cdrom" && d.Device != "floppy" {
+			return disk
+		}
+		return sourceFile.ReplaceAllStringFunc(disk, func(source string) string {
+			if strings.Contains(source, "startupPolicy=") {
+				return source
+			}
+			return strings.Replace(source, "<source", "<source startupPolicy='optional'", 1)
+		})
+	})
+}
+
 // setAttribute replaces the value after the pattern's first group.
 func setAttribute(pattern *regexp.Regexp, element, value string) string {
 	var escaped strings.Builder
@@ -604,6 +624,7 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	if definition, err = rewriteDisks(definition, moved); err != nil {
 		return err
 	}
+	definition = allowMissingMedia(definition)
 	nvram, err := nvramFile(definition)
 	if err != nil {
 		return err

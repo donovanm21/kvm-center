@@ -42,6 +42,8 @@ start)
     [ "$(head -c 3 "$file")" = QFI ] && real=qcow2 || real=raw
     [ "$real" = "$type" ] || { echo "error: $file is $real, not $type" >&2; exit 1; }
   done <"$FAKE/disks"
+  iso=$(tr '\n' ' ' <"$vms/$1/xml" | sed 's/<disk /\n&/g' | grep "device='cdrom'" | grep -v "startupPolicy='optional'" | sed -n "s/.*<source file='\([^']*\)'.*/\1/p")
+  [ -z "$iso" ] || [ -f "$iso" ] || { echo "error: Cannot access storage file '$iso': No such file or directory" >&2; exit 1; }
   nvram=$(sed -n "s/.*<nvram[^>]*>\\([^<]*\\)<.*/\\1/p" "$vms/$1/xml")
   [ -z "$nvram" ] || [ -f "$nvram" ] || echo "empty from the template" >"$nvram"
   echo "$1 $state" >>"$FAKE/$host/started"; echo "$state" >"$vms/$1/state" ;;
@@ -499,6 +501,38 @@ func TestOfflineMigrationWhenTheDestinationKnowsTheVM(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// A VM keeps the ISO that it was installed from.
+func TestOfflineMigrationWithAnISOTheDestinationLacks(t *testing.T) {
+	for _, state := range []string{"running", "shut off"} {
+		t.Run(state, func(t *testing.T) {
+			eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+				f.addVM("src", "web", fakeUUID, state, "qcow2", "guest data")
+				f.change("src", "web", "<target dev='sda'", "<source file='/only/on/the/source.iso'/>\n      <target dev='sda'")
+				if err := migrate(MTLSOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				if got := f.read("dst/vms/web/xml"); !strings.Contains(got, "file='/only/on/the/source.iso'") || f.read("dst/vms/web/state") != state {
+					t.Errorf("%s:\n%s", f.read("dst/vms/web/state"), got)
+				}
+			})
+		})
+	}
+}
+
+func TestAllowMissingMedia(t *testing.T) {
+	const in = `<disk type='file' device='disk'><source file='/a.qcow2'/></disk>
+<disk type='file' device='cdrom'>
+  <source file="/b.iso" index='1'/>
+</disk>
+<disk type='file' device='floppy'><source file='/c.img' startupPolicy='mandatory'/></disk>
+<disk type='network' device='cdrom'><source protocol='http' name='d.iso'/></disk>
+<disk type='file' device='cdrom'><driver name='qemu'/></disk>`
+	want := strings.Replace(in, `<source file="/b.iso"`, `<source startupPolicy='optional' file="/b.iso"`, 1)
+	if got := allowMissingMedia(in); got != want {
+		t.Errorf("got\n%s", got)
 	}
 }
 

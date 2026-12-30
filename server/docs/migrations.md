@@ -49,6 +49,9 @@ It also refuses what it would lose:
   `libvirt-guests` service when the host was restarted). Such a VM is shown
   as shut off. Start it, then migrate it.
 
+An ISO in a CD drive is not copied. If the target has no file with the
+same path, the drive is empty there.
+
 UEFI variables (boot entries, Secure Boot keys) are copied into the
 storage pool of the disks. The autostart setting is kept, also by a
 live migration.
