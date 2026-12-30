@@ -167,3 +167,30 @@ test('every OS variant of the host can be chosen', async ({ page }) => {
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]).toMatchObject({ host: HOST_B, body: { os_variant: 'win11' } });
 });
+
+for (const [answer, reply] of [
+  ['success', { json: { success: true } }],
+  ['failure', { status: 409, json: { error: 'Synthetic failure' } }],
+] as const) {
+  test(`the ${answer} of a VM whose dialog was closed leaves the next one alone`, async ({ page }) => {
+    const { modal } = await openCreateVM(page);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(/\/api\/vm-create\?/, async route => {
+      await held;
+      await route.fulfill(reply);
+    });
+    await submit(modal);
+    await expect(modal.getByRole('button', { name: 'Creating VM…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(modal).toBeHidden();
+
+    await page.getByRole('button', { name: '+ Create VM', exact: true }).click();
+    await modal.getByPlaceholder('e.g. ubuntu-web-01').fill('second-vm');
+    release();
+    await expect(page.getByText(answer === 'success' ? 'VM "fixture-vm" created' : 'Create failed: Synthetic failure')).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Create VM', exact: true })).toBeEnabled();
+    await expect(modal.getByPlaceholder('e.g. ubuntu-web-01')).toHaveValue('second-vm');
+    await expect(modal.getByText('Synthetic failure')).toHaveCount(0);
+  });
+}
