@@ -128,9 +128,9 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	setLiveMigrateActive(req.Params["migration_id"], vmTarget, dest, false)
 
 	if err != nil {
-		msg := strings.TrimSpace(progressLine.ReplaceAllString(string(out), ""))
+		msg := liveFailure(out)
 		log.Printf("command failed: MIGRATE: %v — %s", err, msg)
-		respond(w, false, explainLiveFailure(msg))
+		respond(w, false, msg)
 		return
 	}
 	// virsh --verbose's combined output is a flood of `Migration:
@@ -208,6 +208,11 @@ func readLiveMigrationState(ctx context.Context, target string) (string, error) 
 }
 
 var progressLine = regexp.MustCompile(`(?m)^Migration: \[.*\]\s*$`)
+
+// liveFailure is what a failed virsh migrate said, without its progress.
+func liveFailure(out []byte) string {
+	return explainLiveFailure(strings.TrimSpace(progressLine.ReplaceAllString(string(out), "")))
+}
 
 var missingPoolPath = regexp.MustCompile(`no storage pool with matching target path '([^']*)'`)
 
