@@ -1,3 +1,4 @@
+import { ObjectTasks } from '@/components/ObjectTasks';
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { useMemo, useState } from 'react';
 import { Link, NavLink, useMatch, useNavigate, useParams } from 'react-router-dom';
@@ -499,6 +500,7 @@ function Tabs({ id }: { id: string }) {
         { to: 'vms', label: 'VMs' },
         { to: 'storage', label: 'Storage' },
         { to: 'hardware', label: 'Hardware' },
+        { to: 'tasks', label: 'Tasks' },
       ].map((t) => (
         <NavLink
           key={t.to}
@@ -521,6 +523,8 @@ function TabBody({ host }: { host: Host }) {
   const isVMs      = useMatch('/hosts/:id/vms');
   const isStorage  = useMatch('/hosts/:id/storage');
   const isHardware = useMatch('/hosts/:id/hardware');
+  const isTasks = useMatch('/hosts/:id/tasks');
+  if (isTasks) return <ObjectTasks field="host_id" target={host.id} />;
   if (isVMs) return <VMsTab host={host} />;
   if (isStorage) return <StorageTab host={host} />;
   if (isHardware) return <HardwareTab host={host} />;
@@ -1273,6 +1277,7 @@ function KV({ label, value, mono = false }: { label: string; value: string; mono
 }
 
 const tabBar: React.CSSProperties = {
+  flexWrap: 'wrap',
   display: 'flex',
   gap: 4,
   borderBottom: '1px solid var(--border)',

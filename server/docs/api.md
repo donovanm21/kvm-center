@@ -117,6 +117,12 @@ until its own deadline expires.
 Newest-first list of recent tasks. RBAC: admins see all rows;
 non-admins see rows where `actor_id` matches their user ID.
 
+Use `host_id` to match the recorded host or `vm_uuid` to follow a VM across
+hosts and renames. A VM search excludes records without a UUID. Host IDs match
+exactly and UUIDs ignore case. Both filters can be combined. Supply each
+filter at most once with a nonempty value. The limit applies after filtering
+and defaults to 20 (maximum 200).
+
 ```json
 200 OK
 { "entries": [ { "request_id": "...", "action": "...", "outcome": "pending", "last_progress": { "progress_pct": 42 }, ... } ], "count": 8 }
