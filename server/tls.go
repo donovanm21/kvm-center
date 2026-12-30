@@ -222,6 +222,7 @@ func ValidateKeyPair(certPEM, keyPEM []byte) error {
 // Partial failures don't leave the server serving half a cert — either
 // both files update or neither does.
 func AtomicWritePair(certPath, keyPath string, certPEM, keyPEM []byte) error {
+	certPEM = certificatesIn(certPEM)
 	if err := ValidateKeyPair(certPEM, keyPEM); err != nil {
 		return err
 	}
@@ -274,4 +275,15 @@ func writePEM(path, blockType string, der []byte, mode os.FileMode) error {
 	}
 	defer f.Close()
 	return pem.Encode(f, &pem.Block{Type: blockType, Bytes: der})
+}
+
+// certificatesIn returns the certificates of a PEM file and nothing else. Go
+// ignores the other blocks of a certificate file, a private key for example.
+func certificatesIn(data []byte) (out []byte) {
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		if block.Type == "CERTIFICATE" {
+			out = append(out, pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes})...)
+		}
+	}
+	return out
 }

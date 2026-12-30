@@ -139,6 +139,7 @@ func loadCA(certPath, keyPath string) (*ClusterCA, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read ca cert: %w", err)
 	}
+	certPEM = certificatesIn(certPEM)
 	certBlock, _ := pem.Decode(certPEM)
 	if certBlock == nil {
 		return nil, errors.New("ca cert not PEM")
