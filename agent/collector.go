@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -1107,12 +1108,8 @@ func domBlkInfoGB(ctx context.Context, vmName, targetDev string) (capacityGB, al
 
 // lspciDesc returns the lspci description line for a PCI address like "0000:05:00.0".
 func lspciDesc(addr string) string {
-	// lspci uses short form "05:00.0" not "0000:05:00.0".
-	short := addr
-	if len(addr) > 5 && addr[4] == ':' {
-		short = addr[5:]
-	}
-	out, err := exec.Command("lspci", "-s", short).Output()
+	// Without its domain, the address stands for a device in every domain.
+	out, err := exec.Command("lspci", "-D", "-s", addr).Output()
 	if err != nil {
 		return ""
 	}
@@ -1194,8 +1191,13 @@ func collectGPUs() []string {
 	return gpus
 }
 
+// shortPCI leaves the PCI domain out of an address when it is 0000, the only
+// one that most hosts have.
+func shortPCI(addr string) string { return strings.TrimPrefix(addr, "0000:") }
+
 func collectPCIDevices() []models.HostPCIDevice {
-	out, err := listPCI("-nn")
+	// lspci names the domain only on hosts with several, unless it is told to.
+	out, err := listPCI("-D", "-nn")
 	if err != nil {
 		return []models.HostPCIDevice{}
 	}
@@ -1209,7 +1211,7 @@ func collectPCIDevices() []models.HostPCIDevice {
 		addr := ""
 		desc := line
 		if idx := strings.Index(line, " "); idx > 0 {
-			addr = line[:idx]
+			addr = shortPCI(line[:idx])
 			desc = strings.TrimSpace(line[idx+1:])
 		}
 		dtype := ""
@@ -1230,9 +1232,12 @@ func collectPCIDevices() []models.HostPCIDevice {
 	return devs
 }
 
+var iommuGroupsDir = "/sys/kernel/iommu_groups" // another one in tests
+
+// loadIOMMUGroups returns the IOMMU group of each device by its shortPCI address.
 func loadIOMMUGroups() map[string]int {
 	m := make(map[string]int)
-	groups, err := os.ReadDir("/sys/kernel/iommu_groups")
+	groups, err := os.ReadDir(iommuGroupsDir)
 	if err != nil {
 		return m
 	}
@@ -1241,19 +1246,13 @@ func loadIOMMUGroups() map[string]int {
 		if err != nil {
 			continue
 		}
-		devDir := "/sys/kernel/iommu_groups/" + g.Name() + "/devices"
+		devDir := filepath.Join(iommuGroupsDir, g.Name(), "devices")
 		devs, err := os.ReadDir(devDir)
 		if err != nil {
 			continue
 		}
 		for _, d := range devs {
-			// d.Name() is like "0000:05:00.0" — convert to lspci short "05:00.0"
-			full := d.Name()
-			short := full
-			if len(full) > 5 && full[4] == ':' {
-				short = full[5:]
-			}
-			m[short] = gid
+			m[shortPCI(d.Name())] = gid
 		}
 	}
 	return m
