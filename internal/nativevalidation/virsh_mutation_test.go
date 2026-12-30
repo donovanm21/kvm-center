@@ -83,7 +83,8 @@ func awaitSpawn(t *testing.T, v Virsh) {
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {
-		if _, err := os.Stat(filepath.Join(v.Home, "spawns")); err == nil {
+		// The shell creates the file first and writes the line after that.
+		if info, err := os.Stat(filepath.Join(v.Home, "spawns")); err == nil && info.Size() > 0 {
 			return
 		}
 		select {
