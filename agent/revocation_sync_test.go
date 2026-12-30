@@ -8,13 +8,18 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"kvm-center/internal/revokedhost"
 )
 
 type listCA struct {
@@ -41,10 +46,18 @@ func newListCA(t *testing.T) listCA {
 	return listCA{cert, key}
 }
 
-func (c listCA) list(t *testing.T, number int64) string {
+func (c listCA) list(t *testing.T, number int64, hosts ...string) string {
 	t.Helper()
+	entries := []x509.RevocationListEntry{{SerialNumber: big.NewInt(number), RevocationTime: time.Now()}}
+	for i, host := range hosts {
+		name, err := revokedhost.Extension(host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, x509.RevocationListEntry{SerialNumber: big.NewInt(int64(1000 + i)), RevocationTime: time.Now(), ExtraExtensions: []pkix.Extension{name}})
+	}
 	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{Number: big.NewInt(number), ThisUpdate: time.Now(), NextUpdate: time.Now().Add(time.Hour),
-		RevokedCertificateEntries: []x509.RevocationListEntry{{SerialNumber: big.NewInt(number), RevocationTime: time.Now()}}}, c.cert, c.key)
+		RevokedCertificateEntries: entries}, c.cert, c.key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +66,16 @@ func (c listCA) list(t *testing.T, number int64) string {
 
 func TestRevocationListIsInstalled(t *testing.T) {
 	dir := t.TempDir()
-	oldCA, oldCRL, oldLoad := libvirtCACertPath, libvirtCRLPath, loadLibvirtTLS
-	t.Cleanup(func() { libvirtCACertPath, libvirtCRLPath, loadLibvirtTLS = oldCA, oldCRL, oldLoad })
+	oldCA, oldCRL, oldLoad, oldClose := libvirtCACertPath, libvirtCRLPath, loadLibvirtTLS, closeLibvirtConnections
+	t.Cleanup(func() {
+		libvirtCACertPath, libvirtCRLPath, loadLibvirtTLS, closeLibvirtConnections = oldCA, oldCRL, oldLoad, oldClose
+	})
+	var closed []string
+	var closeErr error
+	closeLibvirtConnections = func(hosts map[string]bool) error {
+		closed = append(closed, strings.Join(slices.Sorted(maps.Keys(hosts)), "+"))
+		return closeErr
+	}
 	libvirtCACertPath, libvirtCRLPath = filepath.Join(dir, "cacert.pem"), filepath.Join(dir, "cacrl.pem")
 	loads, changes := 0, 0
 	var loadErr error
@@ -111,4 +132,49 @@ func TestRevocationListIsInstalled(t *testing.T) {
 	}
 	r = newSync()
 	step("a leftover of another CA", false, second, 5, 3)
+
+	if closed != nil {
+		t.Errorf("connections closed for lists without names: %v", closed)
+	}
+	third, fourth := ca.list(t, 7, "HV02"), ca.list(t, 8, "HV02", "hv03")
+	body, closeErr = third, errors.New("busy")
+	step("a host is revoked", true, third, 6, 4)
+	closeErr = nil
+	step("its connections are tried again", false, third, 7, 4)
+	step("nothing new", false, third, 7, 4)
+	body = fourth
+	step("another host is revoked", false, fourth, 8, 5)
+	r = newSync()
+	step("the agent restarts", false, fourth, 9, 5)
+	if got := strings.Join(closed, " "); got != "hv02 hv02 hv03" {
+		t.Errorf("closed connections of %q", got)
+	}
+}
+
+// Output of libvirt 11.10. A host that is on the list by name loses its open
+// connections, others and local ones stay.
+func TestConnectionsOfARevokedHostAreClosed(t *testing.T) {
+	fakeUnits(t, "virtqemud.socket", "")
+	dir := filepath.Dir(libvirtServerCertPath)
+	log := filepath.Join(dir, "closed")
+	script := `#!/bin/sh
+[ "$1 $2 $4" = "-c libvirtd:///system virtproxyd" ] || { echo "error: Failed to connect to the admin server" >&2; exit 1; }
+case $3 in
+client-list) printf ' Id   Transport   Connected since\n--------------------------------------------\n 4    unix        2026-12-30 14:39:30+0000\n 70   tls         2026-12-30 14:39:30+0000\n 71   tls         2026-12-30 14:39:31+0000\n 72   tls         2026-12-30 14:39:32+0000\n\n' ;;
+client-info)
+  case $5 in 70) cn=hvtest2.kvmc.test ;; 71) cn=hvtest20.kvmc.test ;; *) echo "error: no such client" >&2; exit 1 ;; esac
+  printf 'id             : %s\ntransport      : tls\nsock_addr      : [::ffff:192.0.2.2]:40356\ntls_x509_dname : O=KVM Center hypervisors,CN=%s\n' "$5" "$cn" ;;
+client-disconnect) echo "$5" >>"` + log + `" ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "virt-admin"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := closeLibvirtConnections(map[string]bool{"hvtest2.kvmc.test": true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(log); string(got) != "70\n" {
+		t.Errorf("closed: %q", got)
+	}
 }

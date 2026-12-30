@@ -108,12 +108,12 @@ func TestRetiredHostKeepsTheMigrationPortClosed(t *testing.T) {
 
 func TestRevocationListIsLoadedIntoTheRunningLibvirt(t *testing.T) {
 	for active, want := range map[string]string{
-		"libvirtd.service": "server-update-tls libvirtd",
-		"virtqemud.socket": "-c virtproxyd:///system server-update-tls virtproxyd",
+		"libvirtd.service": "-c libvirtd:///system server-update-tls libvirtd",
+		"virtqemud.socket": "-c libvirtd:///system server-update-tls virtproxyd",
 	} {
 		fakeUnits(t, active, "")
 		log := filepath.Join(filepath.Dir(libvirtServerCertPath), "virt-admin.log")
-		if err := os.WriteFile(filepath.Join(filepath.Dir(log), "virt-admin"), []byte("#!/bin/sh\necho \"$*\" >"+log+"\n"), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(log), "virt-admin"), []byte("#!/bin/sh\n[ \"$2\" = libvirtd:///system ] || { echo \"error: Failed to connect socket\" >&2; exit 1; }\necho \"$*\" >"+log+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := loadLibvirtTLS(); err != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kvm-center/internal/models"
+	"kvm-center/internal/revokedhost"
 )
 
 // revokedSerials reads the published list like an agent does.
@@ -72,6 +73,33 @@ func TestRevocationListGrows(t *testing.T) {
 	}
 	if err := ca.Revoke("c3"); err == nil {
 		t.Error("a damaged list was replaced by one without the earlier entries")
+	}
+}
+
+// Agents need the name to close the connections that the host has open.
+func TestRevocationListNamesTheHosts(t *testing.T) {
+	ca, err := EnsureClusterCA(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca.mu.Lock()
+	err = ca.recordIssued(issuedCert{"hv01.example.test", "00a1", time.Now().Add(time.Hour)}, issuedCert{"hv02", "b2", time.Now().Add(time.Hour)})
+	ca.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, serial := range []string{"a1", "b2", "c3"} {
+		if err := ca.Revoke(serial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := revokedSerials(t, ca)
+	var names []string
+	for _, e := range list.RevokedCertificateEntries {
+		names = append(names, revokedhost.Of(e))
+	}
+	if got := strings.Join(names, ","); got != "hv01.example.test,hv02," {
+		t.Errorf("hosts on the list: %q", got)
 	}
 }
 

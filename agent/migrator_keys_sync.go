@@ -20,8 +20,12 @@ package main
 // root, not the migrator account.
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -97,5 +101,36 @@ func startMigratorKeysSync(serverURL string) {
 }
 
 func pullMigratorAuthorizedKeys(serverURL string) error {
-	return pullMigratorFile(serverURL+"/api/agents/migrator-authorized-keys", migratorAuthorizedKeysPath, 0o600)
+	old, _ := os.ReadFile(migratorAuthorizedKeysPath)
+	if err := pullMigratorFile(serverURL+"/api/agents/migrator-authorized-keys", migratorAuthorizedKeysPath, 0o600); err != nil {
+		return err
+	}
+	now, err := os.ReadFile(migratorAuthorizedKeysPath)
+	if err != nil || !lineRemoved(old, now) {
+		return nil
+	}
+	log.Printf("migrator-keys: the key of a host was withdrawn; ending the open SSH sessions of kvm-migrator")
+	return endMigratorSessions()
+}
+
+func lineRemoved(old, now []byte) bool {
+	left := strings.Split(string(now), "\n")
+	return slices.ContainsFunc(strings.Split(string(old), "\n"), func(l string) bool {
+		return strings.TrimSpace(l) != "" && !slices.Contains(left, l)
+	})
+}
+
+// endMigratorSessions closes the SSH sessions of all hosts: sshd checks the key
+// only when a session begins, and does not tell which key it was. A migration
+// over SSH that runs just then fails, and its VM stays where it was.
+var endMigratorSessions = func() error {
+	out, err := exec.Command("pkill", "-KILL", "-u", "kvm-migrator").CombinedOutput()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil // there was none
+	}
+	if err != nil {
+		return fmt.Errorf("end the SSH sessions of kvm-migrator: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

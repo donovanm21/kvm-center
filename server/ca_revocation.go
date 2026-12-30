@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"kvm-center/internal/durable"
+	"kvm-center/internal/revokedhost"
 )
 
 func (c *ClusterCA) crlPath() string { return filepath.Join(filepath.Dir(c.certPath), "crl.pem") }
@@ -64,11 +66,19 @@ func (c *ClusterCA) Revoke(serials ...string) error {
 			return fmt.Errorf("%s: %w", c.crlPath(), err)
 		}
 		list.RevokedCertificateEntries = old.RevokedCertificateEntries
+		for i, e := range old.RevokedCertificateEntries {
+			// Only these are written, not the ones that were read.
+			list.RevokedCertificateEntries[i].ExtraExtensions = revokedhost.Find(e)
+		}
 		if old.Number != nil && old.Number.Cmp(list.Number) >= 0 {
 			list.Number = new(big.Int).Add(old.Number, big.NewInt(1))
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	issued, err := c.issued()
+	if err != nil {
+		log.Printf("ca: the revocation list does not name the hosts: %v", err)
 	}
 	added := false
 	for _, text := range serials {
@@ -77,7 +87,15 @@ func (c *ClusterCA) Revoke(serials ...string) error {
 			return fmt.Errorf("invalid serial number %q", text)
 		}
 		if !slices.ContainsFunc(list.RevokedCertificateEntries, func(e x509.RevocationListEntry) bool { return e.SerialNumber.Cmp(serial) == 0 }) {
-			list.RevokedCertificateEntries = append(list.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: serial, RevocationTime: now})
+			entry := x509.RevocationListEntry{SerialNumber: serial, RevocationTime: now}
+			if i := slices.IndexFunc(issued, func(rec issuedCert) bool { return sameSerial(rec.Serial, serial) }); i >= 0 {
+				host, err := revokedhost.Extension(issued[i].Host)
+				if err != nil {
+					return fmt.Errorf("sign revocation list: %w", err)
+				}
+				entry.ExtraExtensions = []pkix.Extension{host}
+			}
+			list.RevokedCertificateEntries = append(list.RevokedCertificateEntries, entry)
 			added = true
 		}
 	}
@@ -93,6 +111,11 @@ func (c *ClusterCA) Revoke(serials ...string) error {
 		return err
 	}
 	return os.Rename(tmp, c.crlPath())
+}
+
+func sameSerial(text string, serial *big.Int) bool {
+	n, ok := new(big.Int).SetString(strings.TrimSpace(text), 16)
+	return ok && n.Cmp(serial) == 0
 }
 
 // issuedCert is one line of issued.jsonl, the CA's record of hypervisor
