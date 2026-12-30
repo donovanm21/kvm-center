@@ -1828,8 +1828,26 @@ func handleVMScreenshot(store *Store) http.HandlerFunc {
 			return
 		}
 		defer resp.Body.Close()
-		// Passthrough content type + cache hints so the browser treats
-		// this identically to the direct-from-agent PNG it used to get.
+		// This is served from the origin of the web UI, so nothing but the PNG
+		// may come through: a page or a script would act as the user.
+		if resp.StatusCode == http.StatusNoContent { // no screenshot now
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			if !json.Valid(body) {
+				body, _ = json.Marshal(map[string]string{"error": strings.TrimSpace(string(body))})
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(relayedStatus(resp.StatusCode))
+			_, _ = w.Write(body)
+			return
+		}
+		if resp.Header.Get("Content-Type") != "image/png" {
+			writeError(w, http.StatusBadGateway, "the agent's answer is not a screenshot")
+			return
+		}
 		for _, h := range []string{"Content-Type", "Content-Length", "Cache-Control", "ETag", "Last-Modified"} {
 			if v := resp.Header.Get(h); v != "" {
 				w.Header().Set(h, v)
