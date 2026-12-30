@@ -16,11 +16,7 @@ export function MobileVMs() {
     // doesn't shuffle the visible cards.
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name))
-    .filter((v) => {
-      if (stateFilter === 'running' && v.state !== 'running') return false;
-      if (stateFilter === 'stopped' && v.state === 'running') return false;
-      return true;
-    })
+    .filter((v) => stateFilter === 'all' || v.state === stateFilter)
     .filter((v) => {
       if (!filter) return true;
       const q = filter.toLowerCase();

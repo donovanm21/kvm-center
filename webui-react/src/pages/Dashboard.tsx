@@ -7,6 +7,7 @@ import { Pagination } from '@/components/Pagination';
 import { HostStatusPill } from '@/components/StatePill';
 import { useHosts, useStorage, useVMs } from '@/hooks/useInventory';
 import { useDedupedVMs } from '@/hooks/useVMLocks';
+import { notRunning } from '@/utils/vmStates';
 import type { Host, StoragePool, VM } from '@/types';
 
 const HOSTS_PER_PAGE = 10;
@@ -36,7 +37,6 @@ export function Dashboard() {
   const offlineHosts = hostList.filter((h) => h.status === 'offline');
   const totalVMs = uniqueVMs.length;
   const running = uniqueVMs.filter((v) => v.state === 'running').length;
-  const stopped = totalVMs - running;
   const avgCPU =
     onlineHosts.length > 0
       ? onlineHosts.reduce((s, h) => s + (h.cpu_usage || 0), 0) / onlineHosts.length
@@ -74,7 +74,7 @@ export function Dashboard() {
         <Summary
           label="Running"
           value={vms.data === undefined ? '—' : running}
-          sub={vms.data === undefined ? undefined : `${stopped} stopped`}
+          sub={vms.data === undefined ? undefined : notRunning(uniqueVMs)}
         />
         <Summary
           label="Avg CPU"
@@ -143,7 +143,6 @@ function Summary({ label, value, sub }: { label: string; value: string | number;
 
 function HostCard({ host, vms, pools }: { host: Host; vms?: VM[]; pools?: StoragePool[] }) {
   const runningVMs = (vms ?? []).filter((v) => v.state === 'running').length;
-  const stoppedVMs = (vms?.length ?? 0) - runningVMs;
   const cpuPct = Math.min(host.cpu_usage || 0, 100);
   const memUsed = host.mem_total_mb - host.mem_free_mb;
   const memPct = host.mem_total_mb > 0 ? (memUsed / host.mem_total_mb) * 100 : 0;
@@ -167,7 +166,7 @@ function HostCard({ host, vms, pools }: { host: Host; vms?: VM[]; pools?: Storag
           </div>
           <div style={{ ...metaRow, marginTop: 6 }}>
             <span>{vms?.length ?? '—'} VMs</span>
-            {vms !== undefined && <><span style={{ color: '#3FB950' }}>{runningVMs} running</span><span>{stoppedVMs} stopped</span></>}
+            {vms !== undefined && <><span style={{ color: '#3FB950' }}>{runningVMs} running</span><span>{notRunning(vms)}</span></>}
             <span>{pools?.length ?? '—'} storage pool{pools?.length === 1 ? '' : 's'}</span>
             <span>◎ {host.cpu_count} CPU</span>
             <span>{ramGB} GB RAM</span>
