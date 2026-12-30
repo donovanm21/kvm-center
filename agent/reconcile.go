@@ -91,7 +91,11 @@ func realVirshState(vm string) (vmState, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "virsh", "domstate", vm)
+	ref, err := vmRef(ctx, vm)
+	if err != nil {
+		return vmStateOther, err
+	}
+	cmd := exec.CommandContext(ctx, "virsh", "domstate", ref)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -124,7 +128,11 @@ func realVirshSnapshotExists(vm, name string) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "virsh", "snapshot-info", "--domain", vm, "--snapshotname", name)
+	ref, err := vmRef(ctx, vm)
+	if err != nil {
+		return false, err
+	}
+	cmd := exec.CommandContext(ctx, "virsh", "snapshot-info", "--domain", ref, "--snapshotname", name)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {

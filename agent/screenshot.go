@@ -86,6 +86,12 @@ func getVMScreenshot(vmName string) ([]byte, error) {
 }
 
 func captureVMScreenshot(vmName string) ([]byte, error) {
+	lookup, stop := context.WithTimeout(context.Background(), vmTimeout)
+	defer stop()
+	vmName, err := vmRef(lookup, vmName)
+	if err != nil {
+		return nil, err
+	}
 	tmp, err := os.CreateTemp("", "kvm-screenshot-*.img")
 	if err != nil {
 		return nil, err

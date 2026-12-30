@@ -25,12 +25,16 @@ func TestValidVMName(t *testing.T) {
 		{"plus-edge", "ubuntu+edge", true},
 		{"all-classes", "Web_01.test+edge-9", true},
 		{"single-char", "a", true},
-		{"digits-only", "12345", true},
+		{"digits-and-letter", "12345a", true},
 		{"max-len-64", strings.Repeat("a", 64), true},
 
 		// ── Reject: empty / length ───────────────────────────────
 		{"empty", "", false},
 		{"too-long-65", strings.Repeat("a", 65), false},
+
+		// ── Reject: libvirt would take it for the ID of a VM ─────
+		{"digits-only", "12345", false},
+		{"digits-with-sign", "+7", false},
 
 		// ── Reject: leading dash (flag injection) ────────────────
 		{"leading-dash-rf", "-rf", false},

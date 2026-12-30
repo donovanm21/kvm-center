@@ -455,8 +455,13 @@ func buildVM(name string) (models.VM, error) {
 		Networks: []models.VMNetwork{},
 	}
 
+	ref, err := vmRef(ctx, name)
+	if err != nil {
+		return vm, err
+	}
+
 	// Get state, UUID, CPU count, memory, and autostart from dominfo.
-	info := virshDomInfo(ctx, name)
+	info := virshDomInfo(ctx, ref)
 	if info != nil {
 		vm.State = mapVMState(info["state"])
 		vm.UUID = info["uuid"]
@@ -471,7 +476,7 @@ func buildVM(name string) (models.VM, error) {
 	// works on running VMs anyway, so gate the balloon usage read
 	// on state=running. Stopped VMs report MemUsageMB = 0.
 	if vm.State == models.VMRunning {
-		if usedMB, ok := virshDomMemUsed(ctx, name); ok {
+		if usedMB, ok := virshDomMemUsed(ctx, ref); ok {
 			vm.MemUsageMB = usedMB
 		} else {
 			// Fallback for running VMs without virtio-balloon guest
@@ -485,7 +490,7 @@ func buildVM(name string) (models.VM, error) {
 	}
 
 	// Parse domain XML for hardware config, disks, network interfaces, PCI passthrough, etc.
-	xmlData, err := virshRead(ctx, "dumpxml", name)
+	xmlData, err := virshRead(ctx, "dumpxml", ref)
 	if err != nil && info == nil {
 		return vm, err
 	}
@@ -550,7 +555,7 @@ func buildVM(name string) (models.VM, error) {
 					Path:     path,
 				}
 				if d.Device == "disk" && path != "" {
-					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, name, d.Target.Dev)
+					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d.Target.Dev)
 				}
 				vm.AllDisks = append(vm.AllDisks, vd)
 				// Primary disk for summary fields.
@@ -597,7 +602,7 @@ func buildVM(name string) (models.VM, error) {
 					// then diff against the fresh baseline on the
 					// next start and surface as phantom traffic.
 					if vm.State == models.VMRunning {
-						stats := virshIfStat(ctx, name, iface.Target.Dev)
+						stats := virshIfStat(ctx, ref, iface.Target.Dev)
 						net.RxBytes = stats[0]
 						net.TxBytes = stats[1]
 					}
@@ -613,17 +618,17 @@ func buildVM(name string) (models.VM, error) {
 	// phantom load. forgetVMCPU drops any stale baseline so the
 	// next start compares cleanly.
 	if vm.State == models.VMRunning {
-		vm.CPUUsage = vmCPUUsage(ctx, name, vm.CPUCount)
+		vm.CPUUsage = vmCPUUsage(ctx, ref, name, vm.CPUCount)
 	} else {
 		forgetVMCPU(name)
 	}
 
 	// Snapshot count (fast metadata read; 0 on error or unsupported disk format).
-	vm.SnapshotCount = countSnapshots(ctx, name)
+	vm.SnapshotCount = countSnapshots(ctx, ref)
 
 	// Guest-agent info. Only attempt on running VMs — qemu-ga is unreachable otherwise.
 	if vm.State == models.VMRunning {
-		collectGuestInfo(ctx, &vm, name)
+		collectGuestInfo(ctx, &vm, ref)
 	}
 
 	return vm, nil
@@ -848,8 +853,8 @@ func balloonUsedMB(stats map[string]uint64) (uint64, bool) {
 // vmCPUUsage calculates CPU % by comparing domstats cpu.time readings.
 // Callers must only invoke on running VMs — stopped domains leak a
 // stale prevVMCPU entry that would underflow on the next start.
-func vmCPUUsage(ctx context.Context, name string, cpuCount int) float64 {
-	stats, err := domStats(ctx, "--cpu-total", name)
+func vmCPUUsage(ctx context.Context, ref, name string, cpuCount int) float64 {
+	stats, err := domStats(ctx, "--cpu-total", ref)
 	if err != nil {
 		return 0
 	}

@@ -114,7 +114,7 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 	if encrypted {
 		args = append(args, "--tls")
 	}
-	args = append(args, vmTarget, uri)
+	args = append(args, "--", vmTarget, uri)
 	// v5.32.9: mark the shared MigrationStatus.Active=true so
 	// /self-update + bootstrap.sh --update-agents refuse to restart
 	// this agent mid-flight.

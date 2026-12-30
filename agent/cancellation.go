@@ -55,7 +55,13 @@ func defaultCancelDeps() cancelDeps {
 			if vm == "" {
 				return errors.New("cancel: empty vm")
 			}
-			out, err := exec.Command("virsh", "domjobabort", vm).CombinedOutput()
+			ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+			defer cancel()
+			ref, err := vmRef(ctx, vm)
+			if err != nil {
+				return err
+			}
+			out, err := exec.Command("virsh", "domjobabort", "--", ref).CombinedOutput()
 			if err != nil {
 				return errors.New(cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 			}

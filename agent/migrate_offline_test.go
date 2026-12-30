@@ -61,7 +61,7 @@ autostart) known "$1"; : >"$vms/$1/autostart" ;;
 snapshot-list) n=$(last "$@"); known "$n"; cat "$vms/$n/snapshots" 2>/dev/null; echo ;;
 list) case "$*" in *--uuid*) cat "$vms"/*/uuid 2>/dev/null; : ;; *) ls "$vms" ;; esac ;;
 domuuid) known "$1"; cat "$vms/$1/uuid" ;;
-domjobabort) known "$1"; [ -e "$FAKE/job" ] || { echo "error: Requested operation is not valid: no job is active on the domain" >&2; exit 1; }; rm "$FAKE/job" ;;
+domjobabort) [ "$1" = -- ] && shift; known "$1"; [ -e "$FAKE/job" ] || { echo "error: Requested operation is not valid: no job is active on the domain" >&2; exit 1; }; rm "$FAKE/job" ;;
 domname) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && basename "$v" && exit 0; done; echo "error: failed to get domain" >&2; exit 1 ;;
 capabilities) echo "<capabilities><host><uuid>$(cat "$FAKE/$host/id")</uuid></host></capabilities>" ;;
 pool-list) echo default ;;
