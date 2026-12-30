@@ -107,6 +107,22 @@ class PackagingInputTests(unittest.TestCase):
             self.assertEqual((install/'kvm-center-agent.previous').read_text(),'old')
             for line in (root/'calls').read_text().splitlines(): self.assertTrue(line.endswith('kvm-center-agent'),line)
 
+    def test_agent_health_is_checked_on_the_port_of_its_unit(self):
+        # port in the unit, further arguments, port that has to be asked
+        for unit,extra,port in (('-port 9081 ',[],'9081'),('--port=9082 ',[],'9082'),('',[],'8081'),('-port 9081 ',['--port','9083'],'9083')):
+            with self.subTest(unit=unit,extra=extra), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);bindir=root/'bin';bindir.mkdir();install=root/'install';install.mkdir()
+                self.stub(bindir,'id', "print('0')\n")
+                self.stub(bindir,'uname', "print('x86_64')\n")
+                self.stub(bindir,'sleep','pass\n')
+                self.stub(bindir,'curl', "import os,sys,pathlib\nif '-o' in sys.argv: pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text('#!/bin/sh\\nexit 0\\n')\nelif sys.argv[-1]!='http://127.0.0.1:%s/health'%os.environ['LISTENS']: sys.exit(7)\n")
+                self.stub(bindir,'systemctl', "import os,sys\nif sys.argv[1]=='show': print('{ path=/opt/kvm-center/kvm-center-agent ; argv[]=/opt/kvm-center/kvm-center-agent -server https://fixture.invalid:8190 %s-interval 15s ; pid=1 }'%os.environ['UNIT'])\n")
+                self.stub(bindir,'restorecon','pass\n')
+                env=dict(os.environ,PATH=str(bindir)+os.pathsep+os.environ['PATH'],UNIT=unit,LISTENS=port)
+                (install/'kvm-center-agent').write_text('old')
+                result=subprocess.run(['bash',str(ROOT/'scripts/update-agent.sh'),'--from','https://fixture.invalid/downloads','--install-dir',str(install),*extra],env=env,capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_agent_interruption_restores_previous_binary(self):
         for phase in ('stop','rename'):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +130,7 @@ class PackagingInputTests(unittest.TestCase):
                 self.stub(bindir,'id', "print('0')\n")
                 self.stub(bindir,'uname', "print('x86_64')\n")
                 self.stub(bindir,'curl', "import sys,pathlib\nif '-o' in sys.argv: pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text('#!/bin/sh\\nexit 0\\n')\n")
-                self.stub(bindir,'systemctl', "import os,sys,signal,pathlib\np=pathlib.Path(os.environ['CALLS']);s=p.read_text() if p.exists() else '';p.write_text(s+' '.join(sys.argv[1:])+'\\n')\nif os.environ['PHASE']=='stop' and sys.argv[1]=='stop' and not s: os.kill(os.getppid(),signal.SIGTERM)\n")
+                self.stub(bindir,'systemctl', "import os,sys,signal,pathlib\np=pathlib.Path(os.environ['CALLS']);s=p.read_text() if p.exists() else '';p.write_text(s+' '.join(sys.argv[1:])+'\\n')\nif os.environ['PHASE']=='stop' and sys.argv[1]=='stop' and 'stop' not in s: os.kill(os.getppid(),signal.SIGTERM)\n")
                 self.stub(bindir,'mv', "import os,sys,signal,shutil\nsrc,dst=sys.argv[-2:];shutil.move(src,dst)\nif os.environ['PHASE']=='rename' and '/.agent-update.' in src: os.kill(os.getppid(),signal.SIGTERM)\n")
                 env=dict(os.environ,PATH=str(bindir)+os.pathsep+os.environ['PATH'],CALLS=str(root/'calls'),PHASE=phase)
                 binary=install/'kvm-center-agent';binary.write_text('old')
