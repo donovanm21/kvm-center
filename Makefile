@@ -54,8 +54,8 @@ docker-build:
 docker-up:
 	docker compose up -d
 	@echo ""
-	@echo "  Web UI  → http://localhost:8090"
-	@echo "  API     → http://localhost:8090/api"
+	@echo "  Web UI  → https://localhost:8190"
+	@echo "  API     → https://localhost:8190/api"
 	@echo ""
 
 docker-down:
@@ -71,10 +71,10 @@ clean:
 	rm -rf $(DIST_DIR)
 
 run-server:
-	KVM_CENTER_DATA=./data.json go run ./server -addr :8090
+	KVM_CENTER_DATA=./data.json go run ./server -tls-addr :8190
 
 run-agent:
-	go run ./agent -server http://localhost:8090
+	go run ./agent -server https://localhost:8190
 
 fmt:
 	gofmt -w .

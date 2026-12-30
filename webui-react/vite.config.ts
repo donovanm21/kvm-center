@@ -18,7 +18,8 @@ export default defineConfig({
     proxy: {
       // Vite dev server proxies API calls to the Go backend so cookies /
       // sessions work without CORS gymnastics during local dev.
-      '/api': 'http://localhost:8090',
+      // Its certificate is self-signed; consoles are WebSockets.
+      '/api': { target: 'https://localhost:8190', secure: false, ws: true },
     },
   },
   build: {

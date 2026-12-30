@@ -31,11 +31,11 @@ Modes:
   --deploy-agent    Interactive: build agent binaries and guide installation
 
 Options for --server:
-  --addr  <addr>    Listen address (default: :8090)
+  --addr  <addr>    HTTPS listen address (default: :8190)
   --data  <path>    Data file path (default: ./data.json)
 
 Options for --agent:
-  --server-url <u>  Control plane URL (default: http://localhost:8090)
+  --server-url <u>  Control plane URL (default: https://localhost:8190)
   --port <port>     Command port (default: 8081)
 
 EOF
@@ -85,18 +85,18 @@ MODE="$1"; shift
 case "$MODE" in
 
   --server)
-    ADDR=":8090"; DATA="$REPO_DIR/data.json"
+    ADDR=":8190"; DATA="$REPO_DIR/data.json"
     while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 1; }
       case "$1" in --addr) ADDR="$2";; --data) DATA="$2";; *) echo "unknown option: $1" >&2; exit 1;; esac
       shift 2
     done
     echo "Starting KVM Center server on $ADDR..."
-    KVM_CENTER_ADDR="$ADDR" KVM_CENTER_DATA="$DATA" go run ./server
+    KVM_CENTER_TLS_ADDR="$ADDR" KVM_CENTER_DATA="$DATA" go run ./server
     ;;
 
   --agent)
-    SERVER="http://localhost:8090"; PORT="8081"
+    SERVER="https://localhost:8190"; PORT="8081"
     while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 1; }
       case "$1" in --server-url) SERVER="$2";; --port) PORT="$2";; *) echo "unknown option: $1" >&2; exit 1;; esac

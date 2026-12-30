@@ -89,7 +89,7 @@ class BootstrapTests(unittest.TestCase):
                            "git": "#!/bin/sh\nexit 0\n",
                            "systemctl": "#!/bin/sh\nexit 1\n",
                            "hostname": "#!/bin/sh\necho 192.0.2.1\n",
-                           "go": '#!/bin/sh\necho "$KVM_CENTER_ADDR|$KVM_CENTER_DATA|$*"\n'}.items():
+                           "go": '#!/bin/sh\necho "$KVM_CENTER_TLS_ADDR|$KVM_CENTER_DATA|$*"\n'}.items():
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
 
@@ -226,6 +226,14 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("-server https://192.0.2.1:8190 -port 9081", result.stdout)
         for args in (("--server", ":9000"), ("--agent", "--port")):
             self.assertNotEqual(self.run_script(*args).returncode, 0)
+
+    def test_commands_for_development_use_the_port_that_is_open(self):
+        self.assertIn("\n:8190|", self.run_script("--server").stdout)
+        self.assertIn("-server https://localhost:8190 ", self.run_script("--agent").stdout)
+        for name in ("Makefile", "webui-react/vite.config.ts"):
+            text = (SCRIPTS.parent / name).read_text()
+            self.assertIn("https://localhost:8190", text)
+            self.assertNotIn(":8090", text)
 
 
 if __name__ == "__main__":
