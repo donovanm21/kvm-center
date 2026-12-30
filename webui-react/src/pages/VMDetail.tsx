@@ -19,6 +19,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useHosts, useKVMToolsLatest, useMigrations, useVMs } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useDialogSession } from '@/hooks/useDialogSession';
 import {
   useCreateSnapshot,
   useSnapshots,
@@ -1546,6 +1547,7 @@ function SnapshotsTab({ vm }: { vm: VM }) {
 // `register` inputs, surface errors via `formState.errors`.
 export function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boolean; onClose: () => void }) {
   const create = useCreateSnapshot();
+  const session = useDialogSession(open);
   const form = useZodForm(snapshotFormSchema, {
     defaultValues: { name: defaultSnapshotName() },
   });
@@ -1556,8 +1558,9 @@ export function CreateSnapshotModal({ vm, open, onClose }: { vm: VM; open: boole
   }, [open, form]);
 
   const onSubmit = form.handleSubmit(async (values) => {
+    const sentIn = session.current;
     await create.mutateAsync({ host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: values.name.trim() });
-    onClose();
+    if (sentIn === session.current) onClose();
   });
 
   const nameErr = form.formState.errors.name?.message;

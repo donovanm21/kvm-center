@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useId } from 'react';
 import { ErrorBanner, Field, NumberInput, Select, TextInput } from '@/components/FormBits';
 import { Modal } from '@/components/Modal';
 import { createVMSchema } from '@/forms/schemas';
+import { useDialogSession } from '@/hooks/useDialogSession';
 import { useHosts } from '@/hooks/useInventory';
 import { useCreateVM, useVMCreateInfo, type VMCreatePayload } from '@/hooks/useVMCreate';
 
@@ -44,6 +45,7 @@ export function CreateVMModal({ open, onClose }: Props) {
 
   const info = useVMCreateInfo(hostID || null);
   const create = useCreateVM(hostID || null);
+  const session = useDialogSession(open);
 
   const [name, setName] = useState('');
   const [memory, setMemory] = useState(2048);
@@ -186,15 +188,17 @@ export function CreateVMModal({ open, onClose }: Props) {
     if (source === 'iso') payload.iso_path = isoPath;
     if (source === 'import') payload.import_disk = importDisk.trim();
 
+    const sentIn = session.current;
     try {
       const res = await create.mutateAsync(payload);
+      if (sentIn !== session.current) return; // closed since; a message shows the result
       if (res && res.success === false) {
         setErr(res.error || 'Creation failed.');
         return;
       }
       close();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      if (sentIn === session.current) setErr(e instanceof Error ? e.message : String(e));
     }
   };
 

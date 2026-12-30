@@ -41,3 +41,33 @@ for (const path of [`/snapshots/vm/${UUID}`, `/vms/${UUID}/snapshots`]) {
     await expect.poll(() => sent.map((c) => c.action)).toEqual(['REVERT_SNAPSHOT', 'DELETE_SNAPSHOT']);
   });
 }
+
+test('a snapshot whose dialog was closed leaves the next dialog open', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', [vm]);
+  await mockGet(page, '**/api/vms/snapshots?*', { snapshots: [] });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/command', async (route) => {
+    await held;
+    await route.fulfill({ json: { success: true } });
+  });
+  await page.goto(`/vms/${UUID}`);
+  const open = async () => {
+    await page.getByRole('button', { name: /Actions/ }).click();
+    await page.getByRole('menuitem', { name: /Snapshot/ }).click();
+  };
+  const dialog = page.getByRole('dialog');
+  await open();
+  await dialog.getByLabel('Name').fill('first');
+  await dialog.getByRole('button', { name: 'Create Snapshot' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await open();
+  await dialog.getByLabel('Name').fill('second');
+  release();
+  await expect(page.getByText('Snapshot "first" created')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Create Snapshot' })).toBeEnabled();
+  await expect(dialog.getByLabel('Name')).toHaveValue('second');
+});
