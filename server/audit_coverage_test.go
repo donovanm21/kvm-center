@@ -29,8 +29,8 @@ func TestEveryChangeIsInTheAuditLog(t *testing.T) {
 		{"kvm-tools", `{"request_id":"r1","uuids":["` + uuid + `"]}`, handleKVMToolsUpdate, 200, "kvm-tools.queue-update", true, map[string]string{"vms": uuid}},
 		{"kvm-tools, unknown VM", `{"request_id":"r2","uuids":["` + strings.Replace(uuid, "1", "9", 1) + `"]}`,
 			handleKVMToolsUpdate, 409, "kvm-tools.queue-update", false, nil},
-		{"disk, refused", `{"version":1,"request_id":"g1","guest_session":"s1","target":{"vm_uuid":"` + uuid + `","disk_serial":"d1","filesystem_uuid":"f1","filesystem_type":"ext4","layout":"whole"},"desired_bytes":42}`,
-			handleGuestGrow, 409, "vm.disk.grow", false, map[string]string{"request": "g1", "filesystem": "f1", "bytes": "42"}},
+		{"disk, refused", `{"version":1,"request_id":"g1","guest_session":"` + strings.Repeat("a", 64) + `","target":{"vm_uuid":"` + uuid + `","disk_serial":"d1","filesystem_uuid":"` + uuid + `","filesystem_type":"ext4","layout":"whole-disk"},"desired_bytes":8192}`,
+			handleGuestGrow, 409, "vm.disk.grow", false, map[string]string{"request": "g1", "filesystem": uuid, "bytes": "8192"}},
 		{"migration record", `{"id":"m1","vm_name":"web","source_host":"h1","dest_host":"h2","status":"complete"}`,
 			handlePostMigration, 200, "migration.record", true, map[string]string{"vm": "web", "source": "h1", "destination": "h2", "status": "complete"}},
 	} {
