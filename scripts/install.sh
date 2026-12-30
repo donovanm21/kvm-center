@@ -714,9 +714,7 @@ install_tools() {
   local target="$install_dir/$bin_name"
   local was_running="false"
   if [[ -x "$target" ]] && systemctl is-active --quiet "$service_name" 2>/dev/null; then
-    was_running="true"
-    info "Stopping existing $service_name for upgrade"
-    systemctl stop "$service_name"
+    was_running="true" # it goes on running until the restart below
   fi
   cp "$binary" "${target}.new"
   chmod +x "${target}.new"

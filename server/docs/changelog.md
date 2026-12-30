@@ -138,6 +138,7 @@ history for per-commit detail.
 - VM consoles work without internet access: noVNC comes with KVM Center. A VM that has its own VNC password can be opened, the console page asks for it. Upgrade agents to get this for consoles opened directly on the host.
 - Migrations over SSH work about two minutes after a hypervisor is added. They could be refused with "Permission denied (publickey…)" for up to an hour, because the other hosts fetched its key only once an hour. Upgrade agents to get this.
 - When a page of the web UI stops with "Something went wrong on this page", the reason is in the server log (`web UI error:`). The page said so, but the server did not take the report.
+- Installing kvm-tools again in a guest whose disk is full no longer leaves its service stopped. The running version goes on until the new one is in place.
 - The notification "Snapshot policy failed" is sent. It could be chosen in Settings → Notifications, but nothing sent it.
 - The storage browser says when a folder is not allowed. It blamed the connection to the agent.
 - VM commands no longer fail now and then with "durable completion is unconfirmed" when the agent stores two things at once. Upgrade agents to get this.
