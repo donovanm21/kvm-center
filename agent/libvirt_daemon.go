@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kvm-center/internal/durable"
 )
 
 // libvirtServerCertPath exists once this host is enrolled for migrations over mTLS.
@@ -37,6 +39,63 @@ func modularLibvirt() bool {
 	return anyUnit("is-active", "virtqemud.socket", "virtqemud.service")
 }
 
+// agentUnitPath is the unit file that the installer writes.
+var agentUnitPath = "/etc/systemd/system/kvm-center-agent.service"
+
+// keepModularLibvirt repairs the unit file of the agent from installers up to
+// 5.61.0. It asked for libvirtd on every host, and updates of the agent do not
+// change it. Where one daemon per driver is what the host starts by itself, each
+// start of the agent then stopped those daemons, with the migration port. That
+// has just happened again when this runs, so it is undone as well. VMs keep
+// running in between.
+func keepModularLibvirt() error {
+	unit, err := os.ReadFile(agentUnitPath)
+	if err != nil || !strings.Contains(string(unit), "\nWants=libvirtd.service\n") {
+		return nil // installed in another way, or right already
+	}
+	if !anyUnit("is-enabled", "virtqemud.socket") || anyUnit("is-enabled", "libvirtd.service", "libvirtd.socket") {
+		return nil
+	}
+	fixed := strings.ReplaceAll(string(unit), "\nWants=libvirtd.service\n", "\nWants=virtqemud.socket\n")
+	fixed = strings.ReplaceAll(fixed, "\nAfter=network.target libvirtd.service\n", "\nAfter=network.target libvirtd.service virtqemud.socket\n")
+	tmp := agentUnitPath + ".tmp"
+	if err := durable.WriteFile(tmp, []byte(fixed), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, agentUnitPath); err != nil {
+		return err
+	}
+	if err := systemctl("daemon-reload"); err != nil {
+		return err
+	}
+	if modularLibvirt() || !anyUnit("is-active", "libvirtd.service", "libvirtd.socket") {
+		return nil
+	}
+	if err := systemctl("stop", "libvirtd.service", "libvirtd.socket", "libvirtd-ro.socket", "libvirtd-admin.socket", "libvirtd-tls.socket"); err != nil {
+		return err
+	}
+	start := []string{"start"}
+	for _, driver := range []string{"qemu", "interface", "network", "nodedev", "nwfilter", "secret", "storage", "proxy"} {
+		for _, socket := range []string{".socket", "-ro.socket", "-admin.socket"} {
+			if unit := "virt" + driver + "d" + socket; anyUnit("is-enabled", unit) {
+				start = append(start, unit)
+			}
+		}
+	}
+	if err := systemctl(start...); err != nil {
+		return err
+	}
+	log.Printf("libvirt: the unit file of the agent started libvirtd; repaired, and back to the daemons that this host starts by itself")
+	return nil
+}
+
+func systemctl(args ...string) error {
+	if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // openMigrationPort opens the port for migrations over mTLS when the kind of
 // libvirt that runs since the last boot is not the one the installer opened it
 // for. An operator who disabled the sockets keeps it closed.
@@ -56,8 +115,8 @@ func openMigrationPort() (opened bool, err error) {
 	// A socket cannot be added to a service that runs already. This one only
 	// passes connections on, and is started again by the next one.
 	for _, args := range [][]string{{"stop", "virtproxyd.service"}, {"start", "virtproxyd.socket", "virtproxyd-tls.socket"}} {
-		if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
-			return false, fmt.Errorf("systemctl %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		if err := systemctl(args...); err != nil {
+			return false, err
 		}
 	}
 	return true, nil
