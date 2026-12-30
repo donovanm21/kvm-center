@@ -497,13 +497,17 @@ func handleSnapshotPolicy(store *Store) http.HandlerFunc {
 			if featureBlocked(w, store, "snapshots", "snapshot policies") {
 				return
 			}
+			detail := map[string]string{} // the ID alone tells nobody which one it was
+			if p := store.GetSnapshotPolicy(id); p != nil {
+				detail["name"] = p.Name
+			}
 			if err := store.DeleteSnapshotPolicy(id); err != nil {
 				audit(store, r, AuditSnapPolicyDelete, "policy/"+id, nil, false, err.Error())
 				writeError(w, http.StatusNotFound, err.Error())
 				return
 			}
-			audit(store, r, AuditSnapPolicyDelete, "policy/"+id, nil, true, "")
-			recordOperatorTask(store, r, AuditSnapPolicyDelete, "policy/"+id, nil, true, "")
+			audit(store, r, AuditSnapPolicyDelete, "policy/"+id, detail, true, "")
+			recordOperatorTask(store, r, AuditSnapPolicyDelete, "policy/"+id, detail, true, "")
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		case http.MethodPut, http.MethodPatch:
 			if featureBlocked(w, store, "snapshots", "snapshot policies") {

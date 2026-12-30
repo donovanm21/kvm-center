@@ -417,8 +417,9 @@ func handleUsersCreate(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		audit(store, r, AuditUserCreate, "user/"+u.ID, map[string]string{"username": u.Username}, true, "")
-		recordOperatorTask(store, r, AuditUserCreate, "user/"+u.ID, map[string]string{"username": u.Username}, true, "")
+		detail := map[string]string{"username": u.Username, "roles": strings.Join(u.RoleIDs, ","), "groups": strings.Join(u.GroupIDs, ",")}
+		audit(store, r, AuditUserCreate, "user/"+u.ID, detail, true, "")
+		recordOperatorTask(store, r, AuditUserCreate, "user/"+u.ID, detail, true, "")
 		writeJSON(w, http.StatusOK, sanitizeUser(u))
 	}
 }
@@ -432,13 +433,17 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 				writeError(w, http.StatusForbidden, "cannot delete the last admin user")
 				return
 			}
+			detail := map[string]string{} // the ID alone tells nobody who it was
+			if u := store.GetUserByID(id); u != nil {
+				detail["username"] = u.Username
+			}
 			if err := store.DeleteUser(id); err != nil {
 				audit(store, r, AuditUserDelete, "user/"+id, nil, false, err.Error())
 				writeError(w, http.StatusNotFound, err.Error())
 				return
 			}
-			audit(store, r, AuditUserDelete, "user/"+id, nil, true, "")
-			recordOperatorTask(store, r, AuditUserDelete, "user/"+id, nil, true, "")
+			audit(store, r, AuditUserDelete, "user/"+id, detail, true, "")
+			recordOperatorTask(store, r, AuditUserDelete, "user/"+id, detail, true, "")
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 			return
 		}
@@ -527,6 +532,12 @@ func handleUserUpdate(store *Store) http.HandlerFunc {
 		}
 		if req.RoleIDs != nil {
 			detail["roles"] = strings.Join(*req.RoleIDs, ",")
+		}
+		if req.GroupIDs != nil {
+			detail["groups"] = strings.Join(*req.GroupIDs, ",")
+		}
+		if req.Email != nil {
+			detail["email"] = *req.Email
 		}
 		if req.Password != nil && *req.Password != "" {
 			detail["password"] = "changed"
@@ -624,8 +635,9 @@ func handleGroupsCreate(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		audit(store, r, AuditGroupCreate, "group/"+g.ID, map[string]string{"name": g.Name}, true, "")
-		recordOperatorTask(store, r, AuditGroupCreate, "group/"+g.ID, map[string]string{"name": g.Name}, true, "")
+		detail := map[string]string{"name": g.Name, "roles": strings.Join(g.RoleIDs, ",")}
+		audit(store, r, AuditGroupCreate, "group/"+g.ID, detail, true, "")
+		recordOperatorTask(store, r, AuditGroupCreate, "group/"+g.ID, detail, true, "")
 		writeJSON(w, http.StatusOK, g)
 	}
 }
@@ -641,13 +653,19 @@ func handleGroupUpdate(store *Store) http.HandlerFunc {
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/api/groups/")
 		if r.Method == http.MethodDelete {
+			detail := map[string]string{}
+			for _, g := range store.ListGroups() {
+				if g.ID == id {
+					detail["name"] = g.Name
+				}
+			}
 			if err := store.DeleteGroup(id); err != nil {
 				audit(store, r, AuditGroupDelete, "group/"+id, nil, false, err.Error())
 				writeError(w, http.StatusNotFound, err.Error())
 				return
 			}
-			audit(store, r, AuditGroupDelete, "group/"+id, nil, true, "")
-			recordOperatorTask(store, r, AuditGroupDelete, "group/"+id, nil, true, "")
+			audit(store, r, AuditGroupDelete, "group/"+id, detail, true, "")
+			recordOperatorTask(store, r, AuditGroupDelete, "group/"+id, detail, true, "")
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 			return
 		}
@@ -677,8 +695,15 @@ func handleGroupUpdate(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		audit(store, r, AuditGroupUpdate, "group/"+id, nil, true, "")
-		recordOperatorTask(store, r, AuditGroupUpdate, "group/"+id, nil, true, "")
+		detail := map[string]string{}
+		if req.Name != nil {
+			detail["name"] = *req.Name
+		}
+		if req.RoleIDs != nil {
+			detail["roles"] = strings.Join(*req.RoleIDs, ",")
+		}
+		audit(store, r, AuditGroupUpdate, "group/"+id, detail, true, "")
+		recordOperatorTask(store, r, AuditGroupUpdate, "group/"+id, detail, true, "")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }
@@ -721,13 +746,19 @@ func handleRoleUpdate(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(r.URL.Path, "/api/roles/")
 		if r.Method == http.MethodDelete {
+			detail := map[string]string{}
+			for _, role := range store.ListRoles() {
+				if role.ID == id {
+					detail["name"] = role.Name
+				}
+			}
 			if err := store.DeleteRole(id); err != nil {
 				audit(store, r, AuditRoleDelete, "role/"+id, nil, false, err.Error())
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			audit(store, r, AuditRoleDelete, "role/"+id, nil, true, "")
-			recordOperatorTask(store, r, AuditRoleDelete, "role/"+id, nil, true, "")
+			audit(store, r, AuditRoleDelete, "role/"+id, detail, true, "")
+			recordOperatorTask(store, r, AuditRoleDelete, "role/"+id, detail, true, "")
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 			return
 		}
@@ -758,6 +789,9 @@ func handleRoleUpdate(store *Store) http.HandlerFunc {
 			return
 		}
 		detail := map[string]string{}
+		if req.Name != nil {
+			detail["name"] = *req.Name
+		}
 		if req.Permissions != nil {
 			detail["permissions"] = strings.Join(*req.Permissions, ",")
 		}
