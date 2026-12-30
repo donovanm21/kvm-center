@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './_test';
 import { gotoSidebar, loginAsAdmin } from './_helpers';
 
 // Ordinary form compatibility only. Login and read-only API calls use the local

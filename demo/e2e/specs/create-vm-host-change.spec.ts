@@ -1,4 +1,5 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { test, expect } from './_test';
 import { loginAsAdmin } from './_helpers';
 
 // Create VM offers paths and names read from the selected host's own
