@@ -237,11 +237,6 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
       },
       pciCheck,
       {
-        ok: vm.disk_type !== 'raw',
-        label: 'Disk format supports migration',
-        detail: vm.disk_type ?? 'qcow2',
-      },
-      {
         ok: !(vm.snapshot_count > 0),
         label: 'No snapshots',
         detail: vm.snapshot_count > 0

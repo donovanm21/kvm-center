@@ -3,7 +3,7 @@ import { test, expect } from './_test';
 import { loginAsAdmin } from './_helpers';
 
 const uuid = '11111111-1111-4111-8111-111111111111';
-async function fixture(page: Page, state: string, status = 'online', age = 0, migrations: () => unknown[] = () => [], targets = () => [{ id: 'fixture-target', status: 'online' }]) {
+async function fixture(page: Page, state: string, status = 'online', age = 0, migrations: () => unknown[] = () => [], targets = () => [{ id: 'fixture-target', status: 'online' }], diskType = 'qcow2') {
   const observed = Date.now() - age;
   await page.route('**/api/hosts', async route => {
     const response = await route.fetch();
@@ -16,7 +16,7 @@ async function fixture(page: Page, state: string, status = 'online', age = 0, mi
   await page.route('**/api/vms', async route => {
     const response = await route.fetch();
     const [base] = await response.json();
-    await route.fulfill({ json: [{ ...base, uuid, name: 'fixture-migration-vm', host_id: 'fixture-source', state, mem_total_mb: 256, cpu_mode: 'host-model', disk_type: 'qcow2', snapshot_count: 0, pci_devices: [] }] });
+    await route.fulfill({ json: [{ ...base, uuid, name: 'fixture-migration-vm', host_id: 'fixture-source', state, mem_total_mb: 256, cpu_mode: 'host-model', disk_type: diskType, snapshot_count: 0, pci_devices: [] }] });
   });
   await page.route('**/api/migrations', route => route.fulfill({ json: migrations() }));
   await loginAsAdmin(page);
@@ -61,6 +61,19 @@ test('fresh running source submits live action and surfaces execution-time rejec
   await expect(page.getByText('MIGRATE failed: Source stopped before execution; no live migration started.', { exact: true })).toBeVisible();
   expect(command).toMatchObject({ action: 'MIGRATE', vm_uuid: uuid, host_id: 'fixture-source', params: { destination: '192.0.2.20' } });
   await expect(modal.getByRole('button', { name: 'Live Migrate', exact: true })).toBeEnabled();
+});
+
+// Disks on LVM volumes are always raw, and can only be moved live.
+test('a VM with a raw disk can be moved live', async ({ page }) => {
+  let params: Record<string, string> | undefined;
+  await page.route('**/api/command', async route => {
+    params = route.request().postDataJSON().params;
+    await route.fulfill({ status: 409, json: { error: 'Synthetic request intercepted' } });
+  });
+  const modal = await fixture(page, 'running', 'online', 0, undefined, undefined, 'raw');
+  await modal.getByRole('tab', { name: 'Live', exact: true }).click();
+  await modal.getByRole('button', { name: 'Live Migrate', exact: true }).click();
+  await expect.poll(() => params).toMatchObject({ destination: '192.0.2.20', copy_storage: 'true' });
 });
 
 test('an open live dialog ages out stale source telemetry', async ({ page }) => {
