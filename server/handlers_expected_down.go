@@ -16,6 +16,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -170,7 +171,21 @@ func (s *Store) clearExpectedDownOnRecovery(hostID string) bool {
 	h.ExpectedDownSetAt = time.Time{}
 	h.ExpectedReturnAt = time.Time{}
 	s.mu.Unlock()
+	s.AsyncSave()
 	return true
+}
+
+// uptimeMinutes reads the uptime that agents send, such as "3d 4h 5m" or
+// "4h 5m". It returns -1 for anything else.
+func uptimeMinutes(uptime string) int {
+	var d, h, m int
+	if n, _ := fmt.Sscanf(uptime, "%dd %dh %dm", &d, &h, &m); n != 3 {
+		d = 0
+		if n, _ := fmt.Sscanf(uptime, "%dh %dm", &h, &m); n != 2 {
+			return -1
+		}
+	}
+	return (d*24+h)*60 + m
 }
 
 // strandedVMCount returns how many VMs were last seen on `hostID`.
