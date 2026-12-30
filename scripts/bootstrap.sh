@@ -573,7 +573,7 @@ if missing or bad:
 print(f"  OK — {len(files)} files verified")
 PYEOF
     echo "==> stopping stack"
-    docker compose down || true
+    KVM_MONGO_PASSWORD=unused docker compose down
     # The server reads from the named volume `kvm-center-data` (mounted at
     # /var/lib/kvm-center inside the container), NOT from the host's
     # /var/lib/kvm-center. v5.49.x and earlier wrote to the host path —

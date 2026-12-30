@@ -134,8 +134,10 @@ class BootstrapTests(unittest.TestCase):
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
+        (self.root / "running").touch()  # and .env is lost
         result = self.run_script("--restore", str(backup))
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "running").exists(), "the stack still runs")
         for path, data in {"other_kvm-center-data/data.json": b"{}", "other_kvm-center-data/ca/ca.crt": b"authority",
                            "other_kvm-center-tls/server.crt": b"certificate"}.items():
             self.assertEqual((self.root / path).read_bytes(), data)

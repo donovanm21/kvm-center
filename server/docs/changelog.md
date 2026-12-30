@@ -27,7 +27,7 @@ history for per-commit detail.
 
 ### Fixed
 - A VM or snapshot that is still being created when its dialog is closed no longer closes the next dialog, or shows its error there. What was entered in the new dialog was lost.
-- `bootstrap.sh --deploy` stops when there is a database but no `.env` with its password, and says where to find it. It invented a new password, with which the server could not open the database. **Start over** in `--interactive` works without `.env` too, and no longer reports a clean slate when the old database is still there.
+- `bootstrap.sh --deploy` stops when there is a database but no `.env` with its password, and says where to find it. It invented a new password, with which the server could not open the database. **Start over** in `--interactive` works without `.env` too, and no longer reports a clean slate when the old database is still there. `--restore` stops the stack without `.env` too.
 - `update-agent.sh` and `bootstrap.sh --update-agents` work for an agent that was installed with another `--port` than 8081. The new agent was taken for broken and replaced by the old one, and a migration under way did not stop the update.
 - The audit log says which groups a user and which roles a group was given, and the name of a user, group, role, snapshot policy or sign-in provider that was deleted. Before, there was only the ID, which nobody could look up any more.
 - `kvmc-backup` and the backup commands in the documentation create their files with mode 0600, like the server and `kvmctl` do. The documented command for the Docker host no longer leaves copies in `/tmp`.
