@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -417,6 +418,11 @@ func severityColorHex(sev string) string {
 	}
 }
 
+// smtpServer is where the SMTP password is sent to.
+func smtpServer(cfg *models.NotificationConfig) string {
+	return strings.ToLower(cfg.SMTPHost) + ":" + strconv.Itoa(cmp.Or(cfg.SMTPPort, 587))
+}
+
 func sendEmail(cfg *models.NotificationConfig, ch *models.NotificationChannel, ev *models.NotificationEvent) error {
 	if cfg.SMTPHost == "" {
 		return errors.New("smtp_host not configured (Notifications → SMTP)")
@@ -431,10 +437,7 @@ func sendEmail(cfg *models.NotificationConfig, ch *models.NotificationChannel, e
 	if from == "" {
 		return errors.New("email_from required (channel or global SMTP From)")
 	}
-	port := cfg.SMTPPort
-	if port == 0 {
-		port = 587
-	}
+	port := cmp.Or(cfg.SMTPPort, 587)
 	tos := splitAndTrim(ch.EmailTo, ",")
 	if len(tos) == 0 {
 		return errors.New("email_to required on channel")
@@ -606,6 +609,12 @@ func handleNotifications(store *Store) http.HandlerFunc {
 			// placeholder back unchanged.
 			existing := store.GetNotifications()
 			if req.SMTPPassword == "********" && existing != nil {
+				if existing.SMTPPassword != "" && smtpServer(&req) != smtpServer(existing) {
+					// Nobody can read the stored password, so it must not go
+					// to another server without being entered again.
+					writeError(w, http.StatusBadRequest, "the SMTP server changed: enter the SMTP password again, or clear it")
+					return
+				}
 				req.SMTPPassword = existing.SMTPPassword
 			}
 			existingByID := map[string]*models.NotificationChannel{}

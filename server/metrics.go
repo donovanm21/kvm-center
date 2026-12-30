@@ -418,6 +418,12 @@ func handleMetricsSettings(store *Store) http.HandlerFunc {
 			// Preserve token when operator sent back the mask.
 			existing := store.metricsConfigSnapshot()
 			if req.Token == "********" && existing != nil {
+				if existing.Token != "" && urlOrigin(req.URL) != urlOrigin(existing.URL) {
+					// Nobody can read the stored token, so it must not go to
+					// another server without being entered again.
+					writeError(w, http.StatusBadRequest, "the address changed: enter the token again, or clear it")
+					return
+				}
 				req.Token = existing.Token
 			}
 			store.SetMetricsConfig(&req)
