@@ -319,7 +319,9 @@ List issued certs with revocation state.
 ### `POST /api/ca/hypervisors/<host>/revoke`
 Mark a cert revoked. Body: `{"reason": "…"}`. The server refuses the
 host's reports, and the other hypervisors its connections within about
-a minute. Enrol the host again to undo it; that always needs the approval
+a minute. Connections that it has open are closed. A migration over SSH
+between other hosts that runs at that moment fails, and its VM stays where
+it was. Enrol the host again to undo it; that always needs the approval
 of an administrator. Retiring a host revokes its
 certificate too.
 
