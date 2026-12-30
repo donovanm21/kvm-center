@@ -96,7 +96,7 @@ func runLiveMigrateWithProgress(args []string, migrationID, vmName, dest string)
 		if err != nil {
 			phase = "failed"
 			pct = 0
-			errMsg = err.Error()
+			errMsg = cmp.Or(liveFailure(combined), err.Error())
 		}
 		_ = rep.Send(ProgressFrame{
 			MigrationID: migrationID,
