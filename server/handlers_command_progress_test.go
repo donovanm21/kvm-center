@@ -28,7 +28,7 @@ func (h *identityHarness) progress() *models.CommandProgressFrame {
 
 func TestProgress_AcceptsFrameAndPersists(t *testing.T) {
 	h := newProgressHarness(t)
-	events := h.s.hub.subscribe()
+	events := h.s.hub.subscribe("")
 	defer h.s.hub.unsubscribe(events)
 	st, out := h.postTo(progressPath, h.enrol("hv1"), models.CommandProgressFrame{
 		RequestID: "req_p", HostID: "forged", Phase: "commit", ProgressPct: 42, Detail: "qemu-img commit running",

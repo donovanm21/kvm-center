@@ -38,6 +38,7 @@ history for per-commit detail.
 - **Edit resources** works for more VMs. The video adapter of a VM with `qxl` can be changed, and the CPU mode of a VM with CPU tuning (`<cputune>`); libvirt or the agent refused both. The CPU mode `custom` is offered only to VMs that have it, because it needs a CPU model. If a part of an edit fails, the message says what was already changed. Upgrade agents to get this.
 - **Update agent** works for hypervisors with a slow connection. The download had to finish within 10 seconds, now it may take 10 minutes. An agent that is too old for this is updated once with `update-agent.sh` on its host.
 - An account can have 100 sessions and 100 API tokens of its own. One more sign-in ends the longest unused session, first of the same program, so a script that signs in for every request ends its own and not the one in the browser.
+- An account can have 64 open event streams, which carry the live updates of the web interface. The server allows 256 in all.
 - The icon of **Deploy** in the sidebar is drawn completely; the tray below the arrow was missing.
 - The CPU usage of hypervisors no longer counts the time of their VMs twice: a host that was half busy showed 67 %. Numbers drop after the upgrade, so check the limits of your CPU alarms. Upgrade agents to get this.
 - The server reads at most 32 MiB of an agent's answer, and the audit log, Recent Tasks and migrations keep at most 16 KiB of an agent's message.
