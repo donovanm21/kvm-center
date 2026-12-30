@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -64,8 +65,13 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 	if finalVMName == "" {
 		finalVMName = vmName
 	}
-	if _, err := dst("pool-info", pool); err != nil {
+	info, err := dst("pool-info", pool)
+	if err != nil {
 		return fmt.Errorf("destination pool %q not reachable via %s: %w — verify the pool exists and is active on the destination (virsh pool-list), or pick a different pool in the Advanced modal", pool, uri, err)
+	}
+	// virsh describes inactive pools as well, but takes no volumes for them.
+	if state := poolState(info); state != "running" && state != "degraded" {
+		return fmt.Errorf("storage pool %q on %s is %s: start it there, or pick a different pool in the Advanced modal", pool, dest, cmp.Or(state, "in an unknown state"))
 	}
 	// The definition names each disk by its full path, so the pool's folder on
 	// the destination must be known.
@@ -259,6 +265,16 @@ func pickDestinationPool(dst virshFunc) (string, error) {
 		return candidates[0], nil
 	}
 	return "", nil
+}
+
+// poolState finds the state in the answer of "virsh pool-info".
+func poolState(info string) string {
+	for _, line := range strings.Split(info, "\n") {
+		if state, ok := strings.CutPrefix(line, "State:"); ok {
+			return strings.TrimSpace(state)
+		}
+	}
+	return ""
 }
 
 // extractPoolPath pulls the directory from a libvirt pool's dumpxml.
