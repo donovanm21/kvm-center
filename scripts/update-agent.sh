@@ -5,7 +5,7 @@ set -euo pipefail
 INSTALL_DIR=/opt/kvm-center
 SERVICE=kvm-center-agent
 BUILD_URL="${KVM_CENTER_BUILD_URL:-}"
-AGENT_PORT=8081
+AGENT_PORT=""
 CURL_TLS=(--proto '=https' --proto-redir '=https')
 die() { echo "ERROR: $*" >&2; exit 1; }
 while [[ $# -gt 0 ]]; do
@@ -15,11 +15,17 @@ while [[ $# -gt 0 ]]; do
       case "$1" in --from) BUILD_URL="$2";; --port) AGENT_PORT="$2";; --install-dir) INSTALL_DIR="$2";; esac
       shift 2 ;;
     --insecure) CURL_TLS+=(-k); shift ;;
-    -h|--help) echo "Usage: $0 --from https://SERVER/downloads [--port 8081] [--install-dir /opt/kvm-center] [--insecure]"; exit 0 ;;
+    -h|--help) echo "Usage: $0 --from https://SERVER/downloads [--port PORT] [--install-dir /opt/kvm-center] [--insecure]"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
 [[ "$BUILD_URL" == https://* ]] || die "an explicit HTTPS --from URL is required"
+# The port the installer wrote into the unit, unless --port names another one.
+if [[ -z "$AGENT_PORT" ]]; then
+  UNIT=$(systemctl show -p ExecStart --value "$SERVICE" 2>/dev/null || true)
+  AGENT_PORT=8081
+  if [[ "$UNIT" =~ [[:space:]]--?port[[:space:]=]([0-9]+) ]]; then AGENT_PORT="${BASH_REMATCH[1]}"; fi
+fi
 [[ "$AGENT_PORT" =~ ^[0-9]+$ && ${#AGENT_PORT} -le 5 ]] || die "invalid port"
 (( 10#$AGENT_PORT >= 1 && 10#$AGENT_PORT <= 65535 )) || die "invalid port"
 [[ "$(id -u)" == 0 ]] || die "run as root on the explicitly selected host"

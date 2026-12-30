@@ -111,6 +111,15 @@ class BootstrapTests(unittest.TestCase):
                 self.assertEqual((self.root / "update-args").read_text(),
                                  f"--from https://192.0.2.1:{port}/downloads --insecure\n")
 
+    def test_an_agent_on_another_port_is_not_updated_during_a_migration(self):
+        (self.bin / "systemctl").write_text(
+            '#!/bin/sh\n[ "$1" = show ] && echo "{ argv[]=/opt/kvm-center/kvm-center-agent -server https://192.0.2.1 -port 9081 -interval 15s ; }"\n')
+        (self.bin / "curl").write_text(CURL.replace(
+            "*migrate-status*) echo '{\"active\": false}'; exit 0", "*:9081/migrate-status*) echo '{\"active\":true}'; exit 0"))
+        result = self.run_script("--update-agents", KVM_HVNODE_IPS="192.0.2.10")
+        self.assertIn("active migration; skipping update", result.stdout)
+        self.assertFalse((self.root / "update-args").exists())
+
     def test_a_failed_download_is_reported(self):
         (self.bin / "curl").write_text("#!/bin/sh\nexit 7\n")
         result = self.run_script("--update-agents", KVM_HVNODE_IPS="192.0.2.10")

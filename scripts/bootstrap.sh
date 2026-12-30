@@ -480,7 +480,7 @@ EOF_ENV
     FORCE="${KVM_CENTER_AGENT_UPDATE_FORCE:-0}"
     for ip in $HOSTS; do
       echo "── $ip ───────────────────────────"
-      active=$(ssh_probe "$ip" 'curl -fsS http://localhost:8081/migrate-status 2>/dev/null | grep -oE "\"active\":[[:space:]]*true" || true')
+      active=$(ssh_probe "$ip" 'port=$(systemctl show -p ExecStart --value kvm-center-agent 2>/dev/null | sed -nE "s/.*[[:space:]]--?port[[:space:]=]([0-9]+).*/\1/p"); curl -fsS "http://localhost:${port:-8081}/migrate-status" 2>/dev/null | grep -oE "\"active\":[[:space:]]*true" || true')
       if [[ -n "$active" && "$FORCE" != "1" ]]; then
         echo "  ⚠ agent reports an active migration; skipping update. Re-run with KVM_CENTER_AGENT_UPDATE_FORCE=1 to override (NOT recommended — will orphan the transfer)."
         continue
