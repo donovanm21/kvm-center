@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/synctest"
 
 	"go.mongodb.org/mongo-driver/mongo"
 
@@ -41,4 +44,26 @@ func TestAgentsGetTheirSeededVMsAndPools(t *testing.T) {
 	if len(agents[0].storage) != 1 || agents[0].storage[0].CapacityGB != 100 {
 		t.Fatalf("pools: %+v", agents[0].storage)
 	}
+}
+
+// The server records a migration as complete when the agent answers, so the
+// answer must come after the VM has moved to the host with that address.
+func TestMigrateAnswersWhenTheVMHasMoved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agents := newAgents(
+			[]*models.Host{{ID: "a", IP: "192.0.2.11"}, {ID: "b", IP: "192.0.2.12"}, {ID: "c", IP: "192.0.2.13"}},
+			[]*models.VM{{UUID: "1", Name: "web", HostID: "a", State: models.VMRunning}}, nil)
+		initFleet(agents)
+		for _, a := range agents {
+			fleet.setPaused(a.host.ID, true) // no reports
+		}
+		w := httptest.NewRecorder()
+		agents[0].handleCommand(w, httptest.NewRequest("POST", "/command",
+			strings.NewReader(`{"action":"MIGRATE","vm_uuid":"1","vm_name":"web","params":{"destination":"192.0.2.13"}}`)))
+		if len(agents[0].vms) != 0 || len(agents[1].vms) != 0 || len(agents[2].vms) != 1 {
+			t.Fatalf("answered %s with %d, %d and %d VMs on the hosts, want 0, 0 and 1",
+				w.Body, len(agents[0].vms), len(agents[1].vms), len(agents[2].vms))
+		}
+		synctest.Wait()
+	})
 }

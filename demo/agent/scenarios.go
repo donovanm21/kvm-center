@@ -113,6 +113,7 @@ type synthMigration struct {
 	dstHost   string
 	startedAt time.Time
 	duration  time.Duration
+	done      chan struct{} // closed when the VM has moved
 }
 
 func (m *synthMigration) progress(now time.Time) int {
@@ -149,11 +150,13 @@ func startMigration(srcHost, vmUUID, vmName, dstHost string) *synthMigration {
 		startedAt: time.Now(),
 		// Arc length: 2.5 to 3.5 minutes.
 		duration: 150*time.Second + time.Duration(rand.Intn(60))*time.Second,
+		done:     make(chan struct{}),
 	}
 	fleet.migrations.Store(srcHost, m)
 	// After the arc ends, move the VM from source to dest in the
 	// in-memory fleet state and clear the migration entry.
 	go func() {
+		defer close(m.done)
 		time.Sleep(m.duration + 2*time.Second)
 		src := fleet.agentByID(srcHost)
 		dst := fleet.agentByID(dstHost)
