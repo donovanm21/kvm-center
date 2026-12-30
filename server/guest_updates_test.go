@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"kvm-center/internal/models"
 )
@@ -331,5 +333,57 @@ func TestGuestUpdateIsPossibleAgainWithTheNextBuild(t *testing.T) {
 	}
 	if n := len(s.guestUpdates.Requests); n != 1 {
 		t.Errorf("%d requests are kept, want only the one of this build", n)
+	}
+}
+
+// kvm-tools of the first public release do not say on which system they run.
+// An update for them stayed queued forever, and nothing said why.
+func TestGuestThatCannotTakeAnUpdateIsNotQueued(t *testing.T) {
+	s := updateStore(t, nil)
+	report := func(uuid, osName, arch string) {
+		t.Helper()
+		if _, err := s.ApplyGuestTelemetry(&models.GuestTelemetryPayload{VMUUID: uuid, KVMToolsVersion: "v5.60.9", UpdateOS: osName, Arch: arch}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	view := func(uuid string) *models.VM {
+		t.Helper()
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		for _, v := range s.vms["fixture"] {
+			if v.UUID == uuid {
+				return s.guestVMView(v, time.Now())
+			}
+		}
+		t.Fatal("no VM")
+		return nil
+	}
+	s.mu.Lock()
+	s.vms["fixture"][0].Name, s.vms["fixture"][1].Name = "old", "new"
+	s.mu.Unlock()
+	report(updateVM2, "linux", "amd64")
+	for _, platform := range [][2]string{{"", ""}, {"linux", "arm64"}} {
+		report(updateVM1, platform[0], platform[1])
+		if !view(updateVM1).KVMToolsUpdateByHand {
+			t.Errorf("%q: the VM is not marked", platform)
+		}
+		w := httptest.NewRecorder()
+		handleKVMToolsUpdate(s)(w, httptest.NewRequest(http.MethodPost, "/api/kvm-tools/update", strings.NewReader(`{"request_id":"both","uuids":["`+updateVM1+`","`+updateVM2+`"]}`)))
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "kvm-tools in old:") || !strings.Contains(w.Body.String(), "installer") {
+			t.Errorf("%q: %d %s", platform, w.Code, w.Body)
+		}
+	}
+	queueUpdateTest(t, s, "new", updateVM2)
+	if v := view(updateVM2); !v.KVMToolsUpdateQueued || v.KVMToolsUpdateByHand {
+		t.Errorf("a guest that can be updated: queued %v, by hand %v", v.KVMToolsUpdateQueued, v.KVMToolsUpdateByHand)
+	}
+
+	// The installer was run in the guest.
+	report(updateVM1, "linux", "amd64")
+	queueUpdateTest(t, s, "old", updateVM1)
+	// It was undone, for example by restoring the VM.
+	report(updateVM1, "", "")
+	if v := view(updateVM1); v.KVMToolsUpdateQueued || !v.KVMToolsUpdateByHand {
+		t.Errorf("what cannot arrive is shown as queued")
 	}
 }

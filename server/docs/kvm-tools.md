@@ -80,6 +80,12 @@ The server offers each of its versions to a guest once. If that did not work, or
 if the server was restarted before the guest had fetched its update, run the
 installer in the guest, or wait for the next version of the server.
 
+The server needs to know the guest's system for that. kvm-tools up to the first
+public release (v5.61.0) do not report it, and there are updates only for Linux
+and Windows on amd64. For the other guests the kvm-tools page says that the
+installer has to be run in the guest. After that, the server can update the
+guests on amd64.
+
 The guest installs a binary only if the server signed it. At its first contact
 after installation it stores the server's public key in `server-key` beside the
 program (`/opt/kvm-tools/`, `C:\Program Files\kvm-tools\`). From then on

@@ -30,11 +30,14 @@ func (s *Store) guestVMView(v *models.VM, now time.Time) *models.VM {
 		clearStaleGuestData(&cp)
 
 	}
+	cp.KVMToolsUpdateByHand = false
 	if guestReportFresh(entry, now) {
 		s.applyVMSideDataAt(&cp, now)
+		cp.KVMToolsUpdateByHand = !guestUpdateFits(entry.Payload.UpdateOS, entry.Payload.Arch)
 	}
 	// Queue visibility is independent of report availability. This never consumes it.
-	cp.KVMToolsUpdateQueued = s.guestUpdateQueuedLocked(strings.ToLower(v.UUID))
+	// What waits for a guest that cannot take it is not shown as on its way.
+	cp.KVMToolsUpdateQueued = s.guestUpdateQueuedLocked(strings.ToLower(v.UUID)) && !cp.KVMToolsUpdateByHand
 	cp.GuestIPs = append([]string(nil), cp.GuestIPs...)
 	cp.GuestFS = append([]models.GuestFS(nil), cp.GuestFS...)
 	cp.GuestInterfaces = append([]models.GuestInterface(nil), cp.GuestInterfaces...)
