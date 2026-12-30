@@ -30,6 +30,8 @@ interface CreateResult {
   success?: boolean;
   error?: string;
   message?: string;
+  /** What did not work although the VM was created. */
+  warning?: string;
   output?: string;
 }
 
@@ -60,7 +62,8 @@ export function useCreateVM(hostID: string | null) {
         toast('error', 'Create failed: ' + (data.error || 'unknown error'));
         return;
       }
-      toast('success', `VM "${payload.name}" created`);
+      if (data?.warning) toast('error', `VM "${payload.name}" was created, but ${data.warning}`);
+      else toast('success', `VM "${payload.name}" created`);
       qc.invalidateQueries({ queryKey: qk.vms() });
       qc.invalidateQueries({ queryKey: qk.hosts() });
     },

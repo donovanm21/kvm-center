@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -315,18 +316,21 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Set autostart if requested.
+	answer := map[string]any{
+		"success": true,
+		"message": fmt.Sprintf("VM '%s' created successfully", req.Name),
+		"output":  output,
+	}
 	if req.Autostart {
-		exec.Command("virsh", "autostart", req.Name).Run()
+		if out, err := exec.Command("virsh", "autostart", req.Name).CombinedOutput(); err != nil {
+			answer["warning"] = "it will not start with the host: " + cmp.Or(strings.TrimSpace(string(out)), err.Error())
+			log.Printf("vm-create: autostart of %s failed: %v: %s", req.Name, err, out)
+		}
 	}
 
 	log.Printf("vm-create ok: %s", req.Name)
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"success": true,
-		"message": fmt.Sprintf("VM '%s' created successfully", req.Name),
-		"output":  output,
-	})
+	json.NewEncoder(w).Encode(answer)
 }
 
 // parseBridges reads the output of "ip link show type bridge". It returns the

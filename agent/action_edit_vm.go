@@ -295,8 +295,8 @@ func handleEditVM(w http.ResponseWriter, req models.CommandRequest, vmTarget str
 		if isRunning {
 			if _, e := exec.Command("virsh", "setmem", vmTarget, kib, "--config", "--live").CombinedOutput(); e == nil {
 				liveTook = true
-			} else if _, e2 := exec.Command("virsh", "setmem", vmTarget, kib, "--config").CombinedOutput(); e2 != nil {
-				fail("setmem --config failed: " + strings.TrimSpace(e2.Error()))
+			} else if o, e2 := exec.Command("virsh", "setmem", vmTarget, kib, "--config").CombinedOutput(); e2 != nil {
+				fail("setmem --config failed: " + strings.TrimSpace(string(o)))
 				return
 			}
 		} else {
