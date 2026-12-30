@@ -49,6 +49,7 @@ history for per-commit detail.
 - The PCI devices of a host with more than one PCI domain (such as with Intel VMD) show their IOMMU groups, and a passed-through device has the right description.
 - An offline migration to a storage pool that is not active is refused before the VM is shut down, and **Advanced** in the migration dialog no longer preselects such a pool.
 - Two first sign-ins of the same person through a sign-in provider at the same time create one account, not two.
+- An uploaded certificate file may contain other PEM blocks, in any order. Only its certificates are stored and offered for download.
 - An offline migration to a host whose libvirt cannot be reached gives the error of the connection. Before, it said that the host has no active storage pools.
 - Live migrations over mTLS to a hypervisor work after it was restarted. RHEL 9, Rocky Linux 9 and Fedora start `virtqemud` instead of `libvirtd` at boot, and the port 16514 was only opened for `libvirtd`; the destination refused the connection until somebody started it again. The installer opens it for the kind of libvirt that the host runs and does not switch hosts to `libvirtd` any more, updated agents open it on existing hosts, and new revocation lists are loaded there too.
 - An unsaved note on a VM page no longer stays in the editor when the browser goes to the page of another VM, where saving replaced that VM's note. "Edit resources" keeps what was entered when the VM changes meanwhile.

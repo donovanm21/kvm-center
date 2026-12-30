@@ -173,8 +173,9 @@ func handleTLSCertDownload(certPath string) http.HandlerFunc {
 		}
 		// Refuse to ship anything that isn't a CERTIFICATE PEM block —
 		// guards against the file being corrupted or swapped with a key.
+		b = certificatesIn(b)
 		block, _ := pem.Decode(b)
-		if block == nil || block.Type != "CERTIFICATE" {
+		if block == nil {
 			writeError(w, http.StatusInternalServerError, "cert file is not a valid PEM certificate")
 			return
 		}
