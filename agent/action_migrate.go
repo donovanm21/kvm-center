@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"log"
 	"net"
 	"net/http"
@@ -115,6 +116,9 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 		args = append(args, "--tls")
 	}
 	args = append(args, "--", vmTarget, uri)
+	if req.Params["copy_storage"] == "true" {
+		refreshDestinationPools(vmTarget, uri)
+	}
 	// v5.32.9: mark the shared MigrationStatus.Active=true so
 	// /self-update + bootstrap.sh --update-agents refuse to restart
 	// this agent mid-flight.
@@ -153,6 +157,38 @@ func handleMigrateWithChecks(w http.ResponseWriter, req models.CommandRequest, v
 		result += "; the old disk files are still on the source host"
 	}
 	respond(w, true, result)
+}
+
+// refreshDestinationPools makes libvirt on the destination look again at the
+// pools where it knows a volume with the path of a disk of the VM. It creates
+// the files for copied disks only when it knows none, and a volume whose file
+// was deleted stays on its list.
+func refreshDestinationPools(vmTarget, uri string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	definition, err := virshRead(ctx, "dumpxml", vmTarget)
+	if err != nil {
+		log.Printf("migrate: the pools of the destination were not refreshed: %v", err)
+		return
+	}
+	var domain struct {
+		Disks []domainDisk `xml:"devices>disk"`
+	}
+	_ = xml.Unmarshal(definition, &domain)
+	dst, done := tlsVirsh(ctx, uri), map[string]bool{}
+	for _, d := range domain.Disks {
+		if d.Source.File == "" {
+			continue
+		}
+		pool, err := dst("vol-pool", d.Source.File)
+		if err != nil || done[pool] {
+			continue
+		}
+		done[pool] = true
+		if _, err := dst("pool-refresh", pool); err != nil {
+			log.Printf("migrate: refresh of the pool %s on the destination: %v", pool, err)
+		}
+	}
 }
 
 // handleOfflineMigrate kicks the async offline-migrate worker and
