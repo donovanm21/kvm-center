@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -116,5 +117,10 @@ func (s *Store) newAgentClient(hostID string, timeout time.Duration) *http.Clien
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: &agentAuthTransport{secret: s.agentSigningSecret, hostID: hostID},
+		// Agents never redirect. Following would sign a request for whatever
+		// address somebody on the way to the agent wrote into the answer.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("the answer is a redirect, which agents never send; check the network between the server and this host")
+		},
 	}
 }
