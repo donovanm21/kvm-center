@@ -411,6 +411,7 @@ func listVMs() ([]models.VM, error) {
 			if !slices.Contains(now, name) {
 				continue
 			}
+			vm = lastKnownVM(vm)
 		}
 		seen[name] = struct{}{}
 		vms = append(vms, vm)
@@ -421,6 +422,19 @@ func listVMs() ([]models.VM, error) {
 	sweepVMCPU(seen)
 	lastVMs.Store(&vms)
 	return vms, nil
+}
+
+// lastKnownVM is what the last report said about a VM that libvirt lists but
+// says nothing about, for example because its process hangs in a storage that is
+// gone. Without its UUID the server would take it for another VM.
+func lastKnownVM(vm models.VM) models.VM {
+	if last := lastVMs.Load(); last != nil {
+		if i := slices.IndexFunc(*last, func(v models.VM) bool { return v.Name == vm.Name }); i >= 0 {
+			vm = (*last)[i]
+			vm.State, vm.CPUUsage, vm.MemUsageMB = models.VMUnknown, 0, 0
+		}
+	}
+	return vm
 }
 
 // virshNames reads the output of a virsh list command with --name. Names may
