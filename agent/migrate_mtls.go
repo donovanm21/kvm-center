@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -263,17 +264,13 @@ func pickDestinationPool(ctx context.Context, uri string) string {
 // has no <path> element (e.g. a non-dir-backed pool, where vol-upload
 // wouldn't have worked anyway).
 func extractPoolPath(poolXML string) string {
-	const open = "<path>"
-	const close_ = "</path>"
-	i := strings.Index(poolXML, open)
-	if i < 0 {
+	var pool struct {
+		Path string `xml:"target>path"`
+	}
+	if err := xml.Unmarshal([]byte(poolXML), &pool); err != nil {
 		return ""
 	}
-	j := strings.Index(poolXML[i:], close_)
-	if j < 0 {
-		return ""
-	}
-	return strings.TrimSpace(poolXML[i+len(open) : i+j])
+	return strings.TrimSpace(pool.Path)
 }
 
 // sourceVirtualSize returns the virtual size in bytes for a qcow2 or

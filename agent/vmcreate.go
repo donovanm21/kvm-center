@@ -146,24 +146,19 @@ func handleVMCreateInfo(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		xmlOut, _ := exec.Command("virsh", "pool-dumpxml", name).Output()
-		path := ""
-		if start := strings.Index(string(xmlOut), "<path>"); start >= 0 {
-			rest := string(xmlOut)[start+len("<path>"):]
-			if end := strings.Index(rest, "</path>"); end > 0 {
-				path = rest[:end]
-			}
-		}
-		pools = append(pools, poolInfo{Name: name, Path: path})
+		pools = append(pools, poolInfo{Name: name, Path: extractPoolPath(string(xmlOut))})
 	}
 	info["pools"] = pools
 
 	// ISOs in pools.
 	isos := []string{}
 	for _, p := range pools {
-		matches, _ := filepath.Glob(p.Path + "/*.iso")
-		isos = append(isos, matches...)
-		matches, _ = filepath.Glob(p.Path + "/*.ISO")
-		isos = append(isos, matches...)
+		entries, _ := os.ReadDir(p.Path) // fails for pools that are not directories
+		for _, e := range entries {
+			if strings.EqualFold(filepath.Ext(e.Name()), ".iso") && !strings.HasPrefix(e.Name(), ".") {
+				isos = append(isos, filepath.Join(p.Path, e.Name()))
+			}
+		}
 	}
 	info["isos"] = isos
 

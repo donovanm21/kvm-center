@@ -76,6 +76,7 @@ history for per-commit detail.
 - `POST /api/users`, `/api/groups` and `/api/roles` create an entry, as the API page says. They answered with the list and created nothing. The API page and the downloadable skill no longer name calls and fields that do not exist; the skill sends a `request_id` of its own, without which a repeated command is executed again.
 - The audit log can be filtered by every action. Refused sign-ins, backups, storage changes and two-factor changes were missing. An upload or renewal of the TLS certificate is recorded with its outcome.
 - A new group whose members could not be saved is no longer created a second time when it is saved again. A guest is no longer called up to date while the current version of kvm-tools is not known.
+- Storage pools with `&` or brackets in their path can be used for new VMs, their ISO files are listed, and offline migration works with them. Upgrade agents.
 - Actions for a storage pool with `#` or `?` in its name no longer reach another pool.
 - `bootstrap.sh --interactive` asks again for a MongoDB password with characters that the server cannot use. After an installation, `install.sh` names the log file of the service.
 - Offline migration no longer deletes or overwrites files on the destination, and refuses to start if the destination has another VM with that name. It could delete that VM's disk. Migrating to the same host is refused too. Upgrade agents to get this and the next three changes.
