@@ -575,16 +575,18 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 	s.hub.Publish(EventInventory, map[string]any{"host_id": p.HostID})
 
 	// Snapshot everything the post-lock fan-out needs before we
-	// release. `hostCopy` is a value copy; `vmsCopy` / `poolsCopy`
-	// hold pointers owned by this invocation (future ApplyTelemetry
-	// calls build new *VM / *StoragePool allocations, so the
-	// goroutine's view stays stable).
+	// release. `hostCopy` and `vmsCopy` are value copies, because live
+	// samples and edits change a VM in place. `poolsCopy` holds
+	// pointers: a pool is only ever replaced by a new one.
 	var hostCopy models.Host
 	var vmsCopy []*models.VM
 	if host != nil {
 		hostCopy = *host
 	}
-	vmsCopy = append(vmsCopy, vms...)
+	for _, v := range vms {
+		vm := *v
+		vmsCopy = append(vmsCopy, &vm)
+	}
 	prefix := ""
 	if s.metrics != nil {
 		prefix = s.metrics.MeasurementPrefix

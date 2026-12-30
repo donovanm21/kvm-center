@@ -61,6 +61,10 @@ func (s *Store) GetBackupSchedule() *models.BackupSchedule {
 // SetBackupSchedule replaces the schedule. Validation lives in the
 // handler. Triggers an AsyncSave so the change survives a restart.
 func (s *Store) SetBackupSchedule(sc *models.BackupSchedule) {
+	if sc != nil {
+		stored := *sc // the caller goes on reading its own
+		sc = &stored
+	}
 	s.mu.Lock()
 	s.backupSchedule = sc
 	s.mu.Unlock()

@@ -36,6 +36,11 @@ func oidcSignIn(t *testing.T, s *Store, p *models.IdentityProvider, claims map[s
 		if err := s.CreateIDP(p); err != nil {
 			t.Fatal(err)
 		}
+	} else { // the store has its own copy, with the address of the previous server
+		stored := *p
+		s.mu.Lock()
+		s.idps[p.ID] = &stored
+		s.mu.Unlock()
 	}
 	r := httptest.NewRequest(http.MethodGet, "https://kvm.example.test/api/auth/oidc/callback?code=c&state=st", nil)
 	r.AddCookie(&http.Cookie{Name: oidcStateCookie, Value: "st|" + p.ID})

@@ -82,7 +82,8 @@ func (s *Store) CreateIDP(p *models.IdentityProvider) error {
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now()
 	}
-	s.idps[p.ID] = p
+	stored := *p
+	s.idps[p.ID] = &stored
 	return nil
 }
 
@@ -229,6 +230,7 @@ func (s *Store) LinkExternalIdentity(userID string, ext models.ExternalIdentity)
 	ext.LinkedAt = time.Now()
 	for i, e := range u.ExternalIDs {
 		if e.ProviderID == ext.ProviderID && e.Subject == ext.Subject {
+			u.ExternalIDs = slices.Clone(u.ExternalIDs) // copies of the user share the old list
 			u.ExternalIDs[i] = ext
 			return nil
 		}

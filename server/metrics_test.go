@@ -166,3 +166,18 @@ func TestMetricsRefusedBatchIsNotSentAgain(t *testing.T) {
 		t.Errorf("the refused batch was sent %d times", bad)
 	}
 }
+
+// Fails under the race detector only. The metrics of a report are sent while live samples change the same VMs.
+func TestLiveSamplesWhileAReportIsExported(t *testing.T) {
+	s := NewStoreWithBackend(nil, t.TempDir()+"/state.json")
+	for range 200 {
+		if err := s.ApplyTelemetry(&models.TelemetryPayload{HostID: "h1", Timestamp: time.Now(),
+			VMs: []models.VM{{UUID: "11111111-1111-4111-8111-111111111111", Name: "web", State: models.VMRunning}}}); err != nil {
+			t.Fatal(err)
+		}
+		s.ApplyVMMetricSample("h1", "11111111-1111-4111-8111-111111111111", 12.5, 512)
+	}
+	if err := s.work.seal(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
