@@ -33,3 +33,9 @@ __pycache__/
 *.tsbuildinfo
 demo/e2e/output/
 demo/e2e/playwright-report/
+
+# What "go build" leaves in the directory of a program
+/server/server
+/agent/agent
+/kvm-tools/kvm-tools
+/cmd/kvmctl/kvmctl
