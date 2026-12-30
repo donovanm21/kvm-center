@@ -32,6 +32,7 @@ import (
 	"io"
 	"log"
 	mrand "math/rand"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -50,7 +51,7 @@ import (
 var serverURL string
 
 // hostAgent owns one synthetic host's state + HTTP server. One goroutine
-// per instance, all sharing the shared HTTP out-client.
+// per instance.
 type hostAgent struct {
 	mu      sync.RWMutex
 	host    *models.Host
@@ -64,6 +65,10 @@ type hostAgent struct {
 	// rng is per-host so concurrent goroutines don't race on a
 	// shared math/rand source.
 	rng *mrand.Rand
+
+	// client reports from the host's own address: the server takes the
+	// address of a host from the connection.
+	client *http.Client
 }
 
 // hostBaseline stores the seed's initial numbers as the "centre of
@@ -196,7 +201,8 @@ func newAgents(hosts []*models.Host, vms []*models.VM, pools []*models.StoragePo
 			baseline: base,
 			// Stagger host-RNG seeds so the fleet doesn't drift in
 			// lock-step. Seed from boot-time + host index.
-			rng: mrand.New(mrand.NewSource(time.Now().UnixNano() + int64(i))),
+			rng:    mrand.New(mrand.NewSource(time.Now().UnixNano() + int64(i))),
+			client: clientFrom(h.IP),
 		})
 	}
 	return agents
@@ -269,9 +275,15 @@ func (a *hostAgent) telemetryLoop() {
 	}
 }
 
-var telClient = &http.Client{
-	Timeout:   10 * time.Second,
-	Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, //nolint:gosec
+func clientFrom(ip string) *http.Client {
+	from := &net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(ip)}}
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			DialContext:     from.DialContext,
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+		},
+	}
 }
 
 func (a *hostAgent) sendTelemetry() {
@@ -325,7 +337,7 @@ func (a *hostAgent) sendTelemetry() {
 		log.Printf("demo-agent: marshal %s: %v", h.ID, err)
 		return
 	}
-	resp, err := telClient.Post(serverURL+"/api/telemetry", "application/json", bytes.NewReader(body))
+	resp, err := a.client.Post(serverURL+"/api/telemetry", "application/json", bytes.NewReader(body))
 	if err != nil {
 		log.Printf("demo-agent: post %s: %v", h.ID, err)
 		return
@@ -465,18 +477,15 @@ func (a *hostAgent) handleCommand(w http.ResponseWriter, r *http.Request) {
 	case "CHANGE_MEDIA":
 		resp["message"] = "demo: media change accepted (UI-only in demo)"
 	case "MIGRATE", "OFFLINE_MIGRATE":
-		// Stage 3: accept the migration + let /migrate-status render
-		// a ~3-min progress arc. The scenarios module holds the
-		// synthMigration + handles the eventual host-flip when the
-		// arc completes.
+		// Answered when the VM has moved, as by the real agent;
+		// /migrate-status reports the progress meanwhile (~3 min).
 		dst := req.Params["destination"]
 		if dst == "" {
 			dst = req.Params["dest_host"]
 		}
-		// Resolve dst — server sends an IP (demo-agent-NN) so map
-		// it back to a host ID using the fleet registry.
+		// The server names the destination by its address.
 		if dst != "" {
-			if dstAgent := resolveDstByAlias(dst); dstAgent != nil {
+			if dstAgent := hostByAddress(dst); dstAgent != nil {
 				dst = dstAgent.host.ID
 			}
 		}
@@ -495,7 +504,8 @@ func (a *hostAgent) handleCommand(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 		m := startMigration(a.host.ID, vmUUID, vmName, dst)
 		log.Printf("demo: migration started %s %s → %s (duration=%s)", vmName, a.host.ID, dst, m.duration)
-		resp["message"] = "demo: migration started (will take " + m.duration.Truncate(time.Second).String() + ")"
+		<-m.done
+		resp["message"] = "demo: migration complete"
 		_ = json.NewEncoder(w).Encode(resp)
 		return
 	default:
@@ -569,10 +579,8 @@ func (a *hostAgent) handleMigrateStatus(w http.ResponseWriter, _ *http.Request) 
 	})
 }
 
-// resolveDstByAlias maps a destination value (could be a docker
-// alias like "demo-agent-04" sent by the server as host.IP, or the
-// host ID itself) to its fleet agent.
-func resolveDstByAlias(dst string) *hostAgent {
+// hostByAddress finds the host with this address or ID.
+func hostByAddress(dst string) *hostAgent {
 	fleet.mu.RLock()
 	defer fleet.mu.RUnlock()
 	for _, a := range fleet.agents {

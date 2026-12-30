@@ -292,12 +292,9 @@ const (
 
 func hostID(idx int) string { return fmt.Sprintf("hv-demo%02d.example.lan", idx) }
 
-// host.IP is what the server uses to reach the agent + what the UI
-// shows in the host card. In the demo we use a docker DNS alias
-// (demo-agent-NN) so the server can reach the single demo-agents
-// container. The UI displays this string verbatim — clearly flags
-// the environment as a demo.
-func hostIP(idx int) string { return fmt.Sprintf("demo-agent-%02d", idx) }
+// hostIP is an address of the demo-agents container, which has one for every
+// host (see docker-compose.demo.yml). The server reaches the agent there.
+func hostIP(idx int) string { return fmt.Sprintf("192.0.2.%d", demoBaseIP4+idx) }
 func hostPort(idx int) int  { return demoBasePort + idx }
 
 func buildHosts(fx *fixtures) {
@@ -722,7 +719,7 @@ func buildNotifications(fx *fixtures) {
 			},
 			{ID: "ch_demo_pd", Name: "PagerDuty — critical",
 				Kind: "webhook", Enabled: true,
-				WebhookURL:    "https://events.pagerduty.com/v2/enqueue",
+				WebhookURL:    "https://events.example.lan/v2/enqueue",
 				WebhookFormat: "generic",
 				EventTypes: map[string]bool{
 					"host.offline":     true,
