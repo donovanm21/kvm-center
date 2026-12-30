@@ -1,32 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import type { AuditListReply } from '@/api/audit';
 import { apiGet, apiPost, apiPut } from '@/api/client';
 import { NumberInput } from '@/components/FormBits';
 import { useAuth } from '@/hooks/useAuth';
 import { useSettingsForm } from '@/hooks/useSettingsForm';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
-
-interface AuditEvent {
-  id: string;
-  at: string;
-  actor_id?: string;
-  actor_name?: string;
-  actor_ip?: string;
-  action: string;
-  resource?: string;
-  detail?: Record<string, string>;
-  success: boolean;
-  error?: string;
-}
-
-interface AuditListReply {
-  events: AuditEvent[];
-  total: number;
-  offset: number;
-  limit: number;
-}
 
 // Every action the server writes; TestAuditFilterOffersEveryAction compares them.
 const ACTIONS: { value: string; label: string }[] = [
