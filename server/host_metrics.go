@@ -11,11 +11,11 @@ import (
 )
 
 // hostMetricRing is a fixed-size circular buffer of the last
-// hostMetricCap samples per host. At the default 30 s telemetry
+// hostMetricCap samples per host. At the default 15 s telemetry
 // interval that's a 1 h window, which is the glance scope the in-UI
 // sparklines target. Optional persisted history uses a separate bounded
 // store and API; external metric sinks remain available.
-const hostMetricCap = 120
+const hostMetricCap = 240
 
 type hostMetricSample struct {
 	T       time.Time `json:"t"`
@@ -23,6 +23,7 @@ type hostMetricSample struct {
 	Mem     float64   `json:"mem"`
 	Storage float64   `json:"storage"` // % allocated across all pools on the host
 	VMs     int       `json:"vms"`
+	Running int       `json:"running"` // of these VMs
 }
 
 type hostMetricRing struct {
@@ -98,6 +99,11 @@ func (s *Store) appendHostMetricAt(hostID string, h *models.Host, pools []*model
 		ring = &hostMetricRing{}
 		s.hostMetrics[hostID] = ring
 	}
+	for _, v := range s.vms[hostID] {
+		if v != nil && v.State == models.VMRunning {
+			sample.Running++
+		}
+	}
 	s.mu.Unlock()
 	ring.append(sample)
 	s.recordHistory(hostID, observedAt, h.CPUUsage, h.MemUsage, storagePct, h.VMCount)
@@ -148,7 +154,7 @@ func handleHostMetrics(store *Store) http.HandlerFunc {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"host_id":      id,
 			"window_cap":   hostMetricCap,
-			"interval_sec": 30,
+			"interval_sec": 15,
 			"samples":      samples,
 		})
 	}

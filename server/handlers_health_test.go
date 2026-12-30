@@ -212,3 +212,48 @@ func TestOverallCountsTheListedProblems(t *testing.T) {
 		t.Errorf("failed backup: %s", got)
 	}
 }
+
+// New hosts have fewer samples than the others, and offline ones have old ones.
+func TestFleetSeriesFollowsTime(t *testing.T) {
+	store := newTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	add := func(id string, cpus int, cpu float64, running int, from, to time.Duration) {
+		vms := []*models.VM{{UUID: id + "-off", State: models.VMStopped}}
+		for i := range running {
+			vms = append(vms, &models.VM{UUID: fmt.Sprintf("%s-%d", id, i), State: models.VMRunning})
+		}
+		h := &models.Host{ID: id, CPUCount: cpus, CPUUsage: cpu, MemUsage: cpu / 2, VMCount: len(vms)}
+		store.mu.Lock()
+		store.hosts[id], store.vms[id] = h, vms
+		store.mu.Unlock()
+		for age := from; age >= to; age -= 15 * time.Second {
+			sample := *h
+			sample.LastSeen = now.Add(-age)
+			store.AppendHostMetric(id, &sample, nil)
+		}
+	}
+	add("old", 2, 10, 3, 50*time.Minute, 0)
+	add("off", 2, 90, 7, 50*time.Minute, 30*time.Minute)
+	add("new", 6, 50, 1, time.Minute, 0)
+
+	got := aggregateSeriesFromHosts(store)
+	if len(got.T) != 101 || got.T[0] != now.Add(-50*time.Minute).Unix() || got.T[100] != now.Unix() {
+		t.Fatalf("%d points", len(got.T))
+	}
+	for _, c := range []struct {
+		age  time.Duration
+		cpu  float64
+		vms  int
+		what string
+	}{
+		{40 * time.Minute, 50, 10, "two hosts"},
+		{29 * time.Minute, 50, 10, "a report was missed"},
+		{20 * time.Minute, 10, 3, "one is offline"},
+		{0, 40, 4, "the new one counts by its CPUs"},
+	} {
+		i := 100 - int(c.age/aggregateStep)
+		if got.CPUPct[i] != c.cpu || got.MemPct[i] != c.cpu/2 || got.VMs[i] != c.vms {
+			t.Errorf("%s: CPU %v, memory %v, %d VMs, want %v and %d", c.what, got.CPUPct[i], got.MemPct[i], got.VMs[i], c.cpu, c.vms)
+		}
+	}
+}

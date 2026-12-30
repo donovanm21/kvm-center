@@ -25,7 +25,7 @@ func (s *Store) GetHosts() []*models.Host {
 	out := make([]*models.Host, 0, len(s.hosts))
 	for _, h := range s.hosts {
 		cp := *h
-		if time.Since(h.LastSeen) > 2*time.Minute {
+		if time.Since(h.LastSeen) > hostOfflineAfter {
 			cp.Status = models.HostOffline
 		}
 		cp.MTLSReady = s.hypervisorHasActiveCert(h.ID)
@@ -131,7 +131,7 @@ func (s *Store) GetHost(id string) *models.Host {
 		return nil
 	}
 	cp := *h
-	if time.Since(h.LastSeen) > 2*time.Minute {
+	if time.Since(h.LastSeen) > hostOfflineAfter {
 		cp.Status = models.HostOffline
 	}
 	cp.MTLSReady = s.hypervisorHasActiveCert(h.ID)
@@ -333,7 +333,7 @@ func (s *Store) vmByUUIDLocked(uuid string) *models.VM {
 // reports comes first, then a running VM, then a paused one.
 func (s *Store) vmRankLocked(hostID string, v *models.VM) int {
 	rank := 0
-	if h := s.hosts[hostID]; h != nil && time.Since(h.LastSeen) <= 2*time.Minute {
+	if h := s.hosts[hostID]; h != nil && time.Since(h.LastSeen) <= hostOfflineAfter {
 		rank += 4
 	}
 	if v != nil && v.State == models.VMRunning {
@@ -408,6 +408,9 @@ func (s *Store) phantomHostPruneAfter() time.Duration {
 	return time.Duration(d) * 24 * time.Hour
 }
 
+// hostOfflineAfter is how long a host may be silent before it counts as offline.
+const hostOfflineAfter = 2 * time.Minute
+
 // MarkOfflineHosts sets hosts that haven't reported for >2 min to offline in memory.
 //
 // v5.56.0: when ExpectedDown is set, we still flip the Status to
@@ -421,7 +424,7 @@ func (s *Store) MarkOfflineHosts() {
 	for id, h := range s.hosts {
 		// After a start of the server, every host has two minutes to report.
 		// GetHost and GetHosts say offline from the start.
-		if time.Since(h.LastSeen) > 2*time.Minute && time.Since(s.startedAt) > 2*time.Minute && h.Status != models.HostOffline {
+		if time.Since(h.LastSeen) > hostOfflineAfter && time.Since(s.startedAt) > hostOfflineAfter && h.Status != models.HostOffline {
 			h.Status = models.HostOffline
 			changed = true
 			if s.hostOnlinePrev[id] && !h.ExpectedDown {

@@ -239,18 +239,25 @@ func computeAggregates(store *Store) HealthAggregates {
 	return agg
 }
 
-// aggregateSeriesFromHosts averages each host's metric ring at each
-// slot index (hostMetricCap slots → 1h window at 30s tick). Uses the
-// host's own timestamp for the first bucket so charts plot against
-// real time rather than slot index.
+// The chart of the fleet covers the last hour in steps of 30 seconds. A host
+// counts at a step when it had reported within hostOfflineAfter before it.
+const (
+	aggregateWindow = time.Hour
+	aggregateStep   = 30 * time.Second
+)
+
+// aggregateSeriesFromHosts combines the hosts' metric rings by time, because a
+// new host has fewer samples than the others and an offline one has old ones.
+// CPU and memory are weighted by the hosts' CPUs, as the current values are.
 func aggregateSeriesFromHosts(store *Store) AggregateSeries {
-	hosts := store.GetHosts()
-	if len(hosts) == 0 {
-		return AggregateSeries{T: []int64{}, CPUPct: []float64{}, MemPct: []float64{}, VMs: []int{}}
+	type hostSeries struct {
+		samples []hostMetricSample
+		weight  float64
+		next    int
 	}
-	// Collect every host's snapshot.
-	var all [][]hostMetricSample
-	for _, h := range hosts {
+	var all []*hostSeries
+	var first, last time.Time
+	for _, h := range store.GetHosts() {
 		if h == nil {
 			continue
 		}
@@ -258,38 +265,45 @@ func aggregateSeriesFromHosts(store *Store) AggregateSeries {
 		if len(s) == 0 {
 			continue
 		}
-		all = append(all, s)
+		all = append(all, &hostSeries{samples: s, weight: float64(max(1, h.CPUCount))})
+		if first.IsZero() || s[0].T.Before(first) {
+			first = s[0].T
+		}
+		if end := s[len(s)-1].T; end.After(last) {
+			last = end
+		}
 	}
+	out := AggregateSeries{T: []int64{}, CPUPct: []float64{}, MemPct: []float64{}, VMs: []int{}}
 	if len(all) == 0 {
-		return AggregateSeries{T: []int64{}, CPUPct: []float64{}, MemPct: []float64{}, VMs: []int{}}
+		return out
 	}
-	// Align by taking the min length (so every host contributes a
-	// valid reading at every emitted slot). Use the slowest host's
-	// tick as the series time axis.
-	n := len(all[0])
-	for _, s := range all {
-		if len(s) < n {
-			n = len(s)
+	steps := int(min(last.Sub(first), aggregateWindow) / aggregateStep)
+	for i := steps; i >= 0; i-- {
+		at := last.Add(-time.Duration(i) * aggregateStep)
+		var cpu, mem, weight float64
+		vms := 0
+		for _, h := range all {
+			for h.next < len(h.samples) && !h.samples[h.next].T.After(at) {
+				h.next++
+			}
+			if h.next == 0 || at.Sub(h.samples[h.next-1].T) > hostOfflineAfter {
+				continue
+			}
+			s := h.samples[h.next-1]
+			cpu += s.CPU * h.weight
+			mem += s.Mem * h.weight
+			weight += h.weight
+			vms += s.Running
 		}
-	}
-	t := make([]int64, n)
-	cpu := make([]float64, n)
-	mem := make([]float64, n)
-	vms := make([]int, n)
-	for i := 0; i < n; i++ {
-		var cpuSum, memSum float64
-		var vmSum int
-		for _, s := range all {
-			cpuSum += s[len(s)-n+i].CPU
-			memSum += s[len(s)-n+i].Mem
-			vmSum += s[len(s)-n+i].VMs
+		if weight == 0 {
+			continue
 		}
-		t[i] = all[0][len(all[0])-n+i].T.Unix()
-		cpu[i] = cpuSum / float64(len(all))
-		mem[i] = memSum / float64(len(all))
-		vms[i] = vmSum
+		out.T = append(out.T, at.Unix())
+		out.CPUPct = append(out.CPUPct, cpu/weight)
+		out.MemPct = append(out.MemPct, mem/weight)
+		out.VMs = append(out.VMs, vms)
 	}
-	return AggregateSeries{T: t, CPUPct: cpu, MemPct: mem, VMs: vms}
+	return out
 }
 
 func listHostIDs(store *Store) []string {
