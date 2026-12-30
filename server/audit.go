@@ -123,6 +123,7 @@ const (
 	// A migration that an API client reports, not one the server ran.
 	AuditMigrationRecord = "migration.record"
 	AuditAuditShipping   = "audit.shipping.update"
+	AuditSSHKnownHosts   = "ssh.known_hosts.update"
 	// Discord Gateway lifecycle (v5.52.0). Separate family from
 	// audit-shipping so post-incident review can tell them apart and
 	// the operator can subscribe a notification rule to just one.

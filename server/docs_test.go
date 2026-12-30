@@ -35,6 +35,7 @@ func TestDocsRender(t *testing.T) {
 // injected into the SPA via dangerouslySetInnerHTML, so a live <script>
 // here would be stored XSS.
 func TestDocsEscapesRawHTML(t *testing.T) {
+	docsOnce.Do(loadDocs)
 	src := []byte("# Title\n\nbefore <script>alert(1)</script> after\n")
 	page := parseDocPage("xss-probe.md", src)
 	// With html.WithUnsafe() removed, goldmark neutralises raw HTML.

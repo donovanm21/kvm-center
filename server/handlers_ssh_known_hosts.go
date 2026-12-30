@@ -70,8 +70,8 @@ func handleSSHKnownHostsPut(store *Store) http.HandlerFunc {
 			"bytes":  itoa(len(s)),
 			"actor":  actor,
 		}
-		audit(store, r, AuditAuditShipping, "ssh_known_hosts", sshDetail, true, "")
-		recordOperatorTask(store, r, AuditAuditShipping, "ssh_known_hosts", sshDetail, true, "")
+		audit(store, r, AuditSSHKnownHosts, "ssh_known_hosts", sshDetail, true, "")
+		recordOperatorTask(store, r, AuditSSHKnownHosts, "ssh_known_hosts", sshDetail, true, "")
 		writeJSON(w, http.StatusOK, map[string]string{"content": s})
 	}
 }
