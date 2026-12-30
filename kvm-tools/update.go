@@ -25,6 +25,10 @@ import (
 // maxUpdateSize is far above the size of a real binary (about 15 MB).
 const maxUpdateSize = 256 << 20
 
+// updateDownloadTime is long because many guests can share one slow line, and
+// the server offers each version only once.
+const updateDownloadTime = 10 * time.Minute
+
 // serverKeyPath is a file next to the binary: whoever can write there can
 // replace the binary anyway. The installers remove it, which trusts the server
 // anew. A variable for tests.
@@ -126,7 +130,7 @@ func downloadUpdate(serverURL, url, path string) (err error) {
 	// The download may use another host than the server (KVM_TOOLS_BINARY_URL).
 	// Its timeout is longer because binaries are bigger than JSON.
 	client := *httpClient
-	client.Timeout = 60 * time.Second
+	client.Timeout = updateDownloadTime
 	resp, err := client.Get(url)
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
