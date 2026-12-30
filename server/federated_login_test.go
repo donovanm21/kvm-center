@@ -191,7 +191,9 @@ func TestLargeNumericSubjectsStayApart(t *testing.T) {
 		if u == nil {
 			t.Fatal(reason)
 		}
+		s.mu.Lock()
 		clear(s.sessions) // oidcSignIn looks for the user by the session
+		s.mu.Unlock()
 		return u
 	}
 	first, second := signIn(1234567890123456768), signIn(1234567890123456789)
