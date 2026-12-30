@@ -226,7 +226,8 @@ func TestChangeMediaOfARunningAndAStoppedVM(t *testing.T) {
 		}
 		scope := " --config --live\n"
 		if state == "shut off" {
-			scope = " --config\n"
+			// Then it looks whether the VM is saved, and says so.
+			scope = " --config\nvirsh dominfo web\n"
 		}
 		for _, params := range []map[string]string{{"media_action": "eject"}, {"media_action": "insert", "path": pool + "/a.iso"}} {
 			params["target"] = "sda"
