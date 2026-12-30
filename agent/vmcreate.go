@@ -29,7 +29,7 @@ var vmNameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,64}$`)
 // exec.Command("virsh", …) and, on the SSH migrate path, interpolated
 // into remote shell strings, so a name with metacharacters or a
 // leading '-' (parsed as a flag) is an injection vector. Accepted names
-// match vmNameRe AND do not start with '-'. Returns a descriptive error
+// match vmNameRe, do not start with '-' and are not a number. Returns a descriptive error
 // naming the offending value otherwise; callers surface it to the
 // operator.
 func validVMName(name string) error {
@@ -41,6 +41,9 @@ func validVMName(name string) error {
 	}
 	if strings.HasPrefix(name, "-") {
 		return fmt.Errorf("VM name %q must not start with '-'", name)
+	}
+	if numericName.MatchString(name) {
+		return fmt.Errorf("VM name %q must not be a number: libvirt would take it for the ID of a running VM", name)
 	}
 	if !vmNameRe.MatchString(name) {
 		return fmt.Errorf("VM name %q contains invalid characters (allowed: letters, digits, and _ . + -)", name)

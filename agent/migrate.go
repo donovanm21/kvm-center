@@ -104,20 +104,6 @@ func setLiveMigrateActive(migrationID, vmName, dest string, on bool) {
 	migStatusMu.Lock()
 	defer migStatusMu.Unlock()
 	if on {
-		// Refuse to record (and thus advertise) a migration for an
-		// injection-bearing name. The live virsh exec passes vmName as a
-		// positional arg, so the chief risk is a leading '-' being parsed
-		// as a flag; validVMName rejects that and worse.
-		if err := validVMName(vmName); err != nil {
-			migStatus = MigrationStatus{
-				Phase:  "failed",
-				VMName: vmName,
-				Dest:   dest,
-				Error:  err.Error(),
-				Detail: "Migration rejected: " + err.Error(),
-			}
-			return
-		}
 		// Don't clobber an in-flight offline migration. Offline sets
 		// Active=true first; a concurrent MIGRATE would be a server
 		// bug but we defend anyway.
@@ -191,13 +177,14 @@ func handleCancelMigrate(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 	} else {
-		if err := validVMName(vm); err != nil {
-			refuse(http.StatusBadRequest, err.Error())
-			return
-		}
 		ctx, stop := context.WithTimeout(r.Context(), 8*time.Second)
 		defer stop()
-		if out, err := exec.CommandContext(ctx, "virsh", "domjobabort", vm).CombinedOutput(); err != nil {
+		ref, err := vmRef(ctx, vm)
+		if err != nil {
+			refuse(http.StatusConflict, "the migration was not cancelled: "+err.Error())
+			return
+		}
+		if out, err := exec.CommandContext(ctx, "virsh", "domjobabort", "--", ref).CombinedOutput(); err != nil {
 			refuse(http.StatusConflict, "the migration was not cancelled: "+cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 			return
 		}

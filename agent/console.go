@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -86,7 +87,13 @@ func handleConsoleWS(w http.ResponseWriter, r *http.Request) {
 // getVNCAddr returns the TCP address of the given VM's VNC display.
 // It requires the VM to be running and have a VNC graphics device.
 func getVNCAddr(vmName string) (string, error) {
-	stateOut, err := exec.Command("virsh", "domstate", vmName).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	vmName, err := vmRef(ctx, vmName)
+	if err != nil {
+		return "", err
+	}
+	stateOut, err := exec.Command("virsh", "domstate", "--", vmName).Output()
 	if err != nil {
 		return "", fmt.Errorf("domstate: %w", err)
 	}
@@ -95,7 +102,7 @@ func getVNCAddr(vmName string) (string, error) {
 		return "", fmt.Errorf("VM is not running (state=%s)", state)
 	}
 
-	out, err := exec.Command("virsh", "vncdisplay", vmName).Output()
+	out, err := exec.Command("virsh", "vncdisplay", "--", vmName).Output()
 	if err != nil {
 		return "", fmt.Errorf("vncdisplay: %w", err)
 	}

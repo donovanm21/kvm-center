@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -39,7 +40,13 @@ func handleSnapshotList(w http.ResponseWriter, r *http.Request) {
 
 // listSnapshots returns all snapshots for the given VM, including the current-snapshot mark.
 func listSnapshots(vmName string) ([]models.Snapshot, error) {
-	out, err := exec.Command("virsh", "snapshot-list", "--parent", "--", vmName).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), vmTimeout)
+	defer cancel()
+	ref, err := vmRef(ctx, vmName)
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.Command("virsh", "snapshot-list", "--parent", "--", ref).CombinedOutput()
 	if err != nil {
 		if msg := strings.TrimSpace(string(out)); msg != "" {
 			err = errors.New(msg)
@@ -47,7 +54,7 @@ func listSnapshots(vmName string) ([]models.Snapshot, error) {
 		return nil, err
 	}
 
-	current := currentSnapshotName(vmName)
+	current := currentSnapshotName(ref)
 
 	var snaps []models.Snapshot
 	for _, line := range strings.Split(string(out), "\n") {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"kvm-center/internal/models"
 	"os/exec"
 	"regexp"
@@ -38,6 +39,9 @@ func resolveVMTarget(req models.CommandRequest, lookup func(string, string) (str
 			return req, err
 		}
 		if !strings.EqualFold(strings.TrimSpace(raw), uuid) {
+			if numericName.MatchString(name) {
+				return req, fmt.Errorf("the name %q is a number, and libvirt takes it for the ID of another VM that runs now; rename the VM", name)
+			}
 			return req, errors.New("native UUID mismatch")
 		}
 	} else {
@@ -60,6 +64,29 @@ func resolveVMTarget(req models.CommandRequest, lookup func(string, string) (str
 	req.VMName = name
 	return req, nil
 }
+
+// numericName matches the names that virsh reads as the ID of a running VM. It
+// looks for the ID first, so with these it can answer about another VM.
+var numericName = regexp.MustCompile(`^\s*\+?[0-9]+$`)
+
+// vmRef returns what virsh finds the VM with this name by: the name, or the
+// UUID when the name is a number.
+func vmRef(ctx context.Context, name string) (string, error) {
+	if !numericName.MatchString(name) {
+		return name, nil
+	}
+	out, err := virshRead(ctx, "list", "--all", "--uuid", "--name")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if uuid, rest, ok := strings.Cut(line, " "); ok && strings.TrimRight(rest, " ") == strings.TrimRight(name, " ") && commandUUIDPattern.MatchString(uuid) {
+			return uuid, nil
+		}
+	}
+	return "", fmt.Errorf("there is no VM named %q on this host", name)
+}
+
 func resolveNativeCommandTarget(req models.CommandRequest) (models.CommandRequest, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
