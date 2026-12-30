@@ -94,7 +94,7 @@ api() {
   local method=$1 path=$2; shift 2
   curl -ksS -o "$OUTDIR/.body" -w '%{http_code}' \
     -X "$method" \
-    -H "Authorization: Bearer $KVMC_TOKEN" \
+    -H "@$OUTDIR/.auth" \
     -H "Content-Type: application/json" \
     "$@" \
     "$KVMC_SERVER$path"
@@ -251,6 +251,7 @@ except: print("")' 2>/dev/null)
     api POST "/api/hosts/$host/expected-down/clear" >/dev/null
     note "cleared expected-down on $host"
   done
+  rm -f "$OUTDIR/.auth" "$OUTDIR/.viewer_auth" "$OUTDIR/.viewer_token"
 }
 
 # Find leftover e2e-* resources across the WHOLE FLEET and remove
@@ -374,7 +375,7 @@ phase_B1_pool_define() {
 phase_B2_pool_visible() {
   local pname="${TAG_PREFIX}-pool"
   # Telemetry tick may need a moment to refresh the pool list.
-  wait_until 30 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/storage?host=$KVMC_HOST' | python3 -c 'import json,sys; sys.exit(0 if any(p[\"name\"]==\"$pname\" for p in json.load(sys.stdin)) else 1)'" \
+  wait_until 30 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/storage?host=$KVMC_HOST' | python3 -c 'import json,sys; sys.exit(0 if any(p[\"name\"]==\"$pname\" for p in json.load(sys.stdin)) else 1)'" \
     || { bad "pool $pname did not appear in /api/storage within 30s"; return 1; }
   ok "pool $pname visible in /api/storage"
 }
@@ -420,7 +421,7 @@ create_test_vm() {
   # a newly-created VM. The VM is always created fine (verified via libvirt +
   # a manual /api/vm-create probe showing ~5 s visibility under no load);
   # the test just needs the headroom.
-  if ! wait_until 60 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/vms?host=$KVMC_HOST' | python3 -c 'import json,sys; sys.exit(0 if any(v[\"name\"]==\"$name\" for v in json.load(sys.stdin)) else 1)'"; then
+  if ! wait_until 60 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/vms?host=$KVMC_HOST' | python3 -c 'import json,sys; sys.exit(0 if any(v[\"name\"]==\"$name\" for v in json.load(sys.stdin)) else 1)'"; then
     bad "VM $name not visible in /api/vms within 60s"
     return 1
   fi
@@ -680,6 +681,7 @@ phase_J1_backup_export() {
   local bytes; bytes=$(wc -c < "$OUTDIR/.body" | tr -d ' ')
   [[ $bytes -gt 10000 ]] || { bad "backup tarball only $bytes bytes (expected >10KB)"; return 1; }
   file "$OUTDIR/.body" | grep -q gzip || { bad "backup body is not gzip"; return 1; }
+  rm -f "$OUTDIR/.body"  # it holds the private keys of the server
   ok "backup exported $bytes bytes, gzip"
 }
 
@@ -816,7 +818,7 @@ phase_P1_snapshot_policy() {
   [[ $del_code == 200 ]] || { bad "delete policy returned $del_code: $(api_body | head -c 200)"; return 1; }
   # Poll: scheduler removes from in-memory map under write lock;
   # the next ListSnapshotPolicies should not include $pid.
-  if ! wait_until 10 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/snapshot-policies' | python3 -c 'import json,sys; sys.exit(0 if not any(p[\"id\"]==\"$pid\" for p in json.load(sys.stdin)) else 1)'"; then
+  if ! wait_until 10 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/snapshot-policies' | python3 -c 'import json,sys; sys.exit(0 if not any(p[\"id\"]==\"$pid\" for p in json.load(sys.stdin)) else 1)'"; then
     bad "policy $pid still in /api/snapshot-policies after DELETE"
     return 1
   fi
@@ -859,8 +861,8 @@ phase_U2_group_create() {
 phase_U3_user_create() {
   local gid; gid=$(cat "$OUTDIR/.group_id" 2>/dev/null) || { bad "no group from U2"; return 1; }
   local uname="e2eharness-${RUN_TS}-user"
-  local code
-  code=$(api POST /api/users/new -d "{\"username\":\"$uname\",\"password\":\"E2eHarness#${RUN_TS}!\",\"enabled\":true,\"group_ids\":[\"$gid\"]}")
+  local code password; password=$(head -c 18 /dev/urandom | base64)
+  code=$(api POST /api/users/new -d "{\"username\":\"$uname\",\"password\":\"$password\",\"enabled\":true,\"group_ids\":[\"$gid\"]}")
   [[ $code == 200 ]] || { bad "user create status $code: $(api_body | head -c 200)"; return 1; }
   local uid; uid=$(api_body | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
   [[ -n $uid ]] || { bad "user create returned no id"; return 1; }
@@ -880,19 +882,20 @@ phase_U4_access_matrix() {
   [[ -n $tok ]] || { bad "token response missing token"; return 1; }
   ok "minted viewer-scoped token"
   echo "$tok" > "$OUTDIR/.viewer_token"
+  printf 'Authorization: Bearer %s\n' "$tok" > "$OUTDIR/.viewer_auth"
   # Allowed: GET /api/hosts (host.view), GET /api/vms (vm.view).
   local read1 read2
-  read1=$(curl -ksS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" "$KVMC_SERVER/api/hosts")
-  read2=$(curl -ksS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" "$KVMC_SERVER/api/vms")
+  read1=$(curl -ksS -o /dev/null -w '%{http_code}' -H "@$OUTDIR/.viewer_auth" "$KVMC_SERVER/api/hosts")
+  read2=$(curl -ksS -o /dev/null -w '%{http_code}' -H "@$OUTDIR/.viewer_auth" "$KVMC_SERVER/api/vms")
   [[ $read1 == 200 ]] || { bad "viewer GET /api/hosts → $read1"; return 1; }
   [[ $read2 == 200 ]] || { bad "viewer GET /api/vms → $read2"; return 1; }
   ok "viewer reads allowed (hosts:$read1 vms:$read2)"
   # Denied: POST /api/command (needs vm.lifecycle), PUT maintenance
   # (needs host.manage).
   local deny1 deny2
-  deny1=$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
+  deny1=$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H "@$OUTDIR/.viewer_auth" -H 'Content-Type: application/json' \
     -d '{"action":"START","vm_uuid":"none","host_id":"none","params":{}}' "$KVMC_SERVER/api/command")
-  deny2=$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $tok" \
+  deny2=$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H "@$OUTDIR/.viewer_auth" \
     -d '{"reason":"x"}' "$KVMC_SERVER/api/hosts/$KVMC_HOST/maintenance/enter")
   [[ $deny1 == 403 ]] || { bad "viewer POST /api/command → $deny1 (want 403)"; return 1; }
   [[ $deny2 == 403 ]] || { bad "viewer POST /api/hosts/.../maintenance/enter → $deny2 (want 403)"; return 1; }
@@ -1053,7 +1056,7 @@ phase_M2_enrolment_reject() {
   ssh "$short" "curl -fsSLk $KVMC_SERVER/downloads/install.sh | bash -s -- --server $KVMC_SERVER --host-id $KVMC_HOST 2>&1" >"$install_log" 2>&1 &
   local pid=$!
   # Wait for the pending enrolment to land.
-  if ! wait_until 60 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/ca/enrollment-requests-list' | python3 -c 'import json,sys; sys.exit(0 if any(p[\"status\"]==\"pending\" and p[\"host_id\"]==\"$KVMC_HOST\" for p in json.load(sys.stdin)) else 1)'"; then
+  if ! wait_until 60 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/ca/enrollment-requests-list' | python3 -c 'import json,sys; sys.exit(0 if any(p[\"status\"]==\"pending\" and p[\"host_id\"]==\"$KVMC_HOST\" for p in json.load(sys.stdin)) else 1)'"; then
     bad "no pending enrolment within 60s of install.sh start"
     kill $pid 2>/dev/null; wait $pid 2>/dev/null
     return 1
@@ -1107,7 +1110,7 @@ except: print("absent")' 2>/dev/null)
   log "    [M2 cleanup] re-running install.sh + approving to restore host"
   ssh "$short" "curl -fsSLk $KVMC_SERVER/downloads/install.sh | bash -s -- --server $KVMC_SERVER --host-id $KVMC_HOST 2>&1" >"$OUTDIR/.install-m2-restore.log" 2>&1 &
   local rpid=$!
-  if ! wait_until 60 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/ca/enrollment-requests-list' | python3 -c 'import json,sys; sys.exit(0 if any(p[\"status\"]==\"pending\" and p[\"host_id\"]==\"$KVMC_HOST\" for p in json.load(sys.stdin)) else 1)'"; then
+  if ! wait_until 60 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/ca/enrollment-requests-list' | python3 -c 'import json,sys; sys.exit(0 if any(p[\"status\"]==\"pending\" and p[\"host_id\"]==\"$KVMC_HOST\" for p in json.load(sys.stdin)) else 1)'"; then
     bad "no pending enrolment in restore phase"
     kill $rpid 2>/dev/null; wait $rpid 2>/dev/null
     return 1
@@ -1304,7 +1307,7 @@ phase_T2_kvmtools_binary_download() {
   local out="$OUTDIR/kvmt.bin"
   local code
   code=$(curl -ksS -o "$out" -w '%{http_code}' \
-    -H "Authorization: Bearer $KVMC_TOKEN" \
+    -H "@$OUTDIR/.auth" \
     "$KVMC_SERVER/downloads/kvm-tools-linux-amd64")
   [[ "$code" == "200" ]] || { bad "kvm-tools linux download http=$code"; return 1; }
   local bytes; bytes=$(wc -c < "$out" | tr -d ' ')
@@ -1317,7 +1320,7 @@ phase_T2_kvmtools_binary_download() {
   # slip is caught alongside the linux one.
   local wout="$OUTDIR/kvmt.exe"
   code=$(curl -ksS -o "$wout" -w '%{http_code}' \
-    -H "Authorization: Bearer $KVMC_TOKEN" \
+    -H "@$OUTDIR/.auth" \
     "$KVMC_SERVER/downloads/kvm-tools-windows-amd64.exe")
   [[ "$code" == "200" ]] || { bad "kvm-tools windows download http=$code"; return 1; }
   local wbytes; wbytes=$(wc -c < "$wout" | tr -d ' ')
@@ -1346,7 +1349,7 @@ phase_V1_vm_autostart_toggle() {
   code=$(api POST /api/command -d "{\"action\":\"EDIT_VM\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{\"autostart\":\"true\"}}")
   [[ $code == 200 ]] || { bad "EDIT_VM autostart=true status=$code body=$(api_body)"; return 1; }
   # Wait for telemetry to reflect.
-  if ! wait_until 30 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/vms/$uuid' | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get(\"autostart\") is True else 1)'"; then
+  if ! wait_until 30 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/vms/$uuid' | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get(\"autostart\") is True else 1)'"; then
     bad "autostart didn't flip to true within 30s"
     return 1
   fi
@@ -1366,7 +1369,7 @@ phase_N2_snapshot_revert_running() {
   local uuid=$LAST_CREATED_UUID
   # Start the VM so the revert is online.
   api POST /api/command -d "{\"action\":\"START\",\"vm_uuid\":\"$uuid\",\"host_id\":\"$KVMC_HOST\",\"params\":{}}" >/dev/null
-  if ! wait_until 30 sh -c "curl -ksS -H 'Authorization: Bearer $KVMC_TOKEN' '$KVMC_SERVER/api/vms/$uuid' | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get(\"state\")==\"running\" else 1)'"; then
+  if ! wait_until 30 sh -c "curl -ksS -H '@$OUTDIR/.auth' '$KVMC_SERVER/api/vms/$uuid' | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if v.get(\"state\")==\"running\" else 1)'"; then
     bad "VM not running before snapshot+revert test"
     return 1
   fi
@@ -1748,13 +1751,20 @@ fi
 
 # Initialize output only for an authorized execution path. --help and --list
 # must not create files or overwrite a previous lab run's evidence.
-OUTDIR="${KVMC_E2E_OUTDIR:-/tmp/kvmc-e2e-$$}"
-mkdir -p "$OUTDIR"
+# The answers of the server land there, among them a backup with its private
+# keys: a new directory that no other user can read or prepare.
+umask 077
+OUTDIR="${KVMC_E2E_OUTDIR:-$(mktemp -d "${TMPDIR:-/tmp}/kvmc-e2e-XXXXXXXX")}"
+mkdir -p "$OUTDIR" || exit 1
+# curl reads the token from here; on its command line every user would see it.
+rm -f "$OUTDIR/.auth" "$OUTDIR/.body"
+printf 'Authorization: Bearer %s\n' "$KVMC_TOKEN" > "$OUTDIR/.auth" || exit 1
 LOG="$OUTDIR/run.log"
 : > "$LOG"
 
 if (( CLEAN_ONLY == 1 )); then
   sweep_orphans
+  rm -f "$OUTDIR/.auth"
   exit 0
 fi
 

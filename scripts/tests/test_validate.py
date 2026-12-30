@@ -289,6 +289,40 @@ class HypervisorHarnessTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("requires a value", result.stderr)
 
+    def test_token_and_backup_stay_private(self):
+        # A curl that answers with a backup and records its command line and
+        # who may enter the directory of the run.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            curl = root / "bin/curl"
+            curl.write_text('''#!/usr/bin/env python3
+import gzip, json, os, pathlib, sys
+args = sys.argv[1:]
+body = pathlib.Path(args[args.index("-o") + 1])
+sent = [a if not a.startswith("@") else pathlib.Path(a[1:]).read_text() for a in args]
+body.write_bytes(gzip.compress(os.urandom(20000)))
+with open(os.environ["CALL_LOG"], "a") as out:
+    out.write(json.dumps({"args": args, "sent": sent, "dir": oct(body.parent.stat().st_mode & 0o777), "file": oct(body.stat().st_mode & 0o777)}) + "\\n")
+print("200", end="")
+''')
+            curl.chmod(0o755)
+            (root / "out").mkdir()
+            env = dict(os.environ, PATH=str(root / "bin") + os.pathsep + os.environ["PATH"], CALL_LOG=str(root / "calls"),
+                       TMPDIR=str(root / "out"), KVMC_TOKEN="kvmc_fixture.synthetic")
+            env.pop("KVMC_E2E_OUTDIR", None)
+            result = subprocess.run(["bash", str(SCRIPT.parent / "e2e-hypervisor.sh"), "--scenario", "J1"], env=env,
+                                    capture_output=True, text=True, umask=0o022)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()]
+            self.assertTrue(calls)
+            for call in calls:
+                self.assertNotIn(env["KVMC_TOKEN"], " ".join(call["args"]))
+                self.assertIn(f"Authorization: Bearer {env['KVMC_TOKEN']}\n", call["sent"])
+                self.assertEqual((call["dir"], call["file"]), ("0o700", "0o600"))
+            [run] = (root / "out").iterdir()
+            self.assertEqual([p.name for p in run.iterdir()], ["run.log"])
+
 
 class BrowserEvidenceTests(unittest.TestCase):
     COOKIE, TOKEN = "c" * 40, "kvmc_ab12.secretsecret"

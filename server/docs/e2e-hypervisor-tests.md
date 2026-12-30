@@ -92,7 +92,8 @@ That's it. The dispatcher picks it up on next run.
 
 ## Output
 
-Each run writes a directory under `/tmp/kvmc-e2e-<pid>/` with:
+Each run writes a new directory `/tmp/kvmc-e2e-<random>/`, which only you
+can read (or the one named in `KVMC_E2E_OUTDIR`), with:
 - `run.log` — full narration
 - `.body` — most recent HTTP response body
 - `.vm_uuid` — UUID of the test VM (referenced across phases)
