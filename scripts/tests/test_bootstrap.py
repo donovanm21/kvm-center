@@ -16,15 +16,26 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 DOCKER = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys
 root, args = os.environ["FAKE"], sys.argv[1:]
-if args[:2] == ["compose", "config"]:
-    if not os.environ.get("KVM_MONGO_PASSWORD"): sys.exit("set KVM_MONGO_PASSWORD")
+if args[0] == "compose" and not os.environ.get("KVM_MONGO_PASSWORD") and not (
+        os.path.exists(".env") and "KVM_MONGO_PASSWORD=" in open(".env").read()):
+    sys.exit("required variable KVM_MONGO_PASSWORD is missing a value")
+if args[:2] == ["compose", "down"]:
+    if "-v" in args and os.path.isdir(os.path.join(root, "other_kvm-center-mongo-data")):
+        os.rmdir(os.path.join(root, "other_kvm-center-mongo-data"))
+    if os.path.exists(os.path.join(root, "running")): os.remove(os.path.join(root, "running"))
+elif args[:2] in (["compose", "build"], ["compose", "up"]):
+    open(os.path.join(root, "compose"), "a").write(args[1] + "\n")
+elif args[:2] == ["volume", "rm"]:
+    if os.path.exists(os.path.join(root, "running")): sys.exit("volume is in use")
+    if os.path.isdir(os.path.join(root, args[-1])): os.rmdir(os.path.join(root, args[-1]))
+elif args[:2] == ["compose", "config"]:
     print(json.dumps({"volumes": {n: {"name": "other_" + n} for n in ("kvm-center-data", "kvm-center-tls", "kvm-center-mongo-data")}}))
 elif args[:2] == ["volume", "inspect"]:
     sys.exit(not os.path.isdir(os.path.join(root, args[2])))
 elif args[:2] == ["volume", "create"]:
     os.mkdir(os.path.join(root, args[2]))
 elif args[0] == "inspect":
-    sys.exit(1)
+    sys.exit(not os.path.exists(os.path.join(root, "running")))
 elif args[0] == "run":
     mounts = [args[i + 1].split(":") for i, a in enumerate(args) if a == "-v"]
     script = args[-1]
@@ -46,11 +57,13 @@ while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done
 '''
 
 # Answers every question for which $FAKE/answers has a line "question|answer"
-# with the first such line, and removes it. Else the default is taken.
+# with the first such line, and removes it. Else the default is taken, a menu is
+# cancelled and a question with yes or no is answered with no.
 WHIPTAIL = r'''#!/usr/bin/env python3
 import os, sys
-if sys.argv[3] != "--inputbox": sys.exit(1)
-path, question, answer = os.path.join(os.environ["FAKE"], "answers"), sys.argv[4], sys.argv[7]
+kind = sys.argv[3]
+path, question = os.path.join(os.environ["FAKE"], "answers"), sys.argv[4]
+answer = sys.argv[7] if kind == "--inputbox" else ""
 lines = open(path).read().splitlines()
 for line in lines:
     if line.split("|")[0] in question:
@@ -58,7 +71,8 @@ for line in lines:
         answer = line.split("|")[1]
         break
 open(path, "w").write("\n".join(lines))
-sys.stderr.write(answer)
+if kind == "--inputbox" or answer and kind == "--menu": sys.stderr.write(answer)
+sys.exit(kind != "--inputbox" and not answer)
 '''
 
 
@@ -70,8 +84,9 @@ class BootstrapTests(unittest.TestCase):
         self.repo, self.bin = self.root / "Repo", self.root / "bin"
         (self.repo / "scripts").mkdir(parents=True)
         self.bin.mkdir()
-        shutil.copyfile(SCRIPTS / "bootstrap.sh", self.repo / "scripts/bootstrap.sh")
+        shutil.copy(SCRIPTS / "bootstrap.sh", self.repo / "scripts/bootstrap.sh")
         for name, text in {"docker": DOCKER, "ssh": SSH, "curl": CURL, "whiptail": WHIPTAIL,
+                           "git": "#!/bin/sh\nexit 0\n",
                            "systemctl": "#!/bin/sh\nexit 1\n",
                            "hostname": "#!/bin/sh\necho 192.0.2.1\n",
                            "go": '#!/bin/sh\necho "$KVM_CENTER_ADDR|$KVM_CENTER_DATA|$*"\n'}.items():
@@ -132,6 +147,56 @@ class BootstrapTests(unittest.TestCase):
         (self.repo / ".env").unlink()
         self.assertEqual(self.run_script("--interactive").returncode, 0)
         self.assertRegex((self.repo / ".env").read_text(), r"(?m)^KVM_MONGO_PASSWORD=[A-Za-z0-9]{30,40}$")
+
+    def test_a_database_without_its_password_is_not_given_another_one(self):
+        volume = self.root / "other_kvm-center-mongo-data"
+        volume.mkdir()
+        (self.root / "answers").write_text("already has kvm-center state|keep\n")
+        for mode in ("--deploy", "--interactive"):
+            with self.subTest(mode=mode):
+                result = self.run_script(mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("volume other_kvm-center-mongo-data", result.stderr)
+                self.assertFalse((self.repo / ".env").exists())
+                self.assertFalse((self.root / "compose").exists())
+        volume.rmdir()
+        result = self.run_script("--deploy")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("KVM_MONGO_PASSWORD=", (self.repo / ".env").read_text())
+        self.assertEqual((self.root / "compose").read_text(), "build\nup\n")
+
+        # With its .env the same database is deployed again.
+        volume.mkdir()
+        self.assertEqual(self.run_script("--deploy").returncode, 0)
+
+    def test_starting_over_removes_the_database(self):
+        volume, running = self.root / "other_kvm-center-mongo-data", self.root / "running"
+        for choice, question in (("fresh", "This will"), ("reconfig", "Regenerating .env")):
+            with self.subTest(choice=choice):
+                volume.mkdir()
+                running.touch()
+                (self.repo / ".env").unlink(missing_ok=True)
+                (self.root / "answers").write_text(f"already has kvm-center state|{choice}\n{question}|yes\n")
+                result = self.run_script("--interactive")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(volume.exists())
+                self.assertIn("KVM_MONGO_PASSWORD=", (self.repo / ".env").read_text())
+
+    def test_a_database_that_cannot_be_removed_keeps_its_password(self):
+        # Another container uses the volume, so neither command can remove it.
+        docker = self.bin / "docker"
+        docker.write_text(docker.read_text().replace("os.rmdir(", "print("))
+        (self.root / "other_kvm-center-mongo-data").mkdir()
+        for choice, question in (("fresh", "This will"), ("reconfig", "Regenerating .env")):
+            with self.subTest(choice=choice):
+                (self.repo / ".env").write_text("KVM_MONGO_PASSWORD=old\n")
+                (self.root / "running").touch()
+                (self.root / "answers").write_text(f"already has kvm-center state|{choice}\n{question}|yes\n")
+                docker.write_text(docker.read_text().replace('os.remove(os.path.join(root, "running"))', "pass"))
+                result = self.run_script("--interactive")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("could not remove the database volume", result.stderr)
+                self.assertEqual((self.repo / ".env").read_text(), "KVM_MONGO_PASSWORD=old\n")
 
     def test_documented_options(self):
         result = self.run_script("--server", "--addr", ":9000", "--data", "/x/data.json")

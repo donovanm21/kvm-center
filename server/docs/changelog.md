@@ -27,6 +27,7 @@ history for per-commit detail.
 
 ### Fixed
 - A VM or snapshot that is still being created when its dialog is closed no longer closes the next dialog, or shows its error there. What was entered in the new dialog was lost.
+- `bootstrap.sh --deploy` stops when there is a database but no `.env` with its password, and says where to find it. It invented a new password, with which the server could not open the database. **Start over** in `--interactive` works without `.env` too, and no longer reports a clean slate when the old database is still there.
 - The audit log says which groups a user and which roles a group was given, and the name of a user, group, role, snapshot policy or sign-in provider that was deleted. Before, there was only the ID, which nobody could look up any more.
 - `kvmc-backup` and the backup commands in the documentation create their files with mode 0600, like the server and `kvmctl` do. The documented command for the Docker host no longer leaves copies in `/tmp`.
 - An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
