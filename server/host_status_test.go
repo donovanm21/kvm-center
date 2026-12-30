@@ -112,3 +112,31 @@ func TestVMThatCrashedWhileTheServerWasDownIsReported(t *testing.T) {
 		t.Fatalf("notification %s, want %s", got, NotifyVMCrashed)
 	}
 }
+
+func TestHostThatRebootsFastIsNotExpectedDownAnyMore(t *testing.T) {
+	for _, c := range []struct {
+		before, after string
+		still         bool
+	}{
+		{"41d 3h 9m", "0h 0m", false},
+		{"0h 9m", "0h 1m", false},
+		{"1d 0h 0m", "23h 59m", false},
+		{"23h 59m", "1d 0h 0m", true}, // it has not gone down yet
+		{"0h 9m", "0h 9m", true},
+		{"0h 9m", "", true}, // unknown
+	} {
+		s := restarted(t, &models.Host{ID: "h1", Status: models.HostOnline, Uptime: c.before, LastSeen: time.Now()})
+		if err := s.SetHostExpectedDown("h1", "new kernel", "", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ApplyTelemetry(&models.TelemetryPayload{HostID: "h1", Timestamp: time.Now(), Uptime: c.after}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.work.seal(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.GetHost("h1").ExpectedDown; got != c.still {
+			t.Errorf("uptime %q then %q: expected down is %v, want %v", c.before, c.after, got, c.still)
+		}
+	}
+}

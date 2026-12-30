@@ -468,6 +468,7 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 	host.MemUsage = p.MemUsage
 	host.MemTotalMB = p.MemTotalMB
 	host.MemFreeMB = p.MemFreeMB
+	rebooted := uptimeMinutes(p.Uptime) >= 0 && uptimeMinutes(p.Uptime) < uptimeMinutes(host.Uptime)
 	host.Uptime = p.Uptime
 	host.LastSeen = p.Timestamp
 	host.Status = models.HostOnline
@@ -608,12 +609,15 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 
 	// Notification side effects — fan out outside the lock.
 	s.goWork("telemetry-fanout", func() {
-		if knownHost && !wasOnline {
-			// v5.56.0 — auto-clear any operator-set "expected down"
-			// flag now that the host is reporting again. Without this,
-			// a forgotten override would linger and silence future
-			// genuine offline events for this host.
+		// v5.56.0 — auto-clear any operator-set "expected down"
+		// flag now that the host is reporting again. Without this,
+		// a forgotten override would linger and silence future
+		// genuine offline events for this host. A fast reboot is over
+		// before the host counts as offline.
+		if rebooted || knownHost && !wasOnline {
 			s.clearExpectedDownOnRecovery(p.HostID)
+		}
+		if knownHost && !wasOnline {
 			s.fireNotification(&models.NotificationEvent{
 				Type:     NotifyHostRecovered,
 				Title:    "Host recovered: " + p.HostID,

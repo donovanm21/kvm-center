@@ -30,6 +30,7 @@ history for per-commit detail.
 - A snapshot always gets the name that was entered. When the browser was busy, the dialog could send the suggested name instead.
 - A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
+- The "expected down" mark of a host is also cleared when the host reboots within two minutes. It stayed set, and the next outage was not notified.
 - A VM or snapshot that is still being created when its dialog is closed no longer closes the next dialog, or shows its error there. What was entered in the new dialog was lost.
 - `bootstrap.sh --deploy` stops when there is a database but no `.env` with its password, and says where to find it. It invented a new password, with which the server could not open the database. **Start over** in `--interactive` works without `.env` too, and no longer reports a clean slate when the old database is still there. `--restore` stops the stack without `.env` too.
 - `update-agent.sh` and `bootstrap.sh --update-agents` work for an agent that was installed with another `--port` than 8081. The new agent was taken for broken and replaced by the old one, and a migration under way did not stop the update.
