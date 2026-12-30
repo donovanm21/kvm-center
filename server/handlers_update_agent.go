@@ -63,10 +63,13 @@ func handleUpdateAgent(store *Store) http.HandlerFunc {
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
-		success := resp.StatusCode < 400
+		success, errMsg := resp.StatusCode < 400, ""
+		if !success {
+			errMsg = strings.TrimSpace(string(body))
+		}
 		audit(store, r, AuditHostUpdateAgent, "host/"+id, map[string]string{
 			"status": http.StatusText(resp.StatusCode),
-		}, success, string(body))
+		}, success, errMsg)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(relayedStatus(resp.StatusCode))
 		_, _ = w.Write(body)

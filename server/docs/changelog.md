@@ -23,7 +23,7 @@ history for per-commit detail.
 - Administrators can record an observed success or failure for a stranded (`unknown`) command through `POST /api/admin/command-log/resolve`. Resolutions retain the actor and note, wait for persistence before acknowledgement, and prevent late agent outcomes from replacing the decision.
 
 ### Changed
-- The server image is based on Alpine 3.24. It was still built on 3.21, which has not received security fixes since November 2026.
+- The server image is based on Alpine 3.25. It was still built on 3.21, which has not received security fixes since November 2026.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
@@ -101,6 +101,7 @@ history for per-commit detail.
 - **Resume** continues a paused VM, in the web UI and with `kvmctl vm start`. libvirt pauses a VM when its storage is full; after space was freed, KVM Center offered only Force Off, which cuts its power. Upgrade agents to get this.
 - The dashboards name the states of VMs that do not run, for example "3 stopped · 1 crashed". Before, paused and crashed VMs were counted as stopped, and the filter "stopped" of the phone view listed them too.
 - A VM whose name is a number is no longer mixed up with the running VM that has this number as its ID. Its state, console, screenshot and snapshots were those of the other VM. New VMs cannot get a number as their name. A live migration of a VM with a space in its name is reported as running and can be cancelled. Upgrade agents for these.
+- The audit log and the task list name a change of the known hosts `ssh.known_hosts.update`. It was recorded as a change of the audit shipping. A successful update of an agent no longer carries an error text there.
 - A feature switch in Settings → General can be changed only when all of them were loaded. Before, a change could switch the others on again. Another kind chosen for a new identity provider no longer keeps the addresses of the first.
 - `-recovery-admin`, the documented way back in after a lost administrator password, exists: the server did not know this option and refused to start. It sets a new random password for the account `admin` and prints it in the log. With Docker Compose set `KVM_CENTER_RECOVERY_ADMIN=1` in `.env` for one start.
 - The TLS page shows waiting enrolments also when the server runs with `-no-tls`, and shows the expiry on the last day of a certificate, too. An expired certificate "has expired" instead of expiring in "-3 days".

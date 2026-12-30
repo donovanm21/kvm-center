@@ -82,3 +82,36 @@ func TestAuditListTakesANegativeOffset(t *testing.T) {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
+
+func TestKnownHostsAndAgentUpdatesAreAuditedAsWhatTheyAre(t *testing.T) {
+	status := http.StatusOK
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		w.Write([]byte("the answer of the agent"))
+	}))
+	defer agent.Close()
+	u, _ := url.Parse(agent.URL)
+	port, _ := strconv.Atoi(u.Port())
+	s := NewStore(t.TempDir() + "/data.json")
+	s.hosts["h1"] = &models.Host{ID: "h1", IP: u.Hostname(), AgentPort: port, LastSeen: time.Now()}
+	for _, tc := range []struct {
+		status int
+		err    string
+	}{{http.StatusOK, ""}, {http.StatusConflict, "the answer of the agent"}} {
+		status = tc.status
+		handleUpdateAgent(s)(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/hosts/h1/update-agent", nil))
+		events, _ := s.GetAuditEvents(AuditFilter{Action: AuditHostUpdateAgent})
+		found := false
+		for _, ev := range events {
+			found = found || ev.Success == (tc.err == "") && ev.Error == tc.err
+		}
+		if !found {
+			t.Errorf("status %d: no entry with the error %q", tc.status, tc.err)
+		}
+	}
+	handleSSHKnownHostsPut(s)(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/settings/ssh-known-hosts", strings.NewReader("hv1 ssh-ed25519 AAAA")))
+	if events, _ := s.GetAuditEvents(AuditFilter{Action: "ssh.known_hosts.update"}); len(events) != 1 {
+		t.Errorf("%d entries for the known hosts, want 1", len(events))
+	}
+	s.saveWG.Wait()
+}

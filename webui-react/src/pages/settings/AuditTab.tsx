@@ -89,6 +89,7 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'snapshot.policy.delete', label: 'snapshot.policy.delete' },
   { value: 'snapshot.policy.run', label: 'snapshot.policy.run' },
   { value: 'snapshot.policy.update', label: 'snapshot.policy.update' },
+  { value: 'ssh.known_hosts.update', label: 'ssh.known_hosts.update' },
   { value: 'storage.delete', label: 'storage.delete' },
   { value: 'storage.pool', label: 'storage.pool' },
   { value: 'storage.upload', label: 'storage.upload' },
