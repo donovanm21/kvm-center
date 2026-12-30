@@ -1,8 +1,13 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // resetLoginThrottle clears the in-process bucket map between tests
@@ -97,5 +102,46 @@ func TestLoginThrottle_LockExpires(t *testing.T) {
 	loginThrottleMu.Unlock()
 	if d := loginThrottleCheck("dave", "10.0.0.1"); d > 0 {
 		t.Fatalf("expired lock should report 0 remaining, got %v", d)
+	}
+}
+
+// The time of the answer showed which user names exist.
+func TestUnknownNameTakesAsLongAsAWrongPassword(t *testing.T) {
+	resetLoginThrottle(t)
+	store := newTestStore(t)
+	hash, err := hashPassword("correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []*models.User{
+		{Username: "known", Enabled: true, PasswordHash: hash},
+		{Username: "disabled", PasswordHash: hash},
+		{Username: "directory", Enabled: true},
+	} {
+		if err := store.CreateUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The shortest of three: other work on the computer only adds time.
+	took := func(name string) time.Duration {
+		shortest := time.Hour
+		for range 3 {
+			w, start := httptest.NewRecorder(), time.Now()
+			handleAuthLogin(store)(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"username":"`+name+`","password":"wrong"}`)))
+			shortest = min(shortest, time.Since(start))
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+			}
+		}
+		return shortest
+	}
+	known := took("known")
+	for _, name := range []string{"unknown", "disabled", "directory"} {
+		if d := took(name); d < known/3 {
+			t.Errorf("%s: refused after %s, a known name after %s", name, d, known)
+		}
+	}
+	if verifyPassword("", noPasswordHash) {
+		t.Error("an empty password fits an account without one")
 	}
 }

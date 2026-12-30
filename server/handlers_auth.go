@@ -137,7 +137,18 @@ func handleAuthLogin(store *Store) http.HandlerFunc {
 			return
 		}
 		u := store.GetUserByUsername(req.Username)
-		localOK := u != nil && u.Enabled && u.PasswordHash != "" && verifyPassword(req.Password, u.PasswordHash)
+		// An unknown name must take as long as a wrong password.
+		stored, usable := noPasswordHash, u != nil && u.Enabled && u.PasswordHash != ""
+		if usable {
+			stored = u.PasswordHash
+		}
+		select {
+		case passwordChecks <- struct{}{}:
+		case <-r.Context().Done():
+			return
+		}
+		localOK := verifyPassword(req.Password, stored) && usable
+		<-passwordChecks
 		via := "local"
 		if !localOK {
 			// Fall through to any enabled LDAP/AD providers. Each is tried
