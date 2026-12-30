@@ -361,14 +361,18 @@ func handleIDPUpdate(store *Store) http.Handler {
 		}
 		switch r.Method {
 		case http.MethodDelete:
+			detail := map[string]string{} // the ID alone tells nobody which one it was
+			if p := store.GetIDP(id); p != nil {
+				detail["name"] = p.Name
+			}
 			if err := store.DeleteIDP(id); err != nil {
 				audit(store, r, AuditIDPDelete, "idp/"+id, nil, false, err.Error())
 				writeError(w, http.StatusNotFound, err.Error())
 				return
 			}
 			store.AsyncSave()
-			audit(store, r, AuditIDPDelete, "idp/"+id, nil, true, "")
-			recordOperatorTask(store, r, AuditIDPDelete, "idp/"+id, nil, true, "")
+			audit(store, r, AuditIDPDelete, "idp/"+id, detail, true, "")
+			recordOperatorTask(store, r, AuditIDPDelete, "idp/"+id, detail, true, "")
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
 			var req struct {
