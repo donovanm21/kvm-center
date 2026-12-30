@@ -705,18 +705,18 @@ func checkHypervisors(store *Store) SubsystemHealth {
 	}
 }
 
-// checkGuestTools: count guests reporting vs expected, count
-// version-drifted. Stale = no telemetry in >guestToolsFreshness
-// (already enforced by the Mongo TTL).
+// checkGuestTools counts the guests that report, and those of them with other
+// kvm-tools than the server's. The last report of a guest stays in the store
+// when its VM is stopped or deleted, so old ones are left out.
 func checkGuestTools(store *Store) SubsystemHealth {
 	now := time.Now().UTC()
+	total, versions := 0, map[string]int{}
 	store.mu.RLock()
-	total := len(store.guestData)
-	versions := map[string]int{}
 	for _, g := range store.guestData {
-		if g == nil {
+		if !guestReportFresh(g, now) {
 			continue
 		}
+		total++
 		versions[g.Payload.KVMToolsVersion]++
 	}
 	store.mu.RUnlock()

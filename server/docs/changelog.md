@@ -38,6 +38,7 @@ history for per-commit detail.
 - The audit log says which groups a user and which roles a group was given, and the name of a user, group, role, snapshot policy or sign-in provider that was deleted. Before, there was only the ID, which nobody could look up any more.
 - `bootstrap.sh --update-agents` goes on when a hypervisor cannot be reached, and names at the end the ones that were not updated. It stopped there, and the hosts after it kept their old agent.
 - `kvmc-backup` and the backup commands in the documentation create their files with mode 0600, like the server and `kvmctl` do. The documented command for the Docker host no longer leaves copies in `/tmp`.
+- System Health counts only guests that still report. A deleted VM with old kvm-tools kept it amber for good.
 - An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
 - Creating a VM says so when autostart could not be set, and an edit of the memory shows the error of `virsh`. Upgrade agents to get this.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
