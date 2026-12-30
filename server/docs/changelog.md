@@ -41,6 +41,7 @@ history for per-commit detail.
 - An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
 - Creating a VM says so when autostart could not be set, and an edit of the memory shows the error of `virsh`. Upgrade agents to get this.
 - The live CPU and memory figures of VMs return within seconds after a server restart. An agent that had lost the server a few times waited half a minute every time. Upgrade agents to get this.
+- A host marked as "expected down" no longer sets off a "Hypervisor stopped reporting" alarm. Only the built-in notification was held back.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
 - A new system API token shows its secret also when the dialog was closed before the server answered. The token existed, but nobody had seen its secret.
 - The PCI devices of a host with more than one PCI domain (such as with Intel VMD) show their IOMMU groups, and a passed-through device has the right description.
