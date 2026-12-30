@@ -965,7 +965,7 @@ func TestFailedMigrationSaysThatTheVMDidNotStartAgain(t *testing.T) {
 	})
 }
 
-// The server takes "failed" for the end: it lets others start the VM again.
+// The server takes "failed" for the end, and notifies only once.
 func TestMigrationHasNotFailedBeforeItIsRolledBack(t *testing.T) {
 	for _, transport := range []string{"tls", "ssh"} {
 		t.Run(transport, func(t *testing.T) {

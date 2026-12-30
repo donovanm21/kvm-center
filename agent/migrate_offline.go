@@ -564,8 +564,8 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 			return
 		}
 		m.log("ROLLBACK: " + err.Error())
-		// Not "failed" yet: the server would take that for the end, and allow
-		// others to start the VM while it may run on the destination.
+		// Not "failed" yet: the server takes that for the end, and would send
+		// its only notification before it is known what became of the VM.
 		setMigStatus("rollback", 0, "Rolling back: "+err.Error())
 		if starting {
 			if lost := m.removeFromDestination(uuid, rollbackWait); lost != nil {
