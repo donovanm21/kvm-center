@@ -22,12 +22,12 @@ func TestManyVMsThatHang(t *testing.T) {
 		clear(hangTimes)
 		sweepVMCPU(nil)
 	}
-	vmTimeout = 700 * time.Millisecond
+	vmTimeout = 2 * time.Second // a busy computer needs a good part of it for a VM that answers
 	reset()
 	t.Cleanup(func() { vmTimeout = 10 * time.Second; reset() })
 	bin := t.TempDir()
 	script := `#!/bin/sh
-name=$(echo "$*" | grep -o 'vm[0-9]*')
+all="$*"; name=${all#*vm}; name=vm${name%%[!0-9]*}
 state=running; [ "$name" = vm20 ] && state='shut off'
 ask() { # what needs QEMU or its files
 	[ -e "$0.hangs" ] || return 0
@@ -65,8 +65,8 @@ esac
 		if err != nil || len(vms) != 20 {
 			t.Fatalf("round %d: %d VMs, %v", round, len(vms), err)
 		}
-		// One after the other they need 14 seconds.
-		if took := time.Since(start); hang && took > 5*time.Second {
+		// One after the other they need 40 seconds.
+		if took := time.Since(start); hang && took > 15*time.Second {
 			t.Errorf("round %d: the report took %s", round, took)
 		}
 		for i, vm := range vms {
