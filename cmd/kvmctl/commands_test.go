@@ -77,6 +77,22 @@ func TestMigrateDoesNotGuessTheMode(t *testing.T) {
 	}
 }
 
+// The affinity rules of the server know a VM only by its UUID in small letters.
+func TestCommandsUseTheUUIDOfTheServer(t *testing.T) {
+	_, commands := fakeServer(t)
+	if code := cmdVM([]string{"migrate", "U1", "--to", "hv2"}); code != 0 {
+		t.Fatalf("migrate: exit %d", code)
+	}
+	if code := cmdSnapshot([]string{"create", "U1"}); code != 0 {
+		t.Fatalf("snapshot: exit %d", code)
+	}
+	for _, sent := range *commands {
+		if sent["vm_uuid"] != "u1" {
+			t.Errorf("%v was sent with the UUID %v", sent["action"], sent["vm_uuid"])
+		}
+	}
+}
+
 // The server gives a live migration 30 minutes before it answers.
 func TestCommandsOutwaitTheServer(t *testing.T) {
 	if got := apiTimeout("/api/command"); got <= 30*time.Minute {

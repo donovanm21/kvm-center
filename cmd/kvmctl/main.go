@@ -285,7 +285,7 @@ func cmdVM(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	host, name, err := resolveVM(cfg, uuid)
+	host, uuid, name, err := resolveVM(cfg, uuid)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -355,7 +355,7 @@ func cmdSnapshot(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	host, name, err := resolveVM(cfg, uuid)
+	host, uuid, name, err := resolveVM(cfg, uuid)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -505,10 +505,12 @@ func sendCommand(cfg Config, body map[string]any) int {
 	return 0
 }
 
-func resolveVM(cfg Config, uuid string) (host, name string, err error) {
+// resolveVM finds a VM by its UUID in any case, and returns the UUID as the server
+// writes it: the affinity rules compare it letter by letter.
+func resolveVM(cfg Config, given string) (host, uuid, name string, err error) {
 	body, err := apiCall(cfg, "GET", "/api/vms", nil)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	var vms []struct {
 		UUID   string `json:"uuid"`
@@ -516,14 +518,14 @@ func resolveVM(cfg Config, uuid string) (host, name string, err error) {
 		HostID string `json:"host_id"`
 	}
 	if err := json.Unmarshal(body, &vms); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	for _, v := range vms {
-		if strings.EqualFold(v.UUID, uuid) {
-			return v.HostID, v.Name, nil
+		if strings.EqualFold(v.UUID, given) {
+			return v.HostID, v.UUID, v.Name, nil
 		}
 	}
-	return "", "", fmt.Errorf("vm %s not found", uuid)
+	return "", "", "", fmt.Errorf("vm %s not found", given)
 }
 
 func lookupHostIP(cfg Config, id string) (string, error) {
