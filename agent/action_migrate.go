@@ -216,21 +216,32 @@ func handleOfflineMigrateWithStarter(w http.ResponseWriter, req models.CommandRe
 		return
 	}
 	keepRaw := req.Params["keep_raw"] == "true"
-	// v5.11.4: if the server attached a grant (transport=tls),
-	// forward it to the destination so the libvirt hook on dest
-	// authorises the eventual VM start.
-	if grant := req.Params["grant"]; grant != "" && req.Params["migration_transport"] == "tls" {
-		if err := forwardGrantToDest(grantAddress(req), grant); err != nil {
-			respond(w, false, "destination rejected migration grant: "+err.Error())
-			return
-		}
-	}
 	opts := MTLSOptions{
 		TargetPool:    req.Params["target_pool"],
 		NewVMName:     req.Params["new_vm_name"],
 		RegenerateMAC: req.Params["regenerate_mac"] == "true",
 
 		DiscardSnapshots: req.Params["discard_snapshots"] == "true",
+	}
+	if req.Params["migration_transport"] == "tls" {
+		// v5.11.4: the server attached a grant, which the destination needs
+		// before the VM can start there, and to write out its disks.
+		opts.Grant, opts.DestAgent = req.Params["grant"], grantAddress(req)
+		if opts.Grant != "" {
+			answer, err := prepareGrant(opts.DestAgent, opts.Grant)
+			if err != nil {
+				respond(w, false, "destination rejected migration grant: "+err.Error())
+				return
+			}
+			opts.DestBoot = answer.BootID
+		} else if !keepRaw {
+			respond(w, false, "the server gave no permission for this migration: the destination must be an enrolled host")
+			return
+		}
+		if opts.DestBoot == "" && !keepRaw {
+			respond(w, false, "the agent on the destination is too old: it cannot confirm that the copied disks are on its storage. Upgrade it, then migrate again")
+			return
+		}
 	}
 	log.Printf("command: offline-migrate vm=%s → %s keep_raw=%v transport=%s pool=%q rename=%q regen_mac=%v (async)",
 		vmTarget, dest, keepRaw, req.Params["migration_transport"], opts.TargetPool, opts.NewVMName, opts.RegenerateMAC)

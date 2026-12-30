@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
@@ -183,7 +183,10 @@ func grantKeysForVerify(serverURL string) (cur, prev ed25519.PublicKey, prevUnti
 	return cur, grantPrevPubKey, grantPrevUntil
 }
 
-var errGrantSignature = errors.New("grant: signature invalid")
+var (
+	errGrantSignature = errors.New("grant: signature invalid")
+	errGrantExpired   = errors.New("grant: expired")
+)
 
 // verifyServerGrant checks a grant with the key of the server, and once more if
 // the server has changed its key since this agent asked for it.
@@ -234,7 +237,7 @@ func verifyGrantEnvelope(pub ed25519.PublicKey, envelope string) (*models.Migrat
 		return nil, fmt.Errorf("grant: unmarshal payload: %w", err)
 	}
 	if time.Now().Unix() > g.ExpiresAt {
-		return &g, errors.New("grant: expired")
+		return &g, errGrantExpired
 	}
 	return &g, nil
 }
@@ -327,31 +330,41 @@ func grantAddress(req models.CommandRequest) string {
 // right before virsh migrate. Dials the destination agent's
 // /prepare-grant endpoint and returns nil on 200, error otherwise.
 func forwardGrantToDest(destAddr, envelope string) error {
-	body, _ := json.Marshal(map[string]string{"grant": envelope})
-	req, err := http.NewRequest(http.MethodPost, "http://"+destAddr+"/prepare-grant", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("dest rejected grant: %s (%s)", resp.Status, strings.TrimSpace(string(b)))
-	}
-	return nil
+	_, err := prepareGrant(destAddr, envelope)
+	return err
+}
+
+func prepareGrant(destAddr, envelope string) (grantAnswer, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return postGrant(ctx, destAddr, "/prepare-grant", envelope)
 }
 
 // handlePrepareGrant is the destination-side endpoint. Validates the
 // grant signature + fields against the cached server pub key, records
 // consumption, and replies 200 or 4xx.
 func handlePrepareGrant(w http.ResponseWriter, r *http.Request) {
+	g := grantForThisHost(w, r, false)
+	if g == nil {
+		return
+	}
+	if ok, reason := recordConsumedGrant(g); !ok {
+		log.Printf("grants: reject id=%s reason=%s", g.ID, reason)
+		http.Error(w, "grant: "+reason, http.StatusConflict)
+		return
+	}
+	log.Printf("grants: accept id=%s src=%s dst=%s vm=%s ttl=%ds",
+		g.ID, g.Source, g.Dest, g.VMUUID, g.ExpiresAt-g.IssuedAt)
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "accepted", "grant_id": g.ID, "boot_id": bootID()})
+}
+
+// grantForThisHost reads the grant of a request. If it is not a valid one for a
+// migration to this host, it answers the request and returns nil.
+func grantForThisHost(w http.ResponseWriter, r *http.Request, mayBeExpired bool) *models.MigrationGrant {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
-		return
+		return nil
 	}
 	var req struct {
 		Grant string `json:"grant"`
@@ -359,21 +372,21 @@ func handlePrepareGrant(w http.ResponseWriter, r *http.Request) {
 	// Anyone who reaches the port can send this.
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxGrantRequest)).Decode(&req); err != nil || req.Grant == "" {
 		http.Error(w, "grant required", http.StatusBadRequest)
-		return
+		return nil
 	}
 	if ensureGrantPubKey(agentServerURL()) == nil {
 		http.Error(w, "grant pub key unavailable — server unreachable?", http.StatusServiceUnavailable)
-		return
+		return nil
 	}
 	g, err := verifyServerGrant(agentServerURL(), req.Grant)
-	if err != nil {
+	if err != nil && !(mayBeExpired && errors.Is(err, errGrantExpired)) {
 		if g != nil {
 			log.Printf("grants: reject id=%s reason=%v", g.ID, err)
 		} else {
 			log.Printf("grants: reject (undecodable): %v", err)
 		}
 		http.Error(w, err.Error(), http.StatusUnauthorized)
-		return
+		return nil
 	}
 	// Binding checks — dest must be us.
 	selfIDs := agentIdentityNames()
@@ -387,17 +400,9 @@ func handlePrepareGrant(w http.ResponseWriter, r *http.Request) {
 	if !destOK {
 		log.Printf("grants: reject id=%s reason=dest mismatch (grant.dst=%s, we=%v)", g.ID, g.Dest, selfIDs)
 		http.Error(w, "grant: destination mismatch", http.StatusForbidden)
-		return
+		return nil
 	}
-	if ok, reason := recordConsumedGrant(g); !ok {
-		log.Printf("grants: reject id=%s reason=%s", g.ID, reason)
-		http.Error(w, "grant: "+reason, http.StatusConflict)
-		return
-	}
-	log.Printf("grants: accept id=%s src=%s dst=%s vm=%s ttl=%ds",
-		g.ID, g.Source, g.Dest, g.VMUUID, g.ExpiresAt-g.IssuedAt)
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "accepted", "grant_id": g.ID})
+	return g
 }
 
 // handleGrantActive — the libvirt qemu hook dials this on the dest

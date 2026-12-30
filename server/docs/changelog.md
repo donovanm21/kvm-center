@@ -35,6 +35,7 @@ history for per-commit detail.
 - System Health says when the server cannot save its data, for example on a full or read-only disk, since when and why. It showed the database in green, while every change since then was lost at the next restart.
 - A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
 - `kvmctl vm migrate` works for a VM whose UUID was typed in capitals, also when there are affinity rules. They refused it.
+- **Data loss:** an offline migration deletes the disks on the source only after the destination has written its copies to its storage. A power cut or crash there within about half a minute after the migration "completed" lost the VM on both hosts. Over mTLS the agent of the destination confirms it, so upgrade the agents of all hosts: a migration to a host with an older agent is refused.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
 - Storage pools that are folders show the free space of their file system now, and the alarm on their use follows it. The figures were as old as the last refresh of the pool in libvirt, so a disk could fill up without an alarm.
 - The "expected down" mark of a host is also cleared when the host reboots within two minutes. It stayed set, and the next outage was not notified.

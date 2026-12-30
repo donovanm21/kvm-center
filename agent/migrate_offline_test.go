@@ -24,7 +24,7 @@ if [ "$1" = -c ]; then case $2 in qemu+*) host=dst ;; esac; shift 2; fi
 echo "$host $*" >>"$FAKE/log"
 vms=$FAKE/$host/vms; cmd=$1; shift
 [ -e "$FAKE/hook" ] && . "$FAKE/hook"
-case $cmd in destroy|undefine|dominfo) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; done ;; esac
+case $cmd in destroy|undefine|dominfo|dumpxml) eval "id=\${$#}"; for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; [ $cmd = dumpxml ] && [ "$(cat "$v/uuid" 2>/dev/null)" = "$id" ] && { set -- "$(basename "$v")"; break; }; done ;; esac
 last() { for a; do :; done; echo "$a"; }
 known() { [ -d "$vms/$1" ] || { echo "error: failed to get domain '$1'" >&2; exit 1; }; }
 case $cmd in
@@ -98,6 +98,11 @@ esac
 for a; do cmd=$a; done
 FAKE_HOST=dst exec sh -c "$cmd"
 `
+	fakeSync = `#!/bin/sh
+[ -e "$FAKE/unsynced" ] && { echo "sync: error syncing '$1': Input/output error" >&2; exit 1; }
+for a; do [ "$a" = -f ] || [ -e "$a" ] || { echo "sync: error opening '$a': No such file or directory" >&2; exit 1; }; done
+echo "$FAKE_HOST sync $*" >>"$FAKE/log"
+`
 	fakeSCP = `#!/bin/sh
 for a; do from=$to; to=$a; done
 host=dst cmd=scp
@@ -116,7 +121,7 @@ func newFakeHosts(t *testing.T) fakeHosts {
 	t.Helper()
 	f := fakeHosts{t, t.TempDir()}
 	bin := filepath.Join(f.dir, "bin")
-	for name, script := range map[string]string{"virsh": fakeVirsh, "qemu-img": fakeQemuImg, "ssh": fakeSSH, "scp": fakeSCP} {
+	for name, script := range map[string]string{"virsh": fakeVirsh, "qemu-img": fakeQemuImg, "ssh": fakeSSH, "scp": fakeSCP, "sync": fakeSync} {
 		f.write("bin/"+name, script)
 		if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
 			t.Fatal(err)
@@ -132,9 +137,12 @@ func newFakeHosts(t *testing.T) fakeHosts {
 	}
 	t.Setenv("FAKE", f.dir)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	poll, images, work, wait := migrationPoll, imageDir, migrationWorkDir, rollbackWait
+	poll, images, work, wait, config := migrationPoll, imageDir, migrationWorkDir, rollbackWait, libvirtConfigDir
 	migrationPoll, imageDir, migrationWorkDir, rollbackWait = time.Millisecond, filepath.Join(f.dir, "dst/images"), t.TempDir(), 100*time.Millisecond
-	t.Cleanup(func() { migrationPoll, imageDir, migrationWorkDir, rollbackWait = poll, images, work, wait })
+	libvirtConfigDir = filepath.Join(f.dir, "dst/vms")
+	t.Cleanup(func() {
+		migrationPoll, imageDir, migrationWorkDir, rollbackWait, libvirtConfigDir = poll, images, work, wait, config
+	})
 	return f
 }
 
@@ -185,8 +193,9 @@ func (f fakeHosts) addVM(host, name, uuid, state, format, data string) {
 // eachTransport runs a test for both ways to move an offline VM.
 func eachTransport(t *testing.T, test func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error)) {
 	t.Run("tls", func(t *testing.T) {
-		test(t, newFakeHosts(t), func(o MTLSOptions) error {
-			return offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", o)
+		f := newFakeHosts(t)
+		test(t, f, func(o MTLSOptions) error {
+			return offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", f.withAgent(o))
 		})
 	})
 	t.Run("ssh", func(t *testing.T) {
@@ -425,7 +434,7 @@ func TestOfflineMigrationUnderANewName(t *testing.T) {
 	f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
 	f.addVM("dst", "web", otherUUID, "running", "qcow2", "other VM")
 	f.write("dst/images/web-vda.qcow2", "QFIdisk of the other VM")
-	if err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", MTLSOptions{NewVMName: "web2", TargetPool: pool}); err != nil {
+	if err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", f.withAgent(MTLSOptions{NewVMName: "web2", TargetPool: pool})); err != nil {
 		t.Fatal(err)
 	}
 	f.untouched("dst", "web", otherUUID, "running", "qcow2", "other VM")
@@ -475,7 +484,7 @@ func TestOfflineMigrationCancelled(t *testing.T) {
 					cancel()
 					_ = os.WriteFile(filepath.Join(f.dir, "cancelled"), nil, 0o600)
 				}()
-				if err := offlineMigrateMTLS(ctx, "web", "198.51.100.2", MTLSOptions{}); err == nil {
+				if err := offlineMigrateMTLS(ctx, "web", "198.51.100.2", f.withAgent(MTLSOptions{})); err == nil {
 					t.Fatal("a cancelled migration was completed")
 				}
 				// Killing virsh in the middle of a stream can stop the libvirtd there.
@@ -991,7 +1000,7 @@ func TestOfflineMigrationRollsBackWhenTheDestinationAnswersAgain(t *testing.T) {
 // holdUntilGo waits, during runs once.
 func endOfMigration(t *testing.T, f fakeHosts, transport string, during func()) MigrationStatus {
 	t.Helper()
-	startOfflineMigrate("web", "198.51.100.2", "m1", false, transport, MTLSOptions{})
+	startOfflineMigrate("web", "198.51.100.2", "m1", false, transport, f.withAgent(MTLSOptions{}))
 	end := time.Now().Add(20 * time.Second)
 	for f.read("held") == "" && getMigStatus().Active && time.Now().Before(end) {
 		time.Sleep(time.Millisecond)

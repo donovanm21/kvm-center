@@ -89,6 +89,13 @@ migration cannot rename disks. It is refused if a VM on the target uses
 a file with the same path. A file that no VM there uses, such as an old
 copy of the disk, **is overwritten**.
 
+An offline migration deletes the disks on the source only after the
+target has written its copies to its storage. A power cut on the target
+no longer loses the VM. Over mTLS the agent on the target confirms this,
+so upgrade the agents of both hosts: with an older one on the target the
+migration is refused before the VM is shut down. If the target restarts
+during the migration, the migration fails and the VM stays on the source.
+
 An offline migration from the UI, with the progress bar running:
 
 ![Offline migration from the Actions menu](/api/docs/media/03-live-migration.webp)

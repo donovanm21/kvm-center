@@ -359,7 +359,7 @@ func commandMux() *http.ServeMux {
 	// Server-initiated routes require a valid command-auth signature (C1)
 	// once the server advertises that it signs (see command_auth.go).
 	// /health and routes with their own auth or non-server callers
-	// (/console + /ws use console tokens; /prepare-grant + /grant-active
+	// (/console + /ws use console tokens; /prepare-grant, /sync-vm + /grant-active
 	// are called by the libvirt qemu hook and peer agents) are
 	// intentionally left unwrapped.
 	mux.HandleFunc("/command", requireCommandAuth(handleCommand))
@@ -385,6 +385,7 @@ func commandMux() *http.ServeMux {
 	// incoming migration grant right before libvirtd handshakes with
 	// the source over qemu+tls.
 	mux.HandleFunc("/prepare-grant", handlePrepareGrant)
+	mux.HandleFunc("/sync-vm", handleSyncVM)
 	// v5.11.1: consulted by /etc/libvirt/hooks/qemu to enforce that a
 	// migration the dest is about to accept was actually authorised.
 	mux.HandleFunc("/grant-active", handleGrantActive)
