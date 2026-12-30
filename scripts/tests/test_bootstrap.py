@@ -124,6 +124,15 @@ class BootstrapTests(unittest.TestCase):
         (self.bin / "curl").write_text("#!/bin/sh\nexit 7\n")
         result = self.run_script("--update-agents", KVM_HVNODE_IPS="192.0.2.10")
         self.assertIn("failed on 192.0.2.10", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_a_host_that_cannot_be_reached_does_not_stop_the_others(self):
+        (self.bin / "ssh").write_text(SSH.replace(
+            "#!/bin/sh\n", '#!/bin/sh\ncase "$*" in *@192.0.2.10\\ *) echo "Connection timed out" >&2; exit 255;; esac\n', 1))
+        result = self.run_script("--update-agents", KVM_HVNODE_IPS="192.0.2.10 192.0.2.11")
+        self.assertTrue((self.root / "update-args").exists(), "the second host was not updated")
+        self.assertIn("Not updated: 192.0.2.10\n", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
 
     def test_restore_uses_the_volumes_of_the_stack(self):
         files = {"store.json": b"{}", "tls/server.crt": b"certificate", "ca/ca.crt": b"authority"}

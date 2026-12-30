@@ -478,9 +478,14 @@ EOF_ENV
       fi
     }
     FORCE="${KVM_CENTER_AGENT_UPDATE_FORCE:-0}"
+    FAILED=()
     for ip in $HOSTS; do
       echo "── $ip ───────────────────────────"
-      active=$(ssh_probe "$ip" 'port=$(systemctl show -p ExecStart --value kvm-center-agent 2>/dev/null | sed -nE "s/.*[[:space:]]--?port[[:space:]=]([0-9]+).*/\1/p"); curl -fsS "http://localhost:${port:-8081}/migrate-status" 2>/dev/null | grep -oE "\"active\":[[:space:]]*true" || true')
+      active=$(ssh_probe "$ip" 'port=$(systemctl show -p ExecStart --value kvm-center-agent 2>/dev/null | sed -nE "s/.*[[:space:]]--?port[[:space:]=]([0-9]+).*/\1/p"); curl -fsS "http://localhost:${port:-8081}/migrate-status" 2>/dev/null | grep -oE "\"active\":[[:space:]]*true" || true') || {
+        echo "  ✕ failed on $ip: no SSH connection"
+        FAILED+=("$ip")
+        continue
+      }
       if [[ -n "$active" && "$FORCE" != "1" ]]; then
         echo "  ⚠ agent reports an active migration; skipping update. Re-run with KVM_CENTER_AGENT_UPDATE_FORCE=1 to override (NOT recommended — will orphan the transfer)."
         continue
@@ -491,11 +496,16 @@ EOF_ENV
       SSH_CMD=(ssh "${SSH_PROBE_OPTS[@]}" "$SSH_USER@$ip"
         "f=\$(mktemp) || exit 1; trap 'rm -f \"\$f\"' EXIT; curl -fsSLk -o \"\$f\" ${BUILD_URL}/update-agent.sh || exit 1; if systemctl is-active --quiet kvm-center-agent; then [ ! -e /opt/kvm-center/kvm-center-agent.previous ] || mv -f /opt/kvm-center/kvm-center-agent.previous /opt/kvm-center/kvm-center-agent.previous.old; fi; bash \"\$f\" --from ${BUILD_URL} --insecure")
       if [[ -n "${KVM_HVNODE_SSH_PASS:-}" ]] && command -v sshpass >/dev/null 2>&1; then
-        sshpass -p "$KVM_HVNODE_SSH_PASS" "${SSH_CMD[@]}" || echo "  ✕ failed on $ip"
+        sshpass -p "$KVM_HVNODE_SSH_PASS" "${SSH_CMD[@]}" || { echo "  ✕ failed on $ip"; FAILED+=("$ip"); }
       else
-        "${SSH_CMD[@]}" || echo "  ✕ failed on $ip (set KVM_HVNODE_SSH_PASS for password auth)"
+        "${SSH_CMD[@]}" || { echo "  ✕ failed on $ip"; FAILED+=("$ip"); }
       fi
     done
+    if [[ ${#FAILED[@]} -gt 0 ]]; then
+      echo "Not updated: ${FAILED[*]}" >&2
+      [[ -n "${KVM_HVNODE_SSH_PASS:-}" ]] || echo "Set KVM_HVNODE_SSH_PASS if these hosts need a password." >&2
+      exit 1
+    fi
     ;;
 
   --logs)
