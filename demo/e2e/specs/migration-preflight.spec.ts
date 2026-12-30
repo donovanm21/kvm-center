@@ -202,3 +202,48 @@ test('Advanced preselects a storage pool that is active', async ({ page }) => {
   await modal.getByRole('button', { name: 'Migrate', exact: true }).click();
   await expect.poll(() => params.target_pool).toBe('images');
 });
+
+test('migration progress and cancellation follow the submitted request when names collide', async ({ page }) => {
+  let records: unknown[] = [];
+  let submittedID = '';
+  const cancellations: string[] = [];
+  await page.route('**/api/command', route => {
+    submittedID = route.request().postDataJSON().request_id;
+    const base = { vm_name: 'fixture-migration-vm', mode: 'offline', transport: 'tls', status: 'running' };
+    records = [
+      { ...base, id: 'other', request_id: 'unrelated', started_at: 200, source_host: 'another-host',
+        dest_host: 'another-peer', phase: 'unrelated copy', progress: 91 },
+      { ...base, id: 'mine', request_id: submittedID || 'issued-by-server', started_at: 100, source_host: 'fixture-source',
+        dest_host: 'fixture-target', phase: 'copying my disk', progress: 34 },
+    ];
+    return route.fulfill({ json: { success: true, message: 'ok' } });
+  });
+  await page.route('**/api/migrations/cancel?*', route => {
+    cancellations.push(new URL(route.request().url()).searchParams.get('id')!);
+    return route.fulfill({ json: { status: 'ok' } });
+  });
+  const modal = await fixture(page, 'stopped', 'online', 0, () => records);
+  await modal.getByRole('button', { name: 'Migrate', exact: true }).click();
+  await expect(modal).toContainText('copying my disk');
+  await expect(modal).not.toContainText('unrelated copy');
+  expect(submittedID).toMatch(/^req_[0-9a-f]{32}$/);
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel migration', exact: true }).click();
+  await expect.poll(() => cancellations).toEqual(['mine']);
+});
+
+test('a migration without a matching request cannot be cancelled from the submit dialog', async ({ page }) => {
+  let records: unknown[] = [];
+  await page.route('**/api/command', route => {
+    const base = { vm_name: 'fixture-migration-vm', source_host: 'fixture-source', dest_host: 'fixture-target',
+      mode: 'offline', status: 'running', progress: 23, phase: 'other transfer' };
+    records = [{ ...base, id: 'legacy' }, { ...base, id: 'different', request_id: 'another-request' }];
+    return route.fulfill({ json: { success: true } });
+  });
+  const modal = await fixture(page, 'stopped', 'online', 0, () => records);
+  await modal.getByRole('button', { name: 'Migrate', exact: true }).click();
+  await expect(page.locator('.topbar-mig-badge')).toContainText('2 migrating');
+  await expect(modal).toContainText('Waiting for a matching migration record');
+  await expect(modal).not.toContainText('other transfer');
+  await expect(modal.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+});

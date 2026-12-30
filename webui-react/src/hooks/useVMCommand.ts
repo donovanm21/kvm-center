@@ -18,6 +18,7 @@ export type VMAction =
   | 'CHANGE_MEDIA';
 
 export interface CommandInput {
+  request_id?: string;
   host_id: string;
   vm_uuid: string;
   vm_name: string;

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { apiGet } from '@/api/client';
 import { vmNameSchema } from '@/forms/schemas';
+import { randomID } from '@/utils/id';
 import { formatMemory } from '@/utils/memory';
 import type { StoragePool } from '@/types';
 
@@ -88,12 +89,10 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
   const [newVMName, setNewVMName] = useState<string>('');
   const [regenerateMAC, setRegenerateMAC] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  // Tracks whether we've already kicked off a migration in this modal
-  // session — once true we swap the form for a live progress view.
-  const [submittedAt, setSubmittedAt] = useState<number | null>(null);
-  // The records known at that moment. The new one is found by its ID, since
-  // the clocks of the browser and the server can differ.
-  const [knownIDs, setKnownIDs] = useState<string[]>([]);
+  // Freeze the submitted endpoints. Inventory can change as the VM moves.
+  const [submission, setSubmission] = useState<{
+    requestID: string; source: string; destination: string; name: string; mode: Mode; knownIDs: Set<string>;
+  } | null>(null);
   const cmd = useVMCommand();
   const migrations = useMigrations();
   const navigate = useNavigate();
@@ -112,7 +111,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
   // transport pin / rename / advanced options still applied.
   useEffect(() => {
     if (!open) {
-      setSubmittedAt(null);
+      setSubmission(null);
       setMode('offline');
       setTargetID('');
       setCopyStorage(true);
@@ -126,14 +125,19 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     }
   }, [open]);
 
-  // The record of the just-started migration: the newest one of this VM that
-  // was not there when it was submitted.
   const activeRecord = useMemo(() => {
-    if (submittedAt === null) return undefined;
-    return (migrations.data ?? [])
-      .filter((m) => m.vm_name === vm.name && !knownIDs.includes(m.id))
-      .sort((a, b) => b.started_at - a.started_at)[0];
-  }, [migrations.data, vm.name, submittedAt, knownIDs]);
+    if (!submission) return;
+    const candidates = (migrations.data ?? []).filter(m =>
+      m.source_host === submission.source && m.dest_host === submission.destination &&
+      m.mode === submission.mode && m.vm_name === submission.name && !submission.knownIDs.has(m.id));
+    const exact = candidates.filter(m => m.request_id === submission.requestID);
+    if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+    // Older servers may omit the ID. Retain their single completed result
+    // for display only. Never offer cancellation based on the VM name.
+    if (candidates.length === 1 && !candidates[0].request_id && candidates[0].status !== 'running') {
+      return candidates[0];
+    }
+  }, [migrations.data, submission]);
 
   // The first match becomes the choice, and stays it: a host that comes online
   // while the dialog is open must not take its place.
@@ -294,11 +298,14 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
       if (newVMName && newVMName !== vm.name) params.new_vm_name = newVMName;
       if (regenerateMAC) params.regenerate_mac = 'true';
     }
-    const startedAt = Date.now();
-    setKnownIDs((migrations.data ?? []).map((m) => m.id));
-    setSubmittedAt(startedAt);
+    const requestID = 'req_' + randomID();
+    setSubmission({
+      requestID, source: vm.host_id, destination: target.id, name: vm.name, mode,
+      knownIDs: new Set((migrations.data ?? []).map(m => m.id)),
+    });
     cmd.mutate(
       {
+        request_id: requestID,
         host_id: vm.host_id,
         vm_uuid: vm.uuid,
         vm_name: vm.name,
@@ -309,13 +316,13 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         onError: () => {
           // Server rejected (e.g. 409 — another migration on this host).
           // Drop back to the form so the toast is the visible feedback.
-          setSubmittedAt((cur) => (cur === startedAt ? null : cur));
+          setSubmission(cur => cur?.requestID === requestID ? null : cur);
         },
       },
     );
   };
 
-  if (onlinePeers.length === 0) {
+  if (!submission && onlinePeers.length === 0) {
     return (
       <Modal
         open={open}
@@ -330,7 +337,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
     );
   }
 
-  if (submittedAt !== null) {
+  if (submission) {
     // Post-submit progress view. The modal can be closed (the migration
     // keeps running on the agent + server) and reopened from the
     // Topbar's Migration Center badge.
@@ -351,7 +358,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
           <MigrationProgressCard m={activeRecord} />
         ) : (
           <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 0' }}>
-            Starting migration… progress will appear here once the agent reports back.
+            Waiting for a matching migration record. Check Migrations for activity on older servers.
           </div>
         )}
         {!ended && (
