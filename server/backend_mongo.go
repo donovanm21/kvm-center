@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -80,6 +81,7 @@ func (b *MongoBackend) Name() string { return "mongo" }
 // RedactedEndpoint strips the password out of the Mongo URI for UI
 // display. Keeps host + username visible so the operator can tell
 // which cluster they're pointed at without exposing credentials.
+// Options can hold some too.
 func (b *MongoBackend) RedactedEndpoint() string {
 	u, err := url.Parse(b.uri)
 	if err != nil {
@@ -90,8 +92,11 @@ func (b *MongoBackend) RedactedEndpoint() string {
 			u.User = url.UserPassword(u.User.Username(), "****")
 		}
 	}
+	u.RawQuery = mongoSecretOption.ReplaceAllString(u.RawQuery, "$1=****")
 	return u.String()
 }
+
+var mongoSecretOption = regexp.MustCompile(`(?i)([^&;=]*password|authMechanismProperties)=[^&;]*`)
 
 func (b *MongoBackend) Info(ctx context.Context) BackendInfo {
 	info := BackendInfo{Type: "mongo", Endpoint: b.RedactedEndpoint(), Healthy: false}
