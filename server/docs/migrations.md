@@ -35,7 +35,8 @@ migration fails, the copy is deleted and the VM stays on the source host.
 Before the VM is stopped, the agent checks that it can be moved:
 
 - every disk is an image file. LVM volumes and network disks are not
-  copied;
+  copied. Migrate such a VM live; the target needs a volume with the
+  same path;
 - the VM has no devices of the host (PCI or USB passthrough). On the
   target it would take whatever has the same address there, which can be
   the target's own network card. Remove them with `virsh edit` first;

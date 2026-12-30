@@ -165,6 +165,7 @@ history for per-commit detail.
 - Create VM works without an OS variant for PXE, imported disks and ISOs that are not recognised, and offers bridges that nothing is connected to yet. Upgrade agents to get this.
 - The list of PCI devices of a host shows which VM a device is assigned to. The column "In use by" was always empty.
 - Create VM and Migrate can be used with the keyboard alone: install source, host and the choice between offline and live.
+- The Migrate dialog allows a live migration of VMs with raw disks, as a drain and the API always did. It refused them, so that a VM on LVM volumes could not be moved from the UI at all.
 - The Migrate dialog says what happens to a VM that is switched off, and shows when a migration has ended and why it failed.
 - Edit resources keeps what was entered when the host refuses the change, a backup schedule by cron needs an expression, and a VM that is off can be moved to a host that is short of memory.
 - A command for a VM that is no longer on its host says so instead of "exit status 1". Upgrade agents to get this.
