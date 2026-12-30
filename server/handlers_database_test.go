@@ -19,6 +19,7 @@ func TestDatabaseCopyKeepsAwayFromTheDataFile(t *testing.T) {
 	}
 	dataFile := filepath.Join(dir, "data.json")
 	store := NewStoreWithBackend(NewJSONBackend(filepath.Join(dir, "active.json")), dataFile)
+	t.Cleanup(func() { store.saveWG.Wait() })
 	for path, want := range map[string]int{
 		dataFile:                             http.StatusBadRequest,
 		dir + "/./data.json":                 http.StatusBadRequest,

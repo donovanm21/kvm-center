@@ -125,10 +125,17 @@ func (s *Store) SaveChecked() error {
 	return s.saveCheckedContext(context.Background())
 }
 
-func (s *Store) saveCheckedContext(ctx context.Context) error {
+func (s *Store) saveCheckedContext(ctx context.Context) (err error) {
 	if s.backend == nil {
 		return errors.New("store: no persistence backend configured")
 	}
+	caller := ctx
+	defer func() {
+		// A caller that goes away says nothing about the storage.
+		if err == nil || !errors.Is(caller.Err(), context.Canceled) {
+			s.noteSave(err)
+		}
+	}()
 	if !s.isSaveGated() {
 		return errors.New("store: persistence is blocked until the initial backend load succeeds")
 	}
@@ -182,6 +189,24 @@ func (s *Store) saveCheckedContext(ctx context.Context) error {
 	s.mu.Unlock()
 	s.lastSavedHashes = hashes
 	return nil
+}
+
+// saveFailure says since when nothing could be saved, and why the last try failed.
+type saveFailure struct {
+	since time.Time
+	err   error
+}
+
+func (s *Store) noteSave(err error) {
+	if err == nil {
+		s.saveFailing.Store(nil)
+		return
+	}
+	now := saveFailure{since: time.Now().UTC(), err: err}
+	if old := s.saveFailing.Load(); old != nil {
+		now.since = old.since
+	}
+	s.saveFailing.Store(&now)
 }
 
 // snapshotBytes serializes a complete, internally consistent copy under the

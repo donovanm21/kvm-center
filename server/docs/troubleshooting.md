@@ -26,6 +26,7 @@ order: 80
 | Hypervisor doesn't show the mTLS pill | Cert exists but `hypervisor_certs.<hostid>` Host ID doesn't match. Check that you enrolled with the FQDN that matches the `_id` in `db.hosts`. |
 | Binary download fails from a hypervisor | v5.24+ serves binaries at `https://<server>:8190/downloads/*` — install snippets pass `curl -k` to tolerate the default self-signed cert. Make sure 8190/tcp is reachable from the hypervisor's management VLAN. |
 | Agent log shows `telemetry: server returned 403` | The server couldn't match the report to an enrolled host. The message says why. Upgrade the agent, or re-run `install.sh` to enrol the host again. If agents connect through a proxy that terminates TLS, connect them directly instead. |
+| System Health: `Changes are not being saved since …` | The server cannot write its data; the message says why. Everything goes on from memory, so **do not restart the server**: changes since then would be lost. Free space on the disk, or make it writable again. The next save, within 30 seconds, stores everything and the message goes away. If you must restart, first download a backup (Settings → Backup) and restore it afterwards. |
 | System Health: `Agent reports without a valid enrolment certificate` | The agent is too old to send its certificate, or the certificate is missing, expired, revoked, or issued for a different host ID. Upgrade the agent first; if the message stays, re-enrol the host. |
 
 ## Auth
