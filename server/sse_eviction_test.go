@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ import (
 // Publish calls.
 func TestSSEHub_EvictsStalledSubscriber(t *testing.T) {
 	hub := NewSSEHub()
-	sub := hub.subscribe()
+	sub := hub.subscribe("")
 	if sub == nil {
 		t.Fatal("subscribe returned nil")
 	}
@@ -40,7 +41,7 @@ func TestSSEHub_EvictsStalledSubscriber(t *testing.T) {
 // then catches up should not be evicted.
 func TestSSEHub_SuccessResetsDropCounter(t *testing.T) {
 	hub := NewSSEHub()
-	sub := hub.subscribe()
+	sub := hub.subscribe("")
 	if sub == nil {
 		t.Fatal("subscribe returned nil")
 	}
@@ -67,13 +68,13 @@ func TestSSEHub_CapRejects(t *testing.T) {
 	hub := NewSSEHub()
 	var subs []*sseSub
 	for i := 0; i < sseMaxSubscribers; i++ {
-		s := hub.subscribe()
+		s := hub.subscribe(fmt.Sprint("user", i))
 		if s == nil {
 			t.Fatalf("hit nil at i=%d, expected cap=%d", i, sseMaxSubscribers)
 		}
 		subs = append(subs, s)
 	}
-	if got := hub.subscribe(); got != nil {
+	if got := hub.subscribe(""); got != nil {
 		t.Fatal("subscribe past the cap returned non-nil")
 	}
 	// Clean up so later tests don't see the stale subs map.
@@ -86,4 +87,25 @@ func TestSSEHub_CapRejects(t *testing.T) {
 		}(s)
 	}
 	wg.Wait()
+}
+
+// One account can open many streams, but not those of everybody else.
+func TestOneAccountDoesNotTakeAllStreams(t *testing.T) {
+	hub := NewSSEHub()
+	var last *sseSub
+	for i := range sseMaxPerUser {
+		if last = hub.subscribe("busy"); last == nil {
+			t.Fatalf("stream %d was refused", i+1)
+		}
+	}
+	if hub.subscribe("busy") != nil {
+		t.Errorf("one account got more than %d streams", sseMaxPerUser)
+	}
+	if hub.subscribe("other") == nil {
+		t.Error("somebody else got none")
+	}
+	hub.unsubscribe(last)
+	if hub.subscribe("busy") == nil {
+		t.Error("no stream after one was closed")
+	}
 }

@@ -54,6 +54,9 @@ const (
 	// biggest deploy we can imagine + any lingering half-closed
 	// sockets waiting on TCP timeouts.
 	sseMaxSubscribers = 256
+	// sseMaxPerUser is how many of them one account can hold, so that it
+	// cannot take the live updates of everybody else.
+	sseMaxPerUser = 64
 	// sseMaxConsecutiveDrops is the number of events in a row we'll
 	// tolerate skipping for a given slow subscriber before evicting
 	// it. Drops mean the 32-entry channel buffer is full; three in a
@@ -75,6 +78,7 @@ type sseEvent struct {
 // fires once the counter hits sseMaxConsecutiveDrops, so a subscriber
 // can recover as long as it's keeping up.
 type sseSub struct {
+	user           string
 	ch             chan sseEvent
 	drops          atomic.Int32
 	evictRequested atomic.Bool
@@ -89,16 +93,25 @@ func NewSSEHub() *SSEHub {
 	return &SSEHub{subs: make(map[*sseSub]struct{})}
 }
 
-// subscribe returns a new subscriber, or nil if the cap is hit. The
-// caller must check nil and respond 503 to the client.
-func (h *SSEHub) subscribe() *sseSub {
+// subscribe returns a new subscriber for the account, or nil if a cap is
+// hit. The caller must check nil and respond 503 to the client.
+func (h *SSEHub) subscribe(user string) *sseSub {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	own := 0
+	for sub := range h.subs {
+		if sub.user == user {
+			own++
+		}
+	}
+	if own >= sseMaxPerUser {
+		return nil
+	}
 	if len(h.subs) >= sseMaxSubscribers {
 		log.Printf("sse: subscriber cap reached (%d); rejecting new client", sseMaxSubscribers)
 		return nil
 	}
-	sub := &sseSub{ch: make(chan sseEvent, sseBufferSize)}
+	sub := &sseSub{user: user, ch: make(chan sseEvent, sseBufferSize)}
 	h.subs[sub] = struct{}{}
 	return sub
 }
@@ -162,7 +175,11 @@ func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 			return
 		}
-		sub := hub.subscribe()
+		user := ""
+		if u := userFromRequest(r); u != nil {
+			user = u.ID
+		}
+		sub := hub.subscribe(user)
 		if sub == nil {
 			http.Error(w, "event stream at capacity, retry shortly", http.StatusServiceUnavailable)
 			return
