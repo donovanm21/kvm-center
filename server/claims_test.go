@@ -1,8 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"kvm-center/internal/models"
@@ -13,8 +13,8 @@ func TestSignInWithoutAnEmailGetsItsOwnAccount(t *testing.T) {
 	store := newTestStore(t)
 	github := &models.IdentityProvider{ID: "gh", Name: "GitHub", Kind: "github", Enabled: true, UserinfoURL: "https://api.github.com/user"}
 	signIn := func(body string) (*models.User, error) {
-		var claims map[string]any
-		if err := json.Unmarshal([]byte(body), &claims); err != nil {
+		claims, err := decodeClaims(strings.NewReader(body))
+		if err != nil {
 			t.Fatal(err)
 		}
 		return federatedLogin(store, httptest.NewRequest("GET", "/", nil), github, claims)

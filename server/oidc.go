@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -156,11 +157,15 @@ func fetchUserinfo(userinfoURL, accessToken string) (map[string]any, error) {
 		body, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("userinfo failed (%d): %s", resp.StatusCode, string(body))
 	}
-	var claims map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&claims); err != nil {
-		return nil, err
-	}
-	return claims, nil
+	return decodeClaims(resp.Body)
+}
+
+// decodeClaims keeps numbers as they were sent, for claimString.
+func decodeClaims(r io.Reader) (claims map[string]any, err error) {
+	d := json.NewDecoder(r)
+	d.UseNumber()
+	err = d.Decode(&claims)
+	return claims, err
 }
 
 // claimString pulls a string-ish value out of the userinfo claims map.
@@ -178,8 +183,11 @@ func claimString(claims map[string]any, key string) string {
 	switch x := v.(type) {
 	case string:
 		return x
-	case float64:
-		return fmt.Sprintf("%.0f", x)
+	case json.Number:
+		if f, err := x.Float64(); err == nil && math.Abs(f) < 1<<53 {
+			return fmt.Sprintf("%.0f", f)
+		}
+		return x.String() // a float64 would round it
 	case bool:
 		if x {
 			return "true"

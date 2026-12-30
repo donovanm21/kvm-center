@@ -23,10 +23,11 @@ history for per-commit detail.
 - Administrators can record an observed success or failure for a stranded (`unknown`) command through `POST /api/admin/command-log/resolve`. Resolutions retain the actor and note, wait for persistence before acknowledgement, and prevent late agent outcomes from replacing the decision.
 
 ### Changed
-- The server image is based on Alpine 3.24. It was still built on 3.21, which has not received security fixes since November 2026.
+- The server image is based on Alpine 3.25. It was still built on 3.21, which has not received security fixes since November 2026.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Sign-in through OAuth2 and OpenID Connect uses large numeric user IDs (above 9007199254740992) exactly as the provider sends them. An account with such an ID is linked again at the next sign-in when the provider confirms its email address; without that, a new account is created.
 - A snapshot always gets the name that was entered. When the browser was busy, the dialog could send the suggested name instead.
 - A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
