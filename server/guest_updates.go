@@ -51,6 +51,20 @@ func (e guestUpdateRepeated) Error() string {
 		"; leave these VMs out, or run the installer in the guest to repeat it"
 }
 
+// guestUpdateByHand names the VMs whose guests the server cannot update.
+type guestUpdateByHand []string
+
+func (e guestUpdateByHand) Error() string {
+	return "the server cannot update kvm-tools in " + strings.Join(e, ", ") +
+		": the installed version does not say which system it runs on, or it is not Linux or Windows on amd64; leave these VMs out, and run the installer in the guest"
+}
+
+// guestUpdateFits tells whether the server has a program for the platform that
+// a guest reports. kvm-tools of the first public release report none.
+func guestUpdateFits(osName, arch string) bool {
+	return (osName == "linux" || osName == "windows") && arch == "amd64"
+}
+
 func (s *guestUpdateState) Validate() error {
 	if s == nil {
 		return nil
@@ -227,6 +241,7 @@ func (s *Store) QueueGuestUpdate(id string, uuids []string) (map[string]any, err
 	}
 	next.Requests = slices.DeleteFunc(next.Requests, func(r guestUpdateRequest) bool { return !r.ofThisBuild() })
 	var repeated guestUpdateRepeated
+	var byHand guestUpdateByHand
 	for _, u := range uuids {
 		count, name := 0, ""
 		for _, vms := range s.vms {
@@ -241,6 +256,9 @@ func (s *Store) QueueGuestUpdate(id string, uuids []string) (map[string]any, err
 			s.mu.Unlock()
 			return nil, errGuestUpdate
 		}
+		if e := s.guestData[u]; e != nil && !guestUpdateFits(e.Payload.UpdateOS, e.Payload.Arch) {
+			byHand = append(byHand, name)
+		}
 		for _, r := range next.Requests {
 			for _, t := range r.Targets {
 				if t.UUID == u {
@@ -252,6 +270,10 @@ func (s *Store) QueueGuestUpdate(id string, uuids []string) (map[string]any, err
 	if len(repeated) > 0 {
 		s.mu.Unlock()
 		return nil, repeated
+	}
+	if len(byHand) > 0 {
+		s.mu.Unlock()
+		return nil, byHand
 	}
 	req := guestUpdateRequest{ID: id, Version: Version, Revision: GitSHA, Targets: []guestUpdateTarget{}}
 	for _, u := range uuids {
@@ -323,7 +345,7 @@ func (s *Store) OfferGuestUpdate(uuid, osName, arch, offerURL string) (string, s
 		return req.ID, "", errGuestUpdate
 	}
 	// Explicit platform only; old/ambiguous reports do not consume the request.
-	if (osName != "linux" && osName != "windows") || arch != "amd64" || req.Version != Version || req.Revision != GitSHA {
+	if !guestUpdateFits(osName, arch) || req.Version != Version || req.Revision != GitSHA {
 		s.mu.Unlock()
 		return req.ID, "", errGuestUpdate
 	}

@@ -128,6 +128,8 @@ export interface VM {
   guest_interfaces?: GuestInterface[];
   kvm_tools_version?: string;
   kvm_tools_update_queued?: boolean;
+  /** The server has no update for this guest: run the installer in it. */
+  kvm_tools_update_by_hand?: boolean;
   disk_type?: string;
   firmware?: string;
   machine_type?: string;

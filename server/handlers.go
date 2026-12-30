@@ -1387,7 +1387,8 @@ func handleKVMToolsUpdate(store *Store) http.HandlerFunc {
 			audit(store, r, AuditKVMToolsQueue, "request/"+req.ID, detail, true, "")
 		}
 		var repeated guestUpdateRepeated
-		if errors.As(err, &repeated) {
+		var byHand guestUpdateByHand
+		if errors.As(err, &repeated) || errors.As(err, &byHand) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}

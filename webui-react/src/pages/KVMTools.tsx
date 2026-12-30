@@ -91,7 +91,7 @@ export function KVMTools() {
   // become locked, up to date or absent. Only what is eligible now is queued.
   const eligible = new Set(
     (vms.data ?? [])
-      .filter((v) => !lockOf(v) && ['outdated', 'missing'].includes(classifyKVMTools(v, latestVer)))
+      .filter((v) => !lockOf(v) && canUpdateTools(v, classifyKVMTools(v, latestVer)))
       .map((v) => v.uuid),
   );
   const queueable = Array.from(selected).filter((uuid) => eligible.has(uuid));
@@ -100,7 +100,7 @@ export function KVMTools() {
   // A VM mid-migration shouldn't be queued for an update — the agent
   // will be busy and the kvm-tools update could land on a partially-
   // moved disk. Drop locked rows from the bulk-select pool.
-  const updateable = rows.filter((r) => !r.lock && (r.status === 'outdated' || r.status === 'missing'));
+  const updateable = rows.filter((r) => !r.lock && canUpdateTools(r.vm, r.status));
   const allSelected = updateable.length > 0 && updateable.every((r) => selected.has(r.vm.uuid));
   const someSelected = updateable.some((r) => selected.has(r.vm.uuid));
 
@@ -232,7 +232,7 @@ export function KVMTools() {
             <tbody>
               {pg.items.map(({ vm, status, lock }) => {
                 const checked = selected.has(vm.uuid);
-                const isUpdateable = status === 'outdated' || status === 'missing';
+                const isUpdateable = canUpdateTools(vm, status);
                 const locked = !!lock;
                 const lockTitle = lockTitleFor(lock);
                 const rowStyle: React.CSSProperties = locked
@@ -292,6 +292,10 @@ export function KVMTools() {
   );
 }
 
+function canUpdateTools(v: VM, status: KVMToolsStatus): boolean {
+  return (status === 'outdated' || status === 'missing') && !v.kvm_tools_update_by_hand;
+}
+
 // statusDetail expands the status pill with a one-liner describing the
 // specific issue — the user should be able to read the table and know
 // exactly why each warning row is flagged.
@@ -300,7 +304,9 @@ function statusDetail(status: KVMToolsStatus, v: VM, latest: string): string {
     case 'current':
       return `Running ${latest}`;
     case 'outdated':
-      return `Reporting ${v.kvm_tools_version} — server ships ${latest}`;
+      return v.kvm_tools_update_by_hand
+        ? `Reporting ${v.kvm_tools_version} — the server cannot update this installation; run the installer in the guest (server ships ${latest})`
+        : `Reporting ${v.kvm_tools_version} — server ships ${latest}`;
     case 'unknown':
       return `Reporting ${v.kvm_tools_version} — the version the server ships is not known`;
     case 'missing':

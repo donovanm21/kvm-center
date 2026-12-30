@@ -90,3 +90,16 @@ test('an update can be queued over plain HTTP', async ({ page }) => {
   await expect(page.getByText(/^Retained 1 update request;/)).toBeVisible();
   expect(queued).toEqual([{ request_id: expect.stringMatching(/^[0-9a-f]{32}$/), uuids: [vm(1).uuid] }]);
 });
+
+test('a guest that the server cannot update says what to do and is not queued', async ({ page }) => {
+  await loginAsAdmin(page);
+  await mockGet(page, '**/api/vms', [vm(1), { ...vm(2), kvm_tools_update_by_hand: true }]);
+  await mockGet(page, '**/api/migrations', []);
+  await mockGet(page, '**/api/kvm-tools/version', { version: 'v2' });
+  await page.goto('/kvm-tools');
+  await expect(page.getByText('Reporting v1 — the server cannot update this installation; run the installer in the guest (server ships v2)')).toBeVisible();
+  await expect(page.getByText('OUTDATED', { exact: true })).toHaveCount(2);
+  await expect(page.getByRole('checkbox', { name: 'Select vm-2' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Select all updateable' }).check();
+  await expect(page.getByRole('button', { name: 'Update 1 selected' })).toBeEnabled();
+});

@@ -427,6 +427,7 @@ type VM struct {
 	GuestInterfaces      []GuestInterface `json:"guest_interfaces,omitempty"`
 	KVMToolsVersion      string           `json:"kvm_tools_version,omitempty"`
 	KVMToolsUpdateQueued bool             `json:"kvm_tools_update_queued,omitempty"`
+	KVMToolsUpdateByHand bool             `json:"kvm_tools_update_by_hand,omitempty"` // set only in answers: the server has no update for what the guest reports
 
 	// User-editable, persisted in server store (rehydrated by UUID).
 	Notes string `json:"notes,omitempty"`
