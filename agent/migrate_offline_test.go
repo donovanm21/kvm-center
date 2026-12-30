@@ -483,6 +483,24 @@ func TestOfflineMigrationCancelled(t *testing.T) {
 	}
 }
 
+// A destination that refuses the connection was reported as one without pools.
+func TestOfflineMigrationToAnUnreachableDestination(t *testing.T) {
+	const refused = "unable to connect to server at '198.51.100.2:16514': Connection refused"
+	f := newFakeHosts(t)
+	f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+	f.write("hook", `[ "$host" = dst ] && { echo "error: failed to connect to the hypervisor" >&2; echo "error: `+refused+`" >&2; exit 1; }`)
+	err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", MTLSOptions{})
+	if err == nil || !strings.Contains(err.Error(), refused) || strings.Contains(err.Error(), "no active storage pools") {
+		t.Errorf("error: %v", err)
+	}
+	f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+
+	f.write("hook", `[ "$host $cmd" = "dst pool-list" ] && { echo; exit 0; }`)
+	if err := offlineMigrateMTLS(context.Background(), "web", "198.51.100.2", MTLSOptions{}); err == nil || !strings.Contains(err.Error(), "no active storage pools") {
+		t.Errorf("a destination without pools: %v", err)
+	}
+}
+
 func TestOfflineMigrationWhenTheDestinationKnowsTheVM(t *testing.T) {
 	for state, allowed := range map[string]bool{"shut off": true, "running": false} {
 		t.Run(state, func(t *testing.T) {

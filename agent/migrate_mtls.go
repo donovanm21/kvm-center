@@ -52,7 +52,10 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 		// by libvirt. Keeps the happy path working on installs that
 		// ship a non-default pool name (Rocky 9 typically has one
 		// called "images").
-		pool = pickDestinationPool(ctx, uri)
+		var err error
+		if pool, err = pickDestinationPool(dst); err != nil {
+			return fmt.Errorf("cannot list the storage pools of %s: %w", dest, err)
+		}
 		if pool == "" {
 			return errors.New("no active storage pools on destination — create one or pick explicitly in the Advanced modal")
 		}
@@ -228,34 +231,34 @@ func randomLocalMAC() string {
 
 // pickDestinationPool asks the destination libvirtd for its active
 // storage pools and returns the best one for receiving a new volume.
-// Preference: "default" > first active pool. Empty string when
-// nothing matches (caller turns that into a surfaced error).
-func pickDestinationPool(ctx context.Context, uri string) string {
+// Preference: "default" > first active pool. Empty string when it has
+// none. A destination that does not answer is an error, not "no pools".
+func pickDestinationPool(dst virshFunc) (string, error) {
 	// v5.27.3: `--state-running` was added in libvirt 4.0 but some
 	// EL9 hosts still ship a virsh that rejects it ("doesn't support
 	// option --state-running"). Plain `pool-list --name` already
 	// returns active pools only; if an operator has inactive pools
 	// they want to target, they pass them explicitly via the
 	// Advanced modal.
-	out, err := exec.CommandContext(ctx, "virsh", "-c", uri, "pool-list", "--name").Output()
+	out, err := dst("pool-list", "--name")
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var candidates []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		n := strings.TrimSpace(line)
 		if n == "" {
 			continue
 		}
 		if n == "default" {
-			return n
+			return n, nil
 		}
 		candidates = append(candidates, n)
 	}
 	if len(candidates) > 0 {
-		return candidates[0]
+		return candidates[0], nil
 	}
-	return ""
+	return "", nil
 }
 
 // extractPoolPath pulls the directory from a libvirt pool's dumpxml.
