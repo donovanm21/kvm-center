@@ -559,6 +559,9 @@ type offlineMove struct {
 	sendNVRAM func(path string) (string, error)
 	edit      func(definition string) string
 	define    func(definition string) error
+	// sync returns when the defined VM, with these files, is on the storage of
+	// the destination.
+	sync func(paths []string) error
 }
 
 func (m offlineMove) run(ctx context.Context) (err error) {
@@ -681,6 +684,10 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	if definition, err = rewriteDisks(definition, moved); err != nil {
 		return err
 	}
+	var files []string
+	for _, d := range moved {
+		files = append(files, d.Path)
+	}
 	definition = allowMissingMedia(definition)
 	nvram, err := nvramFile(definition)
 	if err != nil {
@@ -695,6 +702,7 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 		if definition, err = rewriteNVRAM(definition, sent); err != nil {
 			return err
 		}
+		files = append(files, sent)
 		m.log("transferred the UEFI variables to " + sent)
 	}
 	definition = m.edit(definition)
@@ -709,6 +717,14 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	defining = true
 	if err := m.define(definition); err != nil {
 		return fmt.Errorf("define on the destination: %w", err)
+	}
+	// Before the start: a rollback would lose what the guest has written there.
+	setMigStatus("define", 90, "Writing the disks to the storage of the destination")
+	if err := m.sync(files); err != nil {
+		return fmt.Errorf("the destination did not confirm that the disks are on its storage: %w", err)
+	}
+	if err := checkCancel(ctx); err != nil {
+		return err
 	}
 	setMigStatus("start", 93, "Checking that "+m.finalName+" can run on the destination")
 	starting = true

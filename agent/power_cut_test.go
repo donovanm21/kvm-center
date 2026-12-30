@@ -99,7 +99,7 @@ func TestOfflineMigrationSaysWhenItCutThePower(t *testing.T) {
 			if hook != "" {
 				f.write("hook", hook)
 			}
-			startOfflineMigrate("web", "198.51.100.2", "", false, transport, MTLSOptions{})
+			startOfflineMigrate("web", "198.51.100.2", "", false, transport, f.withAgent(MTLSOptions{}))
 			status := func() MigrationStatus { migStatusMu.RLock(); defer migStatusMu.RUnlock(); return migStatus }
 			for end := time.Now().Add(20 * time.Second); status().Active && time.Now().Before(end); {
 				time.Sleep(time.Millisecond)

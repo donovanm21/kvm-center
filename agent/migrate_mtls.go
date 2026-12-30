@@ -145,6 +145,7 @@ func offlineMigrateMTLS(ctx context.Context, vmName, dest string, opts MTLSOptio
 			_, err := outputOf(cmd)
 			return err
 		},
+		sync: func([]string) error { return syncOnDestination(ctx, opts.DestAgent, opts.Grant, opts.DestBoot) },
 	}.run(ctx)
 }
 

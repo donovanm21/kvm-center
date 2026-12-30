@@ -207,6 +207,10 @@ type MTLSOptions struct {
 	RegenerateMAC bool   // rewrite every <mac/> in domain XML to a fresh random local MAC
 
 	DiscardSnapshots bool // the caller knows that the VM's snapshots are lost
+
+	DestAgent string // address of the agent on the destination
+	Grant     string // the server's permission for this migration
+	DestBoot  string // the destination's boot ID when it accepted the grant
 }
 
 func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transport string, mtlsOptions MTLSOptions) {
@@ -366,6 +370,10 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 	if err := checkSSHOptions(opts, dst); err != nil {
 		return err
 	}
+	boot, err := sshOutput(dest, "cat "+bootIDFile)
+	if err != nil {
+		return fmt.Errorf("cannot reach the destination: %w", err)
+	}
 	var created []string
 	create := func(base, ext string) (string, error) {
 		path, err := createRemoteFile(dest, base, ext)
@@ -441,6 +449,7 @@ func offlineMigrate(ctx context.Context, vmName, dest string, keepRaw bool, opts
 			}
 			return nil
 		},
+		sync: func(paths []string) error { return sshSync(dest, boot, paths) },
 	}.run(ctx)
 }
 
