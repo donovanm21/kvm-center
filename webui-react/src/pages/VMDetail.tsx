@@ -879,6 +879,17 @@ function withCurrent(offered: { value: string; label: string }[], current: strin
     : [{ value: current, label: current ? `${current} (current)` : 'not reported' }, ...offered];
 }
 
+function resourcesOf(vm: VM) {
+  return {
+    vcpus: vm.cpu_count || 1,
+    memMB: vm.mem_total_mb || 1024,
+    bootDev: vm.boot_dev || '',
+    cpuMode: vm.cpu_mode || '',
+    videoModel: vm.video_model || '',
+    autostart: !!vm.autostart,
+  };
+}
+
 function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
   const hostsQ = useHosts();
   const host = hostsQ.data?.find((h) => h.id === vm.host_id);
@@ -886,12 +897,10 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
   const hostMaxMemMB = host?.mem_total_mb || 65536;
 
   const [open, setOpen] = useState(false);
-  const [vcpus, setVcpus] = useState<number>(vm.cpu_count || 1);
-  const [memMB, setMemMB] = useState<number>(vm.mem_total_mb || 1024);
-  const [bootDev, setBootDev] = useState<string>(vm.boot_dev || '');
-  const [cpuMode, setCpuMode] = useState<string>(vm.cpu_mode || '');
-  const [videoModel, setVideoModel] = useState<string>(vm.video_model || '');
-  const [autostart, setAutostart] = useState<boolean>(!!vm.autostart);
+  // Only the fields that were changed here. The others follow the VM.
+  const [entered, setEntered] = useState<Partial<ReturnType<typeof resourcesOf>>>({});
+  const { vcpus, memMB, bootDev, cpuMode, videoModel, autostart } = { ...resourcesOf(vm), ...entered };
+  const enter = (change: typeof entered) => setEntered((e) => ({ ...e, ...change }));
   const [rebootPrompt, setRebootPrompt] = useState<string | null>(null);
   const [capRaisePrompt, setCapRaisePrompt] = useState<Record<string, string> | null>(null);
   const cmd = useVMCommand();
@@ -899,19 +908,6 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
   // XML-edited fields require the VM to be stopped — agent refuses
   // the edit otherwise. Disable them in the form with helper text.
   const offlineOnlyDisabled = vm.state !== 'stopped';
-
-  // Reset fields when the modal reopens so a cancelled edit doesn't
-  // leave stale values in the form.
-  useEffect(() => {
-    if (open) {
-      setVcpus(vm.cpu_count || 1);
-      setMemMB(vm.mem_total_mb || 1024);
-      setBootDev(vm.boot_dev || '');
-      setCpuMode(vm.cpu_mode || '');
-      setVideoModel(vm.video_model || '');
-      setAutostart(!!vm.autostart);
-    }
-  }, [open, vm.cpu_count, vm.mem_total_mb, vm.boot_dev, vm.cpu_mode, vm.video_model, vm.autostart]);
 
   const submit = () => {
     const params: Record<string, string> = {};
@@ -981,7 +977,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
         className="btn-secondary-sm"
         disabled={!canEdit}
         title={canEdit ? 'Edit vCPU + memory (live if libvirt permits, else config + reboot)' : 'Requires vm.edit permission'}
-        onClick={() => setOpen(true)}
+        onClick={() => { setEntered({}); setOpen(true); }}
       >
         Edit resources
       </button>
@@ -1004,7 +1000,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             meta={`host has ${hostMaxVcpu} logical CPUs`}
           >
             <select aria-label="vCPUs" value={vcpus}
-              onChange={(e) => setVcpus(parseInt(e.target.value) || 1)}
+              onChange={(e) => enter({ vcpus: parseInt(e.target.value) || 1 })}
               style={resourceInput}>
               {Array.from({ length: Math.max(hostMaxVcpu, vm.cpu_count) }, (_, i) => i + 1).map((n) => (
                 <option key={n} value={n}>{n}{n === 1 ? ' vCPU' : ' vCPUs'}</option>
@@ -1017,11 +1013,11 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             meta={`host has ${hostMaxMemMB.toLocaleString()} MB`}
           >
             <NumberInput aria-label="Memory (MB)" min={128} step={128} max={hostMaxMemMB} value={memMB}
-              onValue={(n) => setMemMB(Math.min(n, hostMaxMemMB))}
+              onValue={(n) => enter({ memMB: Math.min(n, hostMaxMemMB) })}
               style={resourceInput} />
             <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
               {[1024, 2048, 4096, 8192, 16384].filter((n) => n <= hostMaxMemMB).map((n) => (
-                <button key={n} type="button" onClick={() => setMemMB(n)}
+                <button key={n} type="button" onClick={() => enter({ memMB: n })}
                   className="btn-secondary-sm"
                   style={{ fontSize: 10, padding: '2px 8px' }}>
                   {n >= 1024 ? `${n / 1024}G` : `${n}M`}
@@ -1035,7 +1031,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             help={offlineOnlyDisabled ? 'VM must be shut off to change the boot device.' : undefined}
             disabled={offlineOnlyDisabled}
           >
-            <select aria-label="Boot device" value={bootDev} onChange={(e) => setBootDev(e.target.value)}
+            <select aria-label="Boot device" value={bootDev} onChange={(e) => enter({ bootDev: e.target.value })}
               disabled={offlineOnlyDisabled} style={resourceInput}>
               {withCurrent(BOOT_DEVICES, vm.boot_dev || '').map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
             </select>
@@ -1048,7 +1044,7 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
               : CPU_MODE_HELP[cpuMode]}
             disabled={offlineOnlyDisabled}
           >
-            <select aria-label="CPU mode" value={cpuMode} onChange={(e) => setCpuMode(e.target.value)}
+            <select aria-label="CPU mode" value={cpuMode} onChange={(e) => enter({ cpuMode: e.target.value })}
               disabled={offlineOnlyDisabled} style={resourceInput}>
               {withCurrent(CPU_MODES, vm.cpu_mode || '').map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
@@ -1061,14 +1057,14 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
               : VIDEO_MODEL_HELP[videoModel]}
             disabled={offlineOnlyDisabled}
           >
-            <select aria-label="Video adapter" value={videoModel} onChange={(e) => setVideoModel(e.target.value)}
+            <select aria-label="Video adapter" value={videoModel} onChange={(e) => enter({ videoModel: e.target.value })}
               disabled={offlineOnlyDisabled} style={resourceInput}>
               {withCurrent(VIDEO_MODELS, vm.video_model || '').map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
             </select>
           </EditRow>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', cursor: 'pointer' }}>
-            <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
+            <input type="checkbox" checked={autostart} onChange={(e) => enter({ autostart: e.target.checked })} />
             <span style={{ color: 'var(--text-body)' }}>Auto-start on hypervisor boot</span>
           </label>
 

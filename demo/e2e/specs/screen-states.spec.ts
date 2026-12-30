@@ -359,3 +359,57 @@ test('a time that has not come is not shown as a date', async ({ page }) => {
   await page.goto('/hosts');
   await expect(page.getByTitle('new disk', { exact: true })).toBeVisible();
 });
+
+test('an unsaved note does not move to the page of another VM', async ({ page }) => {
+  await inventory(page, vm({ notes: 'about the fixture' }), vm({ uuid: gone, name: 'other-vm', notes: 'about the other' }));
+  await page.goto(`/vms/${uuid}`);
+  await page.getByRole('link', { name: /VMs|Virtual/ }).first().click();
+  await page.getByRole('link', { name: 'other-vm' }).click();
+  await expect(page.getByText('about the other')).toBeVisible();
+  const notes = page.locator('.panel', { has: page.getByRole('heading', { name: 'Notes' }) });
+  await notes.getByRole('button', { name: 'Edit' }).click();
+  await notes.getByRole('textbox').fill('only for the other');
+  await page.evaluate(() => history.go(-2)); // the Back button's list of earlier pages
+  await expect(page).toHaveURL(new RegExp(uuid));
+  await expect(page.getByText('fixture-vm').first()).toBeVisible();
+  await expect(notes.getByText('about the fixture')).toBeVisible();
+  await expect(notes.getByRole('textbox')).toHaveCount(0);
+});
+
+test('Edit resources keeps what was entered when the VM changes', async ({ page }) => {
+  await page.clock.install();
+  const vms = await inventory(page, vm());
+  const sent: any[] = [];
+  await page.route('**/api/command', route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { success: true, message: 'saved' } }); });
+  await page.goto(`/vms/${uuid}/hardware`);
+  await page.getByRole('button', { name: 'Edit resources' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit resources — fixture-vm' });
+  await dialog.getByRole('button', { name: '4G' }).click();
+  vms.json = [vm({ state: 'stopped', cpu_count: 2, boot_dev: 'network' })];
+  await refreshQueries(page);
+  await expect(dialog.getByLabel('Boot device')).toBeEnabled();
+  await expect(dialog.getByLabel('Boot device')).toHaveValue('network'); // not touched: follows the VM
+  await expect(dialog.getByLabel('vCPUs')).toHaveValue('2');
+  await expect(dialog.getByLabel('Memory (MB)')).toHaveValue('4096');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => sent.map(c => c.params)).toEqual([{ mem_mb: '4096' }]);
+
+  await page.getByRole('button', { name: 'Edit resources' }).click();
+  await expect(dialog.getByLabel('Memory (MB)')).toHaveValue('1024'); // a new dialog starts from the VM
+});
+
+test('the name in a list opens the page once, or only a new tab', async ({ page, context }) => {
+  await inventory(page, vm());
+  for (const [list, name] of [['/vms', 'fixture-vm'], ['/hosts', 'fixture-a']]) {
+    await page.goto(list);
+    const link = page.getByRole('link', { name, exact: true });
+    const tab = context.waitForEvent('page');
+    await link.click({ modifiers: ['ControlOrMeta'] });
+    await (await tab).close();
+    await expect(link).toBeVisible(); // the list is still there
+    await link.click();
+    await expect(link).toHaveCount(0);
+    await page.goBack();
+    await expect(link).toBeVisible();
+  }
+});
