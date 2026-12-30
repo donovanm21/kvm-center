@@ -44,6 +44,10 @@ restarting VMs stay on the desktop SPA. The one exception is the
 | VMs → detail | Resources (vCPU, memory, disk, snapshot count), guest agent block (OS, hostname, kernel, uptime, IPs, kvm-tools version), per-filesystem usage meters |
 | Activity  | Latest 50 audit events, glance-at-it stream, no filters (use the desktop Settings → Audit tab for filtered drill-in) |
 
+A tab shows only to people with the permission for it: `host.view`
+for Hosts, `vm.view` for VMs, `audit.view` for Activity. The built-in
+Operator and Viewer roles do not include `audit.view`.
+
 The bottom tab bar is fixed-position, so it stays visible at all
 times regardless of how long the page is. List ordering is stable
 across React Query polls (10 s) — hosts sort by id, VMs by name —

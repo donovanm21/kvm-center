@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
+import { useAuth } from '@/hooks/useAuth';
 import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { qk } from '@/queryKeys';
 import type { Host, MigrationRecord } from '@/types';
@@ -10,6 +11,7 @@ import type { Host, MigrationRecord } from '@/types';
 // queries the desktop Dashboard uses, so the React Query cache is
 // shared if the operator flips between mobile and desktop.
 export function MobileDashboard() {
+  const { hasPerm } = useAuth();
   const hosts = useQuery({ queryKey: qk.hosts(), queryFn: () => apiGet<Host[]>('/api/hosts') });
   const vms = useDedupedVMs();
   const migrations = useQuery({ queryKey: qk.migrations(), queryFn: () => apiGet<MigrationRecord[]>('/api/migrations') });
@@ -42,7 +44,7 @@ export function MobileDashboard() {
       <div className="m-section">
         <div className="m-section-h">
           <h2>Recent migrations</h2>
-          {recentMigs.length > 0 && <Link to="/m/activity">View all</Link>}
+          {recentMigs.length > 0 && hasPerm('audit.view') && <Link to="/m/activity">All activity</Link>}
         </div>
         {migrations.isLoading && <div className="m-placeholder">Loading…</div>}
         {migrations.error && <div className="m-error">Failed to load migrations.{migrations.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}

@@ -6,10 +6,11 @@ import { useAuth } from '@/hooks/useAuth';
 // MobileShell — top header (brand + logout) and bottom tab bar
 // (Dashboard / Hosts / VMs / Activity). Body sits between them and
 // is the only scrollable region, so the tab bar always stays
-// reachable on long lists. iOS safe-area insets respected via
+// reachable on long lists. A tab shows only to those who may open it, as
+// in the desktop sidebar. iOS safe-area insets respected via
 // env(safe-area-inset-*).
 export function MobileShell() {
-  const { user, logout } = useAuth();
+  const { user, logout, hasPerm } = useAuth();
   const nav = useNavigate();
 
   async function onLogout() {
@@ -46,9 +47,9 @@ export function MobileShell() {
 
       <nav className="m-tabbar" aria-label="Primary navigation">
         <TabLink to="/m" end glyph="◉" label="Overview" />
-        <TabLink to="/m/hosts" glyph="▤" label="Hosts" />
-        <TabLink to="/m/vms" glyph="▣" label="VMs" />
-        <TabLink to="/m/activity" glyph="≡" label="Activity" />
+        {hasPerm('host.view') && <TabLink to="/m/hosts" glyph="▤" label="Hosts" />}
+        {hasPerm('vm.view') && <TabLink to="/m/vms" glyph="▣" label="VMs" />}
+        {hasPerm('audit.view') && <TabLink to="/m/activity" glyph="≡" label="Activity" />}
       </nav>
     </div>
   );

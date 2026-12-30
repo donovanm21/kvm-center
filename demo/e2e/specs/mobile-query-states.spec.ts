@@ -73,3 +73,28 @@ test('/m: a page that stops rendering says so', async ({ page }) => {
   await page.goto('/m/vms');
   await expect(page.getByRole('alert')).toContainText('Something went wrong on this page.');
 });
+
+test('/m: a Viewer gets only the tabs they may open', async ({ page, browser }) => {
+  await loginAsAdmin(page);
+  await expect(page.getByRole('link', { name: 'Hosts' }).first()).toBeVisible();
+  const username = 'fixture-phone-viewer';
+  const created = await page.request.post('/api/users', {
+    data: { username, password: 'synthetic-password', role_ids: ['role_viewer'], enabled: true } });
+  expect(created.ok(), await created.text()).toBe(true);
+  const context = await browser.newContext();
+  try {
+    const phone = await context.newPage();
+    await phone.goto('/m');
+    await phone.locator('#login-username').fill(username);
+    await phone.locator('#login-password').fill('synthetic-password');
+    await phone.getByRole('button', { name: 'Sign In' }).click();
+    const tabs = phone.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link');
+    await expect(tabs).toHaveText([/Overview/, /Hosts/, /VMs/]);
+    // Their migrations are listed, without a way to the audit log.
+    await expect(phone.locator('.m-stat')).toHaveCount(4);
+    await expect(phone.locator('a[href="/m/activity"]')).toHaveCount(0);
+  } finally { await context.close(); }
+
+  await page.goto('/m');
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link')).toHaveText([/Overview/, /Hosts/, /VMs/, /Activity/]);
+});
