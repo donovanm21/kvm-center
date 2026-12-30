@@ -106,7 +106,8 @@ func (s *Store) createUserLocked(u *models.User) error {
 	if u.CreatedAt.IsZero() {
 		u.CreatedAt = time.Now()
 	}
-	s.users[u.ID] = u
+	stored := *u // the caller goes on reading its own
+	s.users[u.ID] = &stored
 	return nil
 }
 
@@ -164,7 +165,8 @@ func (s *Store) CreateGroup(g *models.Group) error {
 	if g.CreatedAt.IsZero() {
 		g.CreatedAt = time.Now()
 	}
-	s.groups[g.ID] = g
+	stored := *g
+	s.groups[g.ID] = &stored
 	return nil
 }
 
@@ -331,7 +333,8 @@ func (s *Store) CreateRole(r *models.Role) error {
 		r.CreatedAt = time.Now()
 	}
 	r.BuiltIn = false
-	s.roles[r.ID] = r
+	stored := *r
+	s.roles[r.ID] = &stored
 	return nil
 }
 
