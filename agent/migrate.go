@@ -267,22 +267,25 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 		Detail:      "Initialising offline migration",
 		StartedAt:   time.Now().Unix(),
 	}
-	// Open the server-push stream. Best-effort: if the server doesn't
-	// have the gRPC listener yet (old deploy), reporter stays nil and
-	// progress continues to flow via HTTP /migrate-status polling.
-	if migrationID != "" && telemetryServerURL != "" {
-		grpcAddr := deriveGRPCAddr(telemetryServerURL)
-		if grpcAddr != "" {
-			if rep, err := OpenMigrationProgressReporter(ctx, grpcAddr); err == nil {
-				migReporter = rep
-			} else {
-				log.Printf("migrate: gRPC progress reporter disabled (%v) — HTTP polling still covers", err)
-			}
-		}
-	}
 	migStatusMu.Unlock()
 
 	go func() {
+		// Open the server-push stream. Best-effort: without it progress still
+		// flows via HTTP /migrate-status polling. Not under the lock, and not
+		// before the command is answered: it can take long to find out that
+		// the server is away.
+		if migrationID != "" && telemetryServerURL != "" {
+			if grpcAddr := deriveGRPCAddr(telemetryServerURL); grpcAddr != "" {
+				rep, err := OpenMigrationProgressReporter(ctx, grpcAddr)
+				if err != nil {
+					log.Printf("migrate: gRPC progress reporter disabled (%v) — HTTP polling still covers", err)
+				} else {
+					migStatusMu.Lock()
+					migReporter = rep
+					migStatusMu.Unlock()
+				}
+			}
+		}
 		var err error
 		// v5.11.6: mTLS path uses virsh vol-upload over qemu+tls://
 		// instead of scp. Falls back to ssh path when transport is
@@ -316,22 +319,24 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 			migStatus.Elapsed = time.Now().Unix() - migStatus.StartedAt
 		}
 		migCancel = nil
-		// Flush one terminal frame so the SPA sees phase=complete/failed
-		// without waiting on the next poll, then close the stream.
-		if migReporter != nil {
-			_ = migReporter.Send(ProgressFrame{
-				MigrationID: migStatus.MigrationID,
-				VMName:      migStatus.VMName,
-				DestHost:    migStatus.Dest,
-				Phase:       migStatus.Phase,
-				ProgressPct: int32(migStatus.Progress),
-				Detail:      migStatus.Detail,
-				Error:       migStatus.Error,
-			})
-			_, _, _ = migReporter.Close()
-			migReporter = nil
+		reporter, last := migReporter, ProgressFrame{
+			MigrationID: migStatus.MigrationID,
+			VMName:      migStatus.VMName,
+			DestHost:    migStatus.Dest,
+			Phase:       migStatus.Phase,
+			ProgressPct: int32(migStatus.Progress),
+			Detail:      migStatus.Detail,
+			Error:       migStatus.Error,
 		}
+		migReporter = nil
 		migStatusMu.Unlock()
+		// Send one terminal frame so the SPA sees phase=complete/failed
+		// without waiting on the next poll, then close the stream. A server
+		// that is away answers neither, so again without the lock.
+		if reporter != nil {
+			_ = reporter.Send(last)
+			_, _, _ = reporter.Close()
+		}
 	}()
 }
 
