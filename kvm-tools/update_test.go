@@ -5,12 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"kvm-center/internal/downloadkey"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // updateServer answers like the control plane, or like somebody in its place.
@@ -90,6 +93,60 @@ func TestUpdateFromTheKnownServer(t *testing.T) {
 	}
 	if key, err := knownServerKey(); err != nil || !key.Equal(s.key.Public()) {
 		t.Fatal("the current key was not stored:", err)
+	}
+}
+
+// slowLine sends the binary in two halves with a pause between them.
+type slowLine struct {
+	http.RoundTripper
+	pause time.Duration
+}
+
+func (l slowLine) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.RoundTripper.RoundTrip(r)
+	if err != nil || r.URL.Path != "/binary" {
+		return resp, err
+	}
+	all, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	reader, writer := io.Pipe()
+	resp.Body = reader
+	go func() {
+		writer.Write(all[:len(all)/2])
+		select {
+		case <-time.After(l.pause):
+			writer.Write(all[len(all)/2:])
+			writer.Close()
+		case <-r.Context().Done():
+			writer.CloseWithError(r.Context().Err())
+		}
+	}()
+	return resp, err
+}
+
+// handled answers from the handler, without a network, which synctest cannot wait for.
+type handled struct{ http.Handler }
+
+func (h handled) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Result(), nil
+}
+
+// Many guests can share a slow line, and the server offers a version only once.
+func TestUpdateOverASlowLine(t *testing.T) {
+	useKeyFile(t)
+	s := newUpdateServer(t)
+	rememberServerKey(s.URL)
+	path := filepath.Join(t.TempDir(), "kvm-tools.new")
+	synctest.Test(t, func(t *testing.T) {
+		httpClient = &http.Client{Timeout: 10 * time.Second, Transport: slowLine{handled{s.Config.Handler}, 9 * time.Minute}}
+		if err := downloadUpdate(s.URL, s.URL+"/binary", path); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if b, _ := os.ReadFile(path); string(b) != "new kvm-tools" {
+		t.Fatalf("stored %q", b)
 	}
 }
 
