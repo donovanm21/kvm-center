@@ -59,7 +59,11 @@ undefine)
 dominfo) known "$1"; echo "Name:           $1"; echo "Autostart:      $([ -e "$vms/$1/autostart" ] && echo enable || echo disable)"; echo "Autostart Once: enable"; echo "Managed save:   $([ -e "$vms/$1/saved" ] && echo yes || echo no)" ;;
 autostart) known "$1"; : >"$vms/$1/autostart" ;;
 snapshot-list) n=$(last "$@"); known "$n"; cat "$vms/$n/snapshots" 2>/dev/null; echo ;;
-list) case "$*" in *--uuid*) cat "$vms"/*/uuid 2>/dev/null; : ;; *) ls "$vms" ;; esac ;;
+list) for v in "$vms"/*; do
+    [ -d "$v" ] || continue
+    case "$*" in *--all*) ;; *) [ "$(cat "$v/state")" = "shut off" ] && continue ;; esac
+    case "$*" in *--uuid*) cat "$v/uuid" ;; *) basename "$v" ;; esac
+  done ;;
 domuuid) known "$1"; cat "$vms/$1/uuid" ;;
 domjobabort) [ "$1" = -- ] && shift; known "$1"; [ -e "$FAKE/job" ] || { echo "error: Requested operation is not valid: no job is active on the domain" >&2; exit 1; }; rm "$FAKE/job" ;;
 domname) for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && basename "$v" && exit 0; done; echo "error: failed to get domain" >&2; exit 1 ;;
@@ -124,9 +128,9 @@ func newFakeHosts(t *testing.T) fakeHosts {
 	}
 	t.Setenv("FAKE", f.dir)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	poll, images, work := migrationPoll, imageDir, migrationWorkDir
-	migrationPoll, imageDir, migrationWorkDir = time.Millisecond, filepath.Join(f.dir, "dst/images"), t.TempDir()
-	t.Cleanup(func() { migrationPoll, imageDir, migrationWorkDir = poll, images, work })
+	poll, images, work, wait := migrationPoll, imageDir, migrationWorkDir, rollbackWait
+	migrationPoll, imageDir, migrationWorkDir, rollbackWait = time.Millisecond, filepath.Join(f.dir, "dst/images"), t.TempDir(), 100*time.Millisecond
+	t.Cleanup(func() { migrationPoll, imageDir, migrationWorkDir, rollbackWait = poll, images, work, wait })
 	return f
 }
 
@@ -858,4 +862,43 @@ func TestCancelledUploadEndsItsInput(t *testing.T) {
 	if n, err := r.Read(buf); n != 0 || err != io.EOF {
 		t.Errorf("after the cancellation: %d, %v, want the end", n, err)
 	}
+}
+
+// The destination starts the VM and is not reachable from then on.
+const lostAtStart = `if [ "$host" = dst ]; then
+  [ "$cmd" = start ] && { echo running >"$vms/web/state"; : >"$FAKE/lost"; }
+  [ -e "$FAKE/lost" ] && { echo x >>"$FAKE/refused"; [ "$(wc -l <"$FAKE/refused")" -lt "$(cat "$FAKE/refuse")" ] || rm "$FAKE/lost"; echo "error: unable to connect to server" >&2; exit 1; }
+fi
+:`
+
+func TestOfflineMigrationNeverRunsTheVMTwice(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.write("hook", lostAtStart)
+		f.write("refuse", "1000000")
+		err := migrate(MTLSOptions{})
+		if err == nil || !strings.Contains(err.Error(), "web may run on the destination now") {
+			t.Errorf("got %v", err)
+		}
+		f.untouched("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		if f.read("dst/vms/web/state") != "running" || f.read("dst/images/web-vda.qcow2") != "QFIguest data" {
+			t.Error("the disk of a VM that may run was removed")
+		}
+	})
+}
+
+func TestOfflineMigrationRollsBackWhenTheDestinationAnswersAgain(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		f.write("hook", lostAtStart)
+		f.write("refuse", "5") // start, then destroy, undefine and list, then destroy
+		rollbackWait = 20 * time.Second
+		if err := migrate(MTLSOptions{}); err == nil || strings.Contains(err.Error(), "may run") {
+			t.Errorf("got %v", err)
+		}
+		f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
+		if f.read("dst/vms/web/uuid") != "" || f.read("dst/images/web-vda.qcow2") != "" {
+			t.Error("the VM was not removed from the destination")
+		}
+	})
 }

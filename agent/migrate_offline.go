@@ -456,6 +456,29 @@ func restartAfterRollback(vmName string, wasRunning bool, logStep func(string)) 
 	logStep("ROLLBACK: source VM restarted")
 }
 
+// rollbackWait is how long a rollback tries to stop the VM on the destination.
+var rollbackWait = 2 * time.Minute
+
+// removeFromDestination removes what the migration defined there, by UUID:
+// whatever has the name may be another VM. An error means that the VM may still
+// run there.
+func (m offlineMove) removeFromDestination(uuid string, wait time.Duration) error {
+	for end := time.Now().Add(wait); ; time.Sleep(migrationPoll) {
+		_, _ = m.undo("destroy", uuid)
+		_, _ = m.undo("undefine", uuid, "--nvram", "--managed-save", "--snapshots-metadata")
+		active, err := m.undo("list", "--uuid")
+		if err == nil && !slices.ContainsFunc(strings.Fields(active), func(u string) bool { return strings.EqualFold(u, uuid) }) {
+			return nil
+		}
+		if err == nil {
+			err = errors.New("it cannot be stopped there")
+		}
+		if time.Now().After(end) {
+			return err
+		}
+	}
+}
+
 // proveOnDestination shows that the destination can run the VM: libvirt has
 // found and QEMU has opened everything the definition names. The source disks
 // are deleted after this. A VM that was shut off is started paused, so that the
@@ -482,7 +505,8 @@ func proveOnDestination(ctx context.Context, name string, running bool, dst virs
 func waitForState(ctx context.Context, name, want string, dst virshFunc) error {
 	var state string
 	var err error
-	for i := 0; i < 30; i++ {
+	// A destination that does not answer keeps each virsh for minutes.
+	for i, start := 0, time.Now(); i < 30 && time.Since(start) < time.Minute; i++ {
 		if err := checkCancel(ctx); err != nil {
 			return err
 		}
@@ -529,17 +553,22 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	}
 	defer os.RemoveAll(workDir)
 
-	defining := false
+	defining, starting := false, false
 	defer func() {
 		if err == nil {
 			return
 		}
 		m.log("ROLLBACK: " + err.Error())
 		setMigStatus("failed", 0, "Rolling back: "+err.Error())
-		if defining {
-			// By UUID: whatever has the name may be another VM.
-			_, _ = m.undo("destroy", uuid)
-			_, _ = m.undo("undefine", uuid, "--nvram", "--managed-save", "--snapshots-metadata")
+		if starting {
+			if lost := m.removeFromDestination(uuid, rollbackWait); lost != nil {
+				// Two running copies of a VM are worse than none.
+				err = fmt.Errorf("%w. %s may run on the destination now, so it stays off here (%v). Only one of them may run: remove it there before you start it here", err, m.finalName, lost)
+				m.log("ROLLBACK incomplete: " + err.Error())
+				return
+			}
+		} else if defining {
+			_ = m.removeFromDestination(uuid, 0)
 		}
 		m.discard()
 		restartAfterRollback(m.vmName, running, m.log)
@@ -654,6 +683,7 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 		return fmt.Errorf("define on the destination: %w", err)
 	}
 	setMigStatus("start", 93, "Checking that "+m.finalName+" can run on the destination")
+	starting = true
 	if err := proveOnDestination(ctx, m.finalName, running, m.dst); err != nil {
 		return err
 	}
