@@ -125,6 +125,7 @@ func runCommandBodyAsyncWithExecutor(req models.CommandRequest, execute func(htt
 }
 
 func executeClaimedCommand(req models.CommandRequest, execute func(http.ResponseWriter, models.CommandRequest)) (cap *captureResponseWriter) {
+	defer startWork(req.Action + " of " + req.VMName)()
 	cap = newCaptureResponseWriter()
 	defer func() {
 		if rec := recover(); rec != nil {

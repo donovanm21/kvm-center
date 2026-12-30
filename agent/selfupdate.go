@@ -97,6 +97,10 @@ func handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 				http.StatusConflict)
 			return
 		}
+		if work := runningWork(); work != "" {
+			http.Error(w, "refusing self-update: the agent is still busy ("+work+"). Try again when that is done.", http.StatusConflict)
+			return
+		}
 	}
 	// Pin to the configured server. Reject any caller-supplied override —
 	// downloading + executing a binary from an attacker-named URL would be
@@ -195,9 +199,13 @@ func handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 	// Give the HTTP response a moment to flush, then exit so systemd
-	// restarts us with the new binary.
+	// restarts us with the new binary. A command that arrived during the
+	// download is finished first.
 	go func() {
 		time.Sleep(1 * time.Second)
+		if r.URL.Query().Get("force") != "1" {
+			waitForWork(time.Second)
+		}
 		log.Println("self-update: exiting for systemd restart")
 		os.Exit(0)
 	}()
