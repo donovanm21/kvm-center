@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,14 @@ func hashPassword(password string) (string, error) {
 		base64.StdEncoding.EncodeToString(salt),
 		base64.StdEncoding.EncodeToString(key)), nil
 }
+
+// noPasswordHash is what a password is checked against if there is no account.
+var noPasswordHash = fmt.Sprintf("pbkdf2$sha256$%d$%s$%s", pbkdf2Iterations,
+	base64.StdEncoding.EncodeToString(make([]byte, pbkdf2SaltLen)), base64.StdEncoding.EncodeToString(make([]byte, pbkdf2KeyLen)))
+
+// passwordChecks leaves half of the processors to the rest of the server,
+// however many sign-ins arrive: each costs tens of milliseconds.
+var passwordChecks = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))
 
 // verifyPassword returns true if password matches the stored hash.
 // Constant-time comparison prevents timing leaks.

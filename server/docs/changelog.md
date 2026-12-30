@@ -278,6 +278,7 @@ history for per-commit detail.
 - An agent refuses console data of more than 16 MB at once. One user with `vm.console` could stop the agent of a host. Upgrade agents to get this.
 - Signing out also removes what the page had loaded, so the next user of the same browser tab does not see it. If signing out fails, the page says so instead of showing the login page while the session goes on.
 - The installer keeps its downloads in a directory of its own, and uses a local binary only from the directory of the script.
+- A failed sign-in takes the same time whether or not the user name exists.
 - Of several first registrations at the same time only one becomes administrator.
 - API tokens with scopes can no longer manage their owner's account: they could create a token without limits. Live updates and task lists now respect the permissions and scopes of who reads them.
 - `X-Forwarded-For` is read from its end, and only entries written by proxies in `KVM_CENTER_TRUSTED_PROXIES` count. If requests pass several proxies, list all of them. Clients could choose the address that is logged and throttled for them.
