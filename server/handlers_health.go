@@ -107,7 +107,7 @@ type HostHealthBrief struct {
 // **current** state, not history.
 type HealthProblem struct {
 	Severity string `json:"severity"` // amber | red (green items aren't problems)
-	Source   string `json:"source"`   // "hypervisors" | "tls" | "migrations" | "command_log" | "snapshots"
+	Source   string `json:"source"`   // "database" | "backup" | "hypervisors" | "tls" | "migrations" | "command_log" | "snapshots"
 	Resource string `json:"resource"`
 	Summary  string `json:"summary"`
 }
@@ -377,6 +377,15 @@ func computeProblems(store *Store, ca *ClusterCA, reloader *CertReloader) []Heal
 	}
 	sort.Slice(probs, func(i, j int) bool { return probs[i].Resource < probs[j].Resource })
 
+	if f := store.saveFailing.Load(); f != nil {
+		probs = append(probs, HealthProblem{
+			Severity: "red",
+			Source:   "database",
+			Resource: "database",
+			Summary:  "Changes are not being saved since " + f.since.Format(time.RFC3339) + " and are lost at the next restart: " + f.err.Error(),
+		})
+	}
+
 	if sc := store.GetBackupSchedule(); sc != nil && sc.Enabled && sc.LastRunErr != "" {
 		probs = append(probs, HealthProblem{
 			Severity: "red",
@@ -597,6 +606,16 @@ func checkDatabase(store *Store) SubsystemHealth {
 		return SubsystemHealth{
 			Status:     healthStatusRed,
 			Headline:   "Backend unhealthy: " + info.Error,
+			Detail:     detail,
+			MeasuredAt: now,
+		}
+	}
+	// Not red: /health would answer 503, and the restart that follows loses
+	// what could not be saved. computeProblems lists it in red.
+	if f := store.saveFailing.Load(); f != nil {
+		return SubsystemHealth{
+			Status:     healthStatusAmber,
+			Headline:   "Changes are not being saved: " + f.err.Error(),
 			Detail:     detail,
 			MeasuredAt: now,
 		}

@@ -136,9 +136,11 @@ type Store struct {
 	// collection.
 	tagEditMu contextMutex // serializes API tag compare/edit/durable acknowledgement
 	saveMu    contextMutex
-	work      workSet
-	saves     workSet
-	shutdown  *shutdownCoordinator
+	// saveFailing is nil while the last save worked.
+	saveFailing atomic.Pointer[saveFailure]
+	work        workSet
+	saves       workSet
+	shutdown    *shutdownCoordinator
 	// Fingerprints of the last successful backend write; guarded by saveMu.
 	lastSavedHashes map[string]uint64
 	// saveQueued (v5.60.4) coalesces concurrent AsyncSave invocations
