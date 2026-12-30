@@ -39,7 +39,7 @@ func handleTasksRecent(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid task query")
 			return
 		}
-		for _, key := range []string{"host_id", "vm_uuid"} {
+		for _, key := range []string{"host_id", "vm_uuid", "request_id"} {
 			if values, ok := query[key]; ok && (len(values) != 1 || strings.TrimSpace(values[0]) == "") {
 				writeError(w, http.StatusBadRequest, "expected one nonempty "+key)
 				return
@@ -53,9 +53,12 @@ func handleTasksRecent(store *Store) http.HandlerFunc {
 		}
 		// Apply the limit after visibility and target matching. Busy hosts
 		// must not crowd another object's history out of the result.
-		host, uuid := query.Get("host_id"), query.Get("vm_uuid")
+		host, uuid, id := query.Get("host_id"), query.Get("vm_uuid"), query.Get("request_id")
 		entries := make([]*models.CommandLogEntry, 0, limit)
 		for _, task := range visibleTasks(store, r, 0) {
+			if id != "" && task.RequestID != id {
+				continue
+			}
 			if host != "" && task.HostID != host {
 				continue
 			}
