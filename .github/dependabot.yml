@@ -25,6 +25,22 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
+  # Playwright of the browser tests and the recordings. The images in the two
+  # Dockerfiles must get the same version; a test in scripts/tests checks it.
+  - package-ecosystem: npm
+    directories:
+      - "/demo/e2e"
+      - "/demo/walkthroughs"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      playwright:
+        patterns:
+          - "@playwright/test"
+    commit-message:
+      prefix: "chore(deps)"
+
   # GitHub Actions used in .github/workflows/.
   - package-ecosystem: github-actions
     directory: "/"

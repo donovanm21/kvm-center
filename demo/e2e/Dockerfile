@@ -11,7 +11,7 @@
 #     -v "$(pwd)/demo/e2e:/work" \
 #     kvmc-e2e
 
-FROM mcr.microsoft.com/playwright:v1.50.0-jammy
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 WORKDIR /work
 COPY package.json ./
