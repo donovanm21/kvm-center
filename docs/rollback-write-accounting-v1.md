@@ -48,8 +48,8 @@ post-restart backup. It checks:
 
 - VM note, group description, disabled alarm name/timestamp and VM tags.
 - The authorized synthetic token's last-use timestamp without altering its other fields.
-- Exactly four generated audit records: baseline backup export and the note,
-  group and tag edits; all previous audit records remain unchanged.
+- Exactly five generated audit records: baseline backup export and the note,
+  group, alarm and tag edits; all previous audit records remain unchanged.
 - Exactly one completed server-side group-update task, with no native dispatch.
 - The three built-in roles generated on first boot retain every field except
   the precisely accounted BSON millisecond representation of their creation
