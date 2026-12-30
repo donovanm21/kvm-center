@@ -460,6 +460,14 @@ func handleCommandWithResolver(w http.ResponseWriter, r *http.Request, execute f
 	replay, running, err := claimCommand(req)
 	if err != nil {
 		log.Printf("command: cannot claim req_id=%s: %v", req.RequestID, err)
+		if errors.Is(err, errNotStarted) || neverAdmitted(req.RequestID) {
+			// Without this the server would wait for an outcome that never comes,
+			// and refuse other commands for the VM until then.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(models.CommandResponse{Message: claimRefusal(err)})
+			return
+		}
 		http.Error(w, "command state unavailable; retry with the same request_id", http.StatusServiceUnavailable)
 		return
 	}

@@ -154,7 +154,8 @@ func executeClaimedCommand(req models.CommandRequest, execute func(http.Response
 			cancel()
 			if err != nil {
 				cap.status = http.StatusServiceUnavailable
-				cap.body = []byte(`{"success":false,"message":"worker returned but durable completion is unconfirmed"}`)
+				log.Printf("command: cannot store the end of req_id=%s: %v", req.RequestID, err)
+				cap.body = unstoredOutcome(cap.body, err)
 			}
 		}
 		outcomes.put(req.RequestID, cap.status, cap.body)

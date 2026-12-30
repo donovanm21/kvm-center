@@ -58,6 +58,7 @@ history for per-commit detail.
 - Creating a VM says so when autostart could not be set, and an edit of the memory shows the error of `virsh`. Upgrade agents to get this.
 - The live CPU and memory figures of VMs return within seconds after a server restart. An agent that had lost the server a few times waited half a minute every time. Upgrade agents to get this.
 - A host marked as "expected down" no longer sets off a "Hypervisor stopped reporting" alarm. Only the built-in notification was held back.
+- When the system disk of a hypervisor is full, a command says so and fails at once. It answered "command state unavailable; retry with the same request_id", stayed pending until it became "unknown", and the VM took no other command until then. Upgrade agents to get this.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
 - A new system API token shows its secret also when the dialog was closed before the server answered. The token existed, but nobody had seen its secret.
 - The PCI devices of a host with more than one PCI domain (such as with Intel VMD) show their IOMMU groups, and a passed-through device has the right description.
