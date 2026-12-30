@@ -327,6 +327,7 @@ func main() {
 	mux.Handle("/api/settings/audit-shipping", requirePerm(store, "user.manage", http.HandlerFunc(auditShippingRouter(store))))
 	mux.Handle("/api/settings/audit-shipping/test", requirePerm(store, "user.manage", http.HandlerFunc(handleAuditShippingTest(store))))
 	mux.Handle("/api/alarms", requirePerm(store, "user.manage", handleResourceAlarms(store)))
+	mux.Handle("/api/alarms/episodes", alarmEpisodesRoute(store))
 	mux.Handle("/api/alarms/metrics", requirePerm(store, "user.manage", handleResourceAlarmMetrics()))
 	mux.Handle("/api/settings/notifications", requirePerm(store, "user.manage", http.HandlerFunc(handleNotifications(store))))
 	mux.Handle("/api/settings/notifications/test", requirePerm(store, "user.manage", http.HandlerFunc(handleNotificationTest(store))))

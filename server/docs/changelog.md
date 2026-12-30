@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- Hosts and VMs now have an Alarms tab for administrators to acknowledge active alarms and review recent recoveries. A replacement VM with the same name starts its own alarm period.
 - Task details now show when progress was reported. Users with audit access can see events for the same request, including cancellations and manual resolutions.
 - Returning to a host or VM task tab with Back or Forward restores the search, outcome filter, page and row count for that visit.
 - Recent Tasks and task history now link to visible hosts and VMs. Details show the current VM name and host after a rename or move.

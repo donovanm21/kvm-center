@@ -1,3 +1,4 @@
+import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { useMemo, useState } from 'react';
@@ -474,6 +475,7 @@ const detailTabs = [
   { to: 'storage', label: 'Storage' },
   { to: 'hardware', label: 'Hardware' },
   { to: 'tasks', label: 'Tasks' },
+  { to: 'alarms', label: 'Alarms' },
 ];
 
 export function HostDetail() {
@@ -508,10 +510,11 @@ export function HostDetail() {
 }
 
 function Tabs({ id }: { id: string }) {
+  const { hasPerm } = useAuth();
   const base = '/hosts/' + encodeURIComponent(id);
   return (
     <div style={tabBar}>
-      {detailTabs.map((t) => (
+      {detailTabs.filter(t => t.to !== 'alarms' || hasPerm('user.manage')).map((t) => (
         <NavLink
           key={t.to}
           to={t.to ? base + '/' + t.to : base}
@@ -534,6 +537,8 @@ function TabBody({ host }: { host: Host }) {
   const isStorage  = useMatch('/hosts/:id/storage');
   const isHardware = useMatch('/hosts/:id/hardware');
   const isTasks = useMatch('/hosts/:id/tasks');
+  const isAlarms = useMatch('/hosts/:id/alarms');
+  if (isAlarms) return <ObjectAlarms field="host_id" target={host.id} />;
   if (isTasks) return <ObjectTasks field="host_id" target={host.id} />;
   if (isVMs) return <VMsTab host={host} />;
   if (isStorage) return <StorageTab host={host} />;

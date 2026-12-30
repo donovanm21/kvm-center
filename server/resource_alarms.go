@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"kvm-center/internal/models"
@@ -14,13 +15,14 @@ import (
 type alarmTarget struct{ AlarmID, Target string }
 type alarmState struct {
 	BreachedSince time.Time
-	Firing        bool
+	object        alarmObject
+	episode       *alarmEpisode
 }
 
 // alarmVM is what the online hosts report about one VM. During a migration
 // there are two reports, and the VM runs when it runs on either host.
 type alarmVM struct {
-	name                         string
+	name, uuid                   string
 	observed, autostart, running bool
 }
 
@@ -32,7 +34,7 @@ func (s *Store) GetResourceAlarms() []*models.Alarm {
 	out := cloneAlarms(s.alarms)
 	for _, a := range out {
 		for key, state := range s.alarmStates {
-			if key.AlarmID == a.ID && state.Firing {
+			if key.AlarmID == a.ID && state.episode != nil {
 				a.FiringOn = append(a.FiringOn, key.Target)
 			}
 		}
@@ -74,10 +76,12 @@ func (s *Store) SetResourceAlarms(in []*models.Alarm) error {
 	}
 	for key := range s.alarmStates {
 		if !retained[key.AlarmID] {
+			s.endAlarm(s.alarmStates[key], time.Now().UTC(), "definition_changed")
 			delete(s.alarmStates, key)
 		}
 	}
 	s.alarms = next
+	s.lastAlarmEvaluation = nil
 	s.mu.Unlock()
 	s.AsyncSave()
 	return nil
@@ -106,26 +110,37 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 	if s.alarmStates == nil {
 		s.alarmStates = map[alarmTarget]*alarmState{}
 	}
+	s.lastAlarmEvaluation = &now
 	seen := map[alarmTarget]bool{}
 	events := []*models.NotificationEvent{}
 	for _, a := range s.alarms {
 		if !a.Enabled {
 			continue
 		}
-		advance := func(target string, value float64, breached, percent, skip bool) {
+		advance := func(object alarmObject, target string, value float64, breached, percent, skip bool) {
 			key := alarmTarget{a.ID, target}
 			seen[key] = true
-			if skip || !finiteAlarmValue(value) {
+			state := s.alarmStates[key]
+			// A legacy rule names its target, but a different VM may reuse that name.
+			if state != nil && state.object != object {
+				s.endAlarm(state, now, "target_changed")
+				delete(s.alarmStates, key)
+				state = nil
+			}
+			paused := skip || !finiteAlarmValue(value)
+			if state != nil && state.episode != nil {
+				state.episode.Paused = paused
+			}
+			if paused {
 				return
 			}
-			state := s.alarmStates[key]
 			if state == nil {
-				state = &alarmState{}
+				state = &alarmState{object: object}
 				s.alarmStates[key] = state
 			}
 			if percent {
 				breached = value >= a.Threshold
-				if state.Firing {
+				if state.episode != nil {
 					breached = value > a.Threshold-5
 				}
 			}
@@ -135,14 +150,13 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 				if state.BreachedSince.IsZero() {
 					state.BreachedSince = now
 				}
-				if !state.Firing && now.Sub(state.BreachedSince) >= time.Duration(a.ForSeconds)*time.Second {
-					state.Firing = true
+				if state.episode == nil && now.Sub(state.BreachedSince) >= time.Duration(a.ForSeconds)*time.Second {
 					eventType = "alarm.fired"
 				}
 			} else {
 				state.BreachedSince = time.Time{}
-				if state.Firing {
-					state.Firing = false
+				if state.episode != nil {
+					s.endAlarm(state, now, "recovered")
 					eventType = "alarm.cleared"
 					severity = "info"
 				}
@@ -155,6 +169,12 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 				if a.Metric == alarmHostOffline {
 					message = fmt.Sprintf("%s: %.0f seconds since last report (threshold %.0f seconds)", target, value, a.Threshold)
 				}
+				if eventType == "alarm.fired" {
+					state.episode = &alarmEpisode{
+						alarmObject: object, ID: rand.Text(), AlarmID: a.ID, Name: a.Name,
+						Target: target, Metric: a.Metric, Severity: severity, Message: message, FiredAt: now,
+					}
+				}
 				events = append(events, &models.NotificationEvent{Type: eventType, Title: a.Name, Message: message, Resource: target, Severity: severity, At: now, Detail: map[string]string{"alarm_id": a.ID, "metric": a.Metric, "target": target, "value": fmt.Sprint(value), "threshold": fmt.Sprint(a.Threshold)}})
 			}
 		}
@@ -165,29 +185,29 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 			}
 			switch a.Metric {
 			case alarmHostCPU:
-				advance(id, h.CPUUsage, false, true, false)
+				advance(alarmObject{HostID: id}, id, h.CPUUsage, false, true, false)
 			case alarmHostMemory:
-				advance(id, h.MemUsage, false, true, false)
+				advance(alarmObject{HostID: id}, id, h.MemUsage, false, true, false)
 			case alarmHostOffline:
 				silent := now.Sub(h.LastSeen).Seconds()
 				if h.LastSeen.IsZero() {
 					silent = 0
 				}
 				// Like the host.offline notification, it says nothing about a host that is off on purpose.
-				advance(id, silent, !h.LastSeen.IsZero() && silent >= a.Threshold, false, h.ExpectedDown)
+				advance(alarmObject{HostID: id}, id, silent, !h.LastSeen.IsZero() && silent >= a.Threshold, false, h.ExpectedDown)
 			case alarmAgentVersion:
 				want := strings.TrimPrefix(strings.TrimSpace(Version), "v")
 				got := strings.TrimPrefix(strings.TrimSpace(h.AgentVersion), "v")
-				advance(id, 0, want != "" && got != "" && want != got, false, false)
+				advance(alarmObject{HostID: id}, id, 0, want != "" && got != "" && want != got, false, false)
 			case alarmPoolUsed:
 				for _, p := range s.storage[id] {
 					target := id + "/" + p.Name
 					if !alarmHostOnline(h, now) || p.CapacityGB <= 0 {
-						advance(target, 0, false, true, true)
+						advance(alarmObject{HostID: id}, target, 0, false, true, true)
 						continue
 					}
 					value := (p.CapacityGB - p.AvailableGB) / p.CapacityGB * 100
-					advance(target, value, false, true, false)
+					advance(alarmObject{HostID: id}, target, value, false, true, false)
 				}
 			case alarmVMStopped:
 				for _, v := range s.vms[id] {
@@ -197,7 +217,7 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 					key := strings.ToLower(v.Name)
 					vm := vms[key]
 					if vm == nil {
-						vm = &alarmVM{name: v.Name}
+						vm = &alarmVM{name: v.Name, uuid: strings.ToLower(v.UUID)}
 						vms[key] = vm
 					}
 					if alarmHostOnline(h, now) {
@@ -209,11 +229,12 @@ func (s *Store) evaluateResourceAlarms(now time.Time) []*models.NotificationEven
 			}
 		}
 		for _, vm := range vms {
-			advance(vm.name, 0, vm.autostart && !vm.running, false, !vm.observed)
+			advance(alarmObject{VMUUID: vm.uuid}, vm.name, 0, vm.autostart && !vm.running, false, !vm.observed)
 		}
 	}
 	for key := range s.alarmStates {
 		if !seen[key] {
+			s.endAlarm(s.alarmStates[key], now, "target_changed")
 			delete(s.alarmStates, key)
 		}
 	}

@@ -1,3 +1,4 @@
+import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
 import { formatMemory, formatMemoryUsage } from '@/utils/memory';
 import { VMTags } from '@/components/VMTags';
@@ -41,6 +42,7 @@ const detailTabs = [
   { to: 'networks', label: 'Networks' },
   { to: 'snapshots', label: 'Snapshots' },
   { to: 'tasks', label: 'Tasks' },
+  { to: 'alarms', label: 'Alarms' },
 ];
 
 export function VMDetail() {
@@ -171,10 +173,11 @@ function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => 
 }
 
 function Tabs({ uuid }: { uuid: string }) {
+  const { hasPerm } = useAuth();
   const base = '/vms/' + encodeURIComponent(uuid);
   return (
     <div style={tabBarStyle}>
-      {detailTabs.map((t) => (
+      {detailTabs.filter(t => t.to !== 'alarms' || hasPerm('user.manage')).map((t) => (
         <NavLink
           key={t.to}
           to={t.to ? base + '/' + t.to : base}
@@ -198,6 +201,8 @@ function TabBody({ vm, host }: { vm: VM; host: Host | undefined }) {
   const isNetworks = useMatch('/vms/:uuid/networks');
   const isSnapshots = useMatch('/vms/:uuid/snapshots');
   const isTasks = useMatch('/vms/:uuid/tasks');
+  const isAlarms = useMatch('/vms/:uuid/alarms');
+  if (isAlarms) return <ObjectAlarms field="vm_uuid" target={vm.uuid} />;
   if (isTasks) return <ObjectTasks field="vm_uuid" target={vm.uuid} />;
   if (isMonitor)   return <MonitorTab vm={vm} />;
   if (isHardware)  return <HardwareTab vm={vm} />;

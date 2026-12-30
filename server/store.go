@@ -116,6 +116,8 @@ type Store struct {
 	legacyHistory        *legacyHistoryState
 	alarms               []*models.Alarm
 	alarmStates          map[alarmTarget]*alarmState
+	endedAlarms          []alarmEpisode
+	lastAlarmEvaluation  *time.Time
 	history              *historyState // guarded by mu; never shared across Stores
 	historyEnabled       bool          // collection only; persisted state is always preserved
 	vmTags               map[string][]string

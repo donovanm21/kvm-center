@@ -11,6 +11,28 @@ kvm-center fans operator-relevant events out to one or more sinks. A
 types that get routed to a channel. Channels and subscriptions live
 under **Settings → Notifications**; nothing is enabled by default.
 
+## Review a resource alarm
+
+Open a host or VM and select **Alarms**. This requires `user.manage`, the same
+permission used to read alarm definitions. Host history includes storage pools.
+VM history follows the recorded UUID across hosts. A replacement VM starts a
+new alarm period even if it reuses the old name.
+
+Choose **Needs acknowledgment** to see alarms awaiting attention.
+**Acknowledge** records who took responsibility for that occurrence and when.
+It leaves the alarm active and does not silence notifications. The action is
+logged as `alarms.acknowledge` in the audit log. A later occurrence needs its
+own acknowledgment.
+
+The evaluator runs every 30 seconds. A paused evaluation retains the last
+known alarm. Only a measured return to normal shows as **Recovered**. A rule
+or target change can end an alarm without confirming recovery. Choose
+**Ended** to review these outcomes alongside the original trigger.
+
+The server keeps active alarms and the latest 500 ended occurrences across
+all objects in memory. This history and acknowledgment state reset on server
+restart or restore. The audit log follows its own retention policy.
+
 ## What fires a notification
 
 Triggers are baked into the server — operators choose which to act
