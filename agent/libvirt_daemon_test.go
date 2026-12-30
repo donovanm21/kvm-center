@@ -124,3 +124,42 @@ func TestRevocationListIsLoadedIntoTheRunningLibvirt(t *testing.T) {
 		}
 	}
 }
+
+// Updating the agent keeps the unit file of the installer, which asked for
+// libvirtd on every host.
+func TestAnOldUnitFileDoesNotSwitchTheKindOfLibvirt(t *testing.T) {
+	const (
+		released = "[Unit]\nDescription=KVM Center Agent\nAfter=network.target libvirtd.service\nWants=libvirtd.service\n\n[Service]\nExecStart=/opt/kvm-center/kvm-center-agent -port 8081\n"
+		current  = "[Unit]\nDescription=KVM Center Agent\nAfter=network.target libvirtd.service virtqemud.socket\nWants=virtqemud.socket\n\n[Service]\nExecStart=/opt/kvm-center/kvm-center-agent -port 8081\n"
+		modular  = "virtqemud.socket virtqemud-ro.socket virtstoraged.socket virtproxyd.socket"
+	)
+	for _, c := range []struct{ name, unit, active, enabled, wantUnit, wantActive string }{
+		{"just switched", released, "libvirtd.service libvirtd.socket", modular + " libvirtd-tls.socket", current, modular},
+		{"not switched", released, modular, modular, current, modular},
+		{"libvirtd is what the host starts", released, "libvirtd.service", "libvirtd.service libvirtd.socket", released, "libvirtd.service"},
+		{"both are enabled", released, "libvirtd.service", modular + " libvirtd.socket", released, "libvirtd.service"},
+		{"current unit", current, "libvirtd.service", modular, current, "libvirtd.service"},
+		{"no unit", "", "libvirtd.service", modular, "", "libvirtd.service"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			units, path := fakeUnits(t, c.active, c.enabled), agentUnitPath
+			t.Cleanup(func() { agentUnitPath = path })
+			agentUnitPath = filepath.Join(t.TempDir(), "agent.service")
+			if c.unit != "" {
+				if err := os.WriteFile(agentUnitPath, []byte(c.unit), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := keepModularLibvirt(); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(agentUnitPath)
+			if string(got) != c.wantUnit || units("active") != c.wantActive {
+				t.Errorf("active: %s\n%s", units("active"), got)
+			}
+			if c.wantUnit == current && c.unit == released && !strings.Contains(units("calls"), "daemon-reload") {
+				t.Error("systemd does not know the new file")
+			}
+		})
+	}
+}

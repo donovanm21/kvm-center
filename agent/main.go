@@ -146,6 +146,11 @@ func main() {
 		go runOpsHeartbeat(liveCtx, store)
 	}
 
+	// Before anything asks libvirt.
+	if err := keepModularLibvirt(); err != nil {
+		log.Printf("libvirt: %v", err)
+	}
+
 	// Publish the command listener only after cached authentication and
 	// durable operation history are ready and boot reconciliation finishes.
 	go StartCommandServer(cmdAddr)
