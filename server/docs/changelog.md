@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- Returning to a host or VM task tab with Back or Forward restores the search, outcome filter, page and row count for that visit.
 - Recent Tasks and task history now link to visible hosts and VMs. Details show the current VM name and host after a rename or move.
 - Host and VM breadcrumbs now show inventory names and link back to the current object, its host and sibling VMs when accessible.
 - Open Inventory in the sidebar to browse VMs under their hosts or search by name, address, VM UUID or tag. Requires both host and VM viewing permissions.
