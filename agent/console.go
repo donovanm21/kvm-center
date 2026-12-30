@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -64,9 +65,9 @@ func handleConsoleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	port, err := getVNCPort(vmName)
+	addr, err := getVNCAddr(vmName)
 	if err != nil {
-		log.Printf("console: vnc port lookup for %s failed: %v", vmName, err)
+		log.Printf("console: vnc address lookup for %s failed: %v", vmName, err)
 		http.Error(w, "VNC not available: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
@@ -77,41 +78,42 @@ func handleConsoleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("console: session start vm=%s vnc=127.0.0.1:%d", vmName, port)
-	proxyWSToVNC(conn, rw, fmt.Sprintf("127.0.0.1:%d", port))
+	log.Printf("console: session start vm=%s vnc=%s", vmName, addr)
+	proxyWSToVNC(conn, rw, addr)
 	log.Printf("console: session end vm=%s", vmName)
 }
 
-// getVNCPort returns the TCP port of the given VM's VNC display.
+// getVNCAddr returns the TCP address of the given VM's VNC display.
 // It requires the VM to be running and have a VNC graphics device.
-func getVNCPort(vmName string) (int, error) {
+func getVNCAddr(vmName string) (string, error) {
 	stateOut, err := exec.Command("virsh", "domstate", vmName).Output()
 	if err != nil {
-		return 0, fmt.Errorf("domstate: %w", err)
+		return "", fmt.Errorf("domstate: %w", err)
 	}
 	state := strings.TrimSpace(string(stateOut))
 	if state != "running" {
-		return 0, fmt.Errorf("VM is not running (state=%s)", state)
+		return "", fmt.Errorf("VM is not running (state=%s)", state)
 	}
 
 	out, err := exec.Command("virsh", "vncdisplay", vmName).Output()
 	if err != nil {
-		return 0, fmt.Errorf("vncdisplay: %w", err)
+		return "", fmt.Errorf("vncdisplay: %w", err)
 	}
 	display := strings.TrimSpace(string(out))
 	if display == "" {
-		return 0, fmt.Errorf("no VNC display configured")
+		return "", fmt.Errorf("no VNC display configured")
 	}
-	// virsh vncdisplay prints ":N" or "host:N"; the display number follows the last colon.
+	// virsh vncdisplay prints ":N" for a display on all addresses of the host and
+	// "host:N" for one that listens on a single address, IPv6 without brackets.
 	colon := strings.LastIndex(display, ":")
 	if colon < 0 {
-		return 0, fmt.Errorf("unexpected vncdisplay output %q", display)
+		return "", fmt.Errorf("unexpected vncdisplay output %q", display)
 	}
 	n, err := strconv.Atoi(display[colon+1:])
 	if err != nil {
-		return 0, fmt.Errorf("cannot parse display number from %q", display)
+		return "", fmt.Errorf("cannot parse display number from %q", display)
 	}
-	return 5900 + n, nil
+	return net.JoinHostPort(cmp.Or(display[:colon], "127.0.0.1"), strconv.Itoa(5900+n)), nil
 }
 
 // wsUpgrade completes the WebSocket handshake and returns the hijacked connection.
