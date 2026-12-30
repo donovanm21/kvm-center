@@ -49,6 +49,7 @@ export function TokensTab() {
     }),
     onSuccess: (r) => {
       setSecret(r.token);
+      setCreateOpen(true); // also when it was closed meanwhile: the secret is shown only now
       setName('');
       setExpires('');
       setScopes([]);
