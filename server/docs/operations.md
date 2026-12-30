@@ -80,6 +80,8 @@ with `params.watchdog_seconds` (integer, seconds).
 
 The row in ops.db is then `failed` with
 `watchdog killed child: <action> did not complete within …`.
+libvirt is not stopped by this and may still finish the action, so check
+the VM before you try again.
 
 Other actions have no such limit, because stopping them in the middle
 could leave a VM half changed. If the server gets no answer, it shows the

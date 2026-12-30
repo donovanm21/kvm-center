@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -614,7 +615,7 @@ func runCommandBody(w http.ResponseWriter, req models.CommandRequest) {
 	msg := strings.TrimSpace(string(out))
 	if err != nil {
 		log.Printf("command failed: %s: %v — %s", req.Action, err, msg)
-		respond(w, false, msg)
+		respond(w, false, failureReason(err, msg))
 		return
 	}
 	// For live MIGRATE the combined output is a flood of `Migration:
@@ -628,6 +629,17 @@ func runCommandBody(w http.ResponseWriter, req models.CommandRequest) {
 	}
 	log.Printf("command ok: %s vm=%s: %s", req.Action, vmTarget, msg)
 	respond(w, true, msg)
+}
+
+// failureReason is what the user reads about a failed command: normally what
+// virsh printed. A virsh that was ended at the time limit printed nothing, and
+// libvirt goes on with what it was asked to do.
+func failureReason(err error, printed string) string {
+	if errors.Is(err, ErrWatchdog) {
+		printed = strings.TrimSpace(err.Error() + ". " + printed)
+		return printed + " libvirt may still finish it: check the VM before you try again."
+	}
+	return cmp.Or(printed, err.Error())
 }
 
 // handleCommandOutcome is the read-only lookup the server's

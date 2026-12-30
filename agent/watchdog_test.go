@@ -6,7 +6,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -182,5 +186,57 @@ func TestRunWithWatchdog_NoOpsDBStillWorks(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "ok") {
 		t.Fatalf("output: %s", out)
+	}
+}
+
+// A virsh that hangs prints nothing. The answer must still say why the command
+// failed, and that libvirt may go on with it.
+func TestCommandAtItsTimeLimitSaysWhy(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nexec /bin/sleep 30\n"
+	if err := os.WriteFile(filepath.Join(bin, "virsh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	for _, action := range []string{"SNAPSHOT", "REVERT_SNAPSHOT", "FORCESTOP"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			rr := httptest.NewRecorder()
+			runCommandBody(rr, models.CommandRequest{
+				Action: action,
+				VMName: "web-1",
+				Params: map[string]string{"name": "before", "watchdog_seconds": "1"},
+			})
+			var answer struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal(rr.Body.Bytes(), &answer); err != nil {
+				t.Fatal(err)
+			}
+			if answer.Success {
+				t.Fatal("the command was ended, but its answer is a success")
+			}
+			for _, want := range []string{action + " did not complete within 1s", "libvirt may still finish it"} {
+				if !strings.Contains(answer.Message, want) {
+					t.Errorf("message %q lacks %q", answer.Message, want)
+				}
+			}
+		})
+	}
+}
+
+func TestFailureReason(t *testing.T) {
+	for _, c := range []struct {
+		err           error
+		printed, want string
+	}{
+		{errors.New("exit status 1"), "error: no such domain", "error: no such domain"},
+		{errors.New("exit status 1"), "", "exit status 1"},
+	} {
+		if got := failureReason(c.err, c.printed); got != c.want {
+			t.Errorf("failureReason(%v, %q) = %q, want %q", c.err, c.printed, got, c.want)
+		}
 	}
 }
