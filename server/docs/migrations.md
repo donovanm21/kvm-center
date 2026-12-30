@@ -71,6 +71,11 @@ folder, for example on NFS, whether or not **Copy storage** is ticked.
 The agent finds out by creating a small file in the storage pool of the
 destination.
 
+The same holds for block devices, such as a LUN of a SAN or a logical
+volume on one. Here the agent compares the ID that libvirt reads from the
+device on each host, so both hosts need a storage pool with the device.
+Without one, a live migration with **Copy storage** is refused.
+
 An offline migration never replaces files on the target. If a disk name
 is taken, the new disk gets a number, such as `web-vda-2.qcow2`. A live
 migration cannot rename disks. It is refused if a VM on the target uses

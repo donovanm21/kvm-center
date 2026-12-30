@@ -23,15 +23,25 @@ func TestLiveMigrationDoesNotCopySharedStorage(t *testing.T) {
 	}
 	script := `#!/bin/sh
 D=` + dir + ` U2=22222222-2222-4222-8222-222222222222
-if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "vol-path --pool here vol.img") echo $D/nfs/vol.img ;; *) exit 1 ;; esac; exit; fi
+if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "vol-path --pool here vol.img") echo $D/nfs/vol.img ;;
+  "vol-pool /dev/vg/"*) echo vg ;; "pool-refresh vg") : >$D/fresh ;; "vol-key /dev/vg/lun") [ -e $D/fresh ] && echo new-uuid || echo old-uuid ;; "vol-key /dev/vg/part") echo $2 ;; "vol-key "*) echo here-uuid ;;
+  "vol-pool /dev/disk/by-id/wwn-2") echo san ;; "pool-refresh san") ;; "vol-pool "*) echo "error: failed to get vol '$2'" >&2; exit 1 ;; *) exit 1 ;; esac; exit; fi
 shift 2
 case "$*" in
-"pool-list --name") printf 'nfs\nother\n\n' ;;
+"pool-list --name") printf 'nfs\nother\nvg\n\n' ;;
 "pool-dumpxml nfs") echo "<pool type='netfs'><target><path>$D/nfs</path></target></pool>" ;;
 "pool-dumpxml other") echo "<pool type='dir'><target><path>$D/local</path></target></pool>" ;;
 "pool-refresh nfs"|"pool-refresh other") ;;
 "list --all --uuid") echo $U2 ;;
 "dumpxml $U2"|"dumpxml --inactive $U2") echo "<domain><name>unrelated</name><devices><disk type='file' device='disk'><source file='$D/nfs/a.img'/></disk></devices></domain>" ;;
+"pool-dumpxml vg") echo "<pool type='logical'><target><path>/dev/vg</path></target></pool>" ;;
+"vol-info --pool vg missing") echo "error: failed to get vol '$4'" >&2; exit 1 ;;
+"vol-info --pool vg "*|"pool-refresh vg") ;;
+"vol-pool /dev/vg/"*) echo vg ;;
+"vol-pool "*) echo "error: failed to get vol '$2'" >&2; exit 1 ;;
+"vol-key /dev/vg/lun") echo new-uuid ;;
+"vol-key /dev/vg/part") echo $2 ;;
+"vol-key "*) echo there-uuid ;;
 "vol-info --pool other "*) echo "error: failed to get vol '$4'" >&2; exit 1 ;;
 "vol-dumpxml "*) exit 1 ;;
 "vol-create-as nfs "*" 1 --format raw") [ ! -e $D/refuse ] || { echo "error: cannot create: Permission denied" >&2; exit 1; }; : >$D/nfs/$3 ;;
@@ -57,6 +67,9 @@ esac
 	disk := func(dev, file string) string {
 		return "<disk type='file' device='disk'><source file='" + dir + "/" + file + "'/><target dev='" + dev + "'/></disk>"
 	}
+	device := func(dev, path string) string {
+		return "<disk type='block' device='disk'><source dev='" + path + "'/><target dev='" + dev + "'/></disk>"
+	}
 	const other = "<disk type='file' device='cdrom'><target dev='sda'/></disk>"
 	for _, c := range []struct{ name, disks, refuse, args, message string }{
 		{"local", disk("vda", "local/a.img"), "", "--copy-storage-all --", "the old disk files are still on the source host"},
@@ -64,7 +77,13 @@ esac
 		{"both", disk("vda", "nfs/a.img") + disk("vdb", "local/b.img") + disk("vdc", "local/c.img"), "", "--copy-storage-all --migrate-disks vdb,vdc --", "were not copied, and the old files of the others"},
 		{"volume of a pool", "<disk type='volume' device='disk'><source pool='here' volume='vol.img'/><target dev='vda'/></disk>", "", "--verbose --", "were not copied"},
 		{"rbd", "<disk type='network' device='disk'><source protocol='rbd' name='a/b'/><target dev='vda'/></disk>", "", "--verbose --", "were not copied"},
-		{"LVM", "<disk type='block' device='disk'><source dev='/dev/vg/a'/><target dev='vda'/></disk>", "", "--copy-storage-all --", "completed"},
+		{"LVM", device("vda", "/dev/vg/a"), "", "--copy-storage-all --", "completed"},
+		{"LVM, no such volume there", device("vda", "/dev/vg/missing"), "", "--copy-storage-all --", "completed"},
+		{"shared LVM, made anew", device("vda", "/dev/vg/lun"), "", "--verbose --", "were not copied"},
+		{"shared LVM and local", device("vda", "/dev/vg/lun") + disk("vdb", "local/b.img"), "", "--copy-storage-all --migrate-disks vdb --", "were not copied, and the old files of the others"},
+		{"device without an ID", device("vda", "/dev/vg/part"), "", "", "no ID on the device"},
+		{"device in no pool", device("vda", "/dev/disk/by-id/wwn-1"), "", "", "in no active storage pool of this host. If both hosts share it, turn off copying the storage"},
+		{"device in no pool there", device("vda", "/dev/disk/by-id/wwn-2"), "", "", "in no active storage pool of the destination"},
 		{"NFS, no pool there", disk("vda", "nopool/a.img"), "", "", "no active storage pool for " + dir + "/nopool"},
 		{"NFS, unknown", disk("vda", "nfs/a.img"), "yes", "", "Permission denied"},
 	} {
@@ -102,7 +121,7 @@ func TestLiveMigrationDoesNotOverwriteTheDiskOfAnotherVM(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 D=` + dir + `
-if [ "$1" != -c ]; then [ "$*" = "dumpxml web" ] && cat $D/vm.xml; exit; fi
+if [ "$1" != -c ]; then case "$*" in "dumpxml web") cat $D/vm.xml ;; "vol-pool /dev/vg/web") echo vg ;; "vol-key /dev/vg/web") echo here-uuid ;; esac; exit; fi
 shift 2
 case "$*" in
 "pool-list --name") printf 'images\nvg\n\n' ;;
@@ -115,6 +134,8 @@ case "$*" in
 "dumpxml ` + other + `") cat $D/other.xml ;;
 "dumpxml --inactive ` + other + `") cat $D/other.xml ;;
 "vol-path --pool images web.img") echo /images/web.img ;;
+"vol-pool /dev/vg/web") echo vg ;;
+"vol-key /dev/vg/web") echo there-uuid ;;
 "vol-dumpxml /images/overlay.qcow2") echo "<volume><backingStore><path>/images/middle.qcow2</path></backingStore></volume>" ;;
 "vol-dumpxml /images/middle.qcow2") echo "<volume><backingStore><path>/images/web.img</path></backingStore></volume>" ;;
 *) echo "error: unexpected $*" >&2; exit 1 ;;

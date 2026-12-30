@@ -86,6 +86,17 @@ func storageToCopy(vmTarget, uri string) (args []string, shared bool, err error)
 			continue
 		}
 		if !folder.lacks(dst, filepath.Base(path)) {
+			if strings.HasPrefix(path, "/dev/") {
+				same, err := sameDevice(dst, path)
+				if err != nil {
+					return nil, false, fmt.Errorf("disk %s is the block device %s, and it cannot be checked whether the destination uses the same: %w. "+
+						"If both hosts share it, turn off copying the storage. If not, give both hosts a storage pool with this device, or migrate offline", d.Target.Dev, path, err)
+				}
+				if same {
+					shared = true
+					continue
+				}
+			}
 			inTheWay[filepath.Clean(path)] = d.Target.Dev
 		}
 		targets = append(targets, d.Target.Dev)
@@ -146,6 +157,34 @@ func (f destinationFolder) lacks(dst virshFunc, name string) bool {
 	return err != nil && strings.Contains(err.Error(), "failed to get vol")
 }
 
+// sameDevice tells whether a path is the same block device on both hosts, such
+// as a LUN or a logical volume on one. QEMU's lock does not work between hosts
+// there, so a copy onto itself would undo what the VM writes meanwhile. libvirt
+// reads the key of a volume from the device: the UUID of a logical volume, the
+// ID of a SCSI disk. Where it has none, the key is the path.
+func sameDevice(dst virshFunc, path string) (bool, error) {
+	var keys [2]string
+	for i, virsh := range []virshFunc{localVirsh, dst} {
+		pool, err := virsh("vol-pool", path)
+		if err != nil {
+			if strings.Contains(err.Error(), "failed to get vol") {
+				return false, errors.New("it is in no active storage pool of " + []string{"this host", "the destination"}[i])
+			}
+			return false, err
+		}
+		if _, err := virsh("pool-refresh", pool); err != nil { // the volume may have been made anew
+			return false, err
+		}
+		if keys[i], err = virsh("vol-key", path); err != nil {
+			return false, err
+		}
+		if keys[i] == "" || strings.HasPrefix(keys[i], "/") {
+			return false, errors.New("libvirt finds no ID on the device")
+		}
+	}
+	return keys[0] == keys[1], nil
+}
+
 // checkFolder looks at the pool of the destination for dir. A new volume there
 // appears here if both are the same folder. It is an error when that cannot be
 // found out for network storage. For local storage libvirt says what is wrong
@@ -163,7 +202,7 @@ func checkFolder(dst virshFunc, dir, pool string) (destinationFolder, error) {
 		}
 	}
 	if strings.HasPrefix(dir, "/dev/") {
-		return f, nil // no files
+		return f, nil // no files, see sameDevice
 	}
 	if pool != "" {
 		probe := "kvm-center-" + rand.Text() + ".tmp"
