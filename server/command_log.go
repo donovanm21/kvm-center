@@ -91,6 +91,7 @@ func (l *CommandLog) recordLocked(entry *models.CommandLogEntry) (*models.Comman
 	}
 	cp := *entry
 	cp.Params = maps.Clone(entry.Params)
+	cp.Message = storedText(cp.Message)
 	l.entries[entry.RequestID] = &cp
 	l.enforceCap()
 	snapshot := cp
@@ -111,7 +112,7 @@ func (l *CommandLog) Update(requestID, outcome, message string, statusCode int, 
 	now := time.Now()
 	e.AppliedAt = &now
 	e.Outcome = outcome
-	e.Message = message
+	e.Message = storedText(message)
 	e.StatusCode = statusCode
 	e.Replayed = replayed
 	if outcome != "pending" {
@@ -199,7 +200,7 @@ func (l *CommandLog) MarkPending(requestID string, inflightUntil time.Time, mess
 	}
 	e.InflightUntil = inflightUntil
 	if message != "" {
-		e.Message = message
+		e.Message = storedText(message)
 	}
 }
 

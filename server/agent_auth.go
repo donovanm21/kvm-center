@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"kvm-center/internal/agentauth"
@@ -98,7 +100,45 @@ func (t *agentAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 		resp.Header.Set("Content-Type", "application/json")
 		resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
 	}
+	if err == nil {
+		resp.Body = &limitedAnswer{ReadCloser: resp.Body, left: maxAgentAnswer}
+	}
 	return resp, err
+}
+
+// maxAgentAnswer has room for an uncompressed 4K screenshot and for a listing
+// of tens of thousands of volumes.
+const maxAgentAnswer = 32 << 20
+
+// limitedAnswer ends an agent's answer with an error when it is longer than any
+// real one: the server keeps answers in memory, and one host, or somebody on
+// the way to it, must not be able to use all of it.
+type limitedAnswer struct {
+	io.ReadCloser
+	left int64
+}
+
+func (a *limitedAnswer) Read(p []byte) (int, error) {
+	if int64(len(p)) > a.left+1 {
+		p = p[:a.left+1]
+	}
+	n, err := a.ReadCloser.Read(p)
+	if int64(n) > a.left {
+		n, a.left = int(a.left), 0
+		return n, fmt.Errorf("the agent's answer is larger than %d MiB", maxAgentAnswer>>20)
+	}
+	a.left -= int64(n)
+	return n, err
+}
+
+// storedText shortens what an agent said for the logs, which keep thousands of
+// entries in memory and are saved as a whole.
+func storedText(s string) string {
+	const most = 16 << 10
+	if len(s) <= most {
+		return s
+	}
+	return strings.ToValidUTF8(s[:most], "") + "…"
 }
 
 // relayedStatus is the status for the browser after an agent answered with

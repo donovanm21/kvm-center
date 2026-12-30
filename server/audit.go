@@ -160,6 +160,7 @@ func (s *Store) AddAuditEvent(ev *models.AuditEvent) {
 	if ev.At.IsZero() {
 		ev.At = time.Now().UTC().Truncate(time.Millisecond)
 	}
+	ev.Error = storedText(ev.Error)
 	s.mu.Lock()
 	for _, existing := range s.audit {
 		if existing.ID == ev.ID {

@@ -78,6 +78,7 @@ func (s *Store) addMigrationLocked(r *models.MigrationRecord) (shouldNotify bool
 // one write-lock so a concurrent GetMigrations snapshot can never
 // observe a torn intermediate state. Tier 1 P0.2, v5.36.
 func (s *Store) UpdateMigrationProgress(rec *models.MigrationRecord, phase string, progress int, detail string) {
+	phase, detail = storedText(phase), storedText(detail)
 	if rec == nil {
 		return
 	}
@@ -105,6 +106,7 @@ func (s *Store) FinalizeMigration(rec *models.MigrationRecord, status, detail st
 	if rec == nil {
 		return
 	}
+	detail = storedText(detail)
 	s.mu.Lock()
 	rec.Status = status
 	rec.CompletedAt = time.Now().Unix()
