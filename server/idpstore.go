@@ -75,7 +75,8 @@ func (s *Store) CreateIDP(p *models.IdentityProvider) error {
 	if _, err := sealIDPSecrets(p); err != nil {
 		return err
 	}
-	if p.ID == "" {
+	// What was read from another provider must not replace that one.
+	if p.ID == "" || s.idps[p.ID] != nil {
 		p.ID = newID("idp")
 	}
 	if p.CreatedAt.IsZero() {

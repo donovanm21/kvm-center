@@ -19,6 +19,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -612,6 +613,10 @@ func handleNotifications(store *Store) http.HandlerFunc {
 				for _, c := range existing.Channels {
 					existingByID[c.ID] = c
 				}
+			}
+			if slices.Contains(req.Channels, nil) {
+				writeError(w, http.StatusBadRequest, "a channel must be an object, not null")
+				return
 			}
 			for _, ch := range req.Channels {
 				if ch.ID == "" {
