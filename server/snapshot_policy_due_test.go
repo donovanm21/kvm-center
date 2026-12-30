@@ -29,3 +29,23 @@ func TestSnapshotPolicyKeepsItsInterval(t *testing.T) {
 		t.Error("a new policy does not run at once")
 	}
 }
+
+// 200,000,000 minutes overflow time.Duration, and the policy would be due every minute.
+func TestPolicyIntervalHasALimit(t *testing.T) {
+	s := newTestStore(t)
+	for minutes, ok := range map[int]bool{0: false, 1: true, maxPolicyMinutes: true, maxPolicyMinutes + 1: false, 200_000_000: false} {
+		p := &models.SnapshotPolicy{Name: "rare", EveryMinutes: minutes}
+		if err := s.CreateSnapshotPolicy(p); (err == nil) != ok {
+			t.Errorf("%d minutes: %v", minutes, err)
+		} else if ok && policyIsDue(&models.SnapshotPolicy{EveryMinutes: minutes, LastRunAt: time.Now()}, time.Now()) {
+			t.Errorf("%d minutes: due at once", minutes)
+		}
+	}
+	p := &models.SnapshotPolicy{Name: "changed", EveryMinutes: 60}
+	if err := s.CreateSnapshotPolicy(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSnapshotPolicy(p.ID, func(p *models.SnapshotPolicy) error { p.EveryMinutes = 200_000_000; return nil }); err == nil {
+		t.Error("a change to 200,000,000 minutes was accepted")
+	}
+}

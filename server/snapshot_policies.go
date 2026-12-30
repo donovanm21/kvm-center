@@ -323,12 +323,19 @@ func (s *Store) ListSnapshotPolicies() []*models.SnapshotPolicy {
 	return out
 }
 
+// maxPolicyMinutes is far below the interval at which time.Duration overflows:
+// such a policy would be due every minute.
+const maxPolicyMinutes = 366 * 24 * 60
+
 func checkSnapshotPolicy(p *models.SnapshotPolicy) error {
 	if p.Name == "" {
 		return fmt.Errorf("name required")
 	}
 	if p.EveryMinutes <= 0 {
 		return fmt.Errorf("every_minutes must be > 0")
+	}
+	if p.EveryMinutes > maxPolicyMinutes {
+		return fmt.Errorf("every_minutes must not be more than %d (a year)", maxPolicyMinutes)
 	}
 	if p.RetentionKeep < 0 {
 		return fmt.Errorf("retention_keep must not be negative")
