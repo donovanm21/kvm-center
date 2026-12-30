@@ -233,6 +233,9 @@ func TestLedgerCompletionWriteFailureIsUnconfirmed(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status%d", rr.Code)
 	}
+	if got := rr.Body.String(); !strings.Contains(got, `"success":false`) || !strings.Contains(got, "native return") || !strings.Contains(got, "synthetic write failure") {
+		t.Errorf("the answer hides what happened: %s", got)
+	}
 	e, _ := s.dispatchEvidence(context.Background(), req.RequestID)
 	if e.WorkerReturned {
 		t.Fatal("failed durable write became completion")

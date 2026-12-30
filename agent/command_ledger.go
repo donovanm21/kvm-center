@@ -13,6 +13,7 @@ import (
 	"kvm-center/internal/models"
 )
 
+var errNotStarted = errors.New("the claim was not completed")
 var errCommandBinding = errors.New("request_id is bound to a different command")
 
 // This ledger deliberately has no GC. Outcome detail retention must never
@@ -237,7 +238,7 @@ func (s *OperationsStore) ledgerClaim(ctx context.Context, req models.CommandReq
 	}
 	claimed, err := recordOpsLifecycleStart(req)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %w", errNotStarted, err) // this call has the only claim
 	}
 	if !claimed {
 		return false, fmt.Errorf("operation changed during durable admission")
