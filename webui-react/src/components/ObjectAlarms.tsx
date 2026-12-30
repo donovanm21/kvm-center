@@ -1,0 +1,131 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { apiGet, apiPost } from '@/api/client';
+import { useAuth } from '@/hooks/useAuth';
+import { qk } from '@/queryKeys';
+import { InventoryStatus } from './InventoryStatus';
+import { PaginationBar, usePagination } from './Pagination';
+
+type Scope = { field: 'host_id' | 'vm_uuid'; target: string };
+type Episode = {
+  id: string;
+  host_id?: string;
+  vm_uuid?: string;
+  name: string;
+  target: string;
+  metric: string;
+  severity: string;
+  message: string;
+  fired_at: string;
+  paused?: boolean;
+  ack_at?: string;
+  ack_by?: string;
+  ended_at?: string;
+  end_reason?: string;
+};
+type History = { entries: Episode[]; evaluated_at: string | null; evaluation_error?: string };
+
+function when(at: string) {
+  return <time dateTime={at}>{new Date(at).toLocaleString()}</time>;
+}
+
+function condition(e: Episode) {
+  switch (e.metric) {
+    case 'vm.unexpectedly_stopped': return e.target + ' · Autostart VM was not running';
+    case 'agent.version_mismatch': return e.target + ' · Agent and server versions differed';
+    default: {
+      const reading = e.message.slice(e.target.length + 2);
+      if (!e.message.startsWith(e.target + ': ')) return e.message;
+      return e.target + ' · ' + reading.replace(/^host\.cpu_percent /, 'CPU ').replace(/^host\.memory_percent /, 'Memory ')
+        .replace(/^pool\.used_percent /, 'Pool usage ');
+    }
+  }
+}
+
+function status(e: Episode) {
+  if (e.ended_at) {
+    if (e.end_reason === 'recovered') return <span className="tone-pill ok">Recovered</span>;
+    return <span className="tone-pill muted">{e.end_reason === 'definition_changed' ? 'Rule changed' : 'Target changed'}</span>;
+  }
+  const tone = e.severity === 'critical' ? 'danger' : e.severity === 'warning' ? 'warn' : 'info';
+  return <span className={'tone-pill ' + tone}>{e.paused ? 'Evaluation paused' : 'Active'}</span>;
+}
+
+export function ObjectAlarms(scope: Scope) {
+  const { hasPerm, user } = useAuth();
+  if (!user || !hasPerm('user.manage')) return <p role="status">Alarm history requires user.manage permission.</p>;
+  return <AlarmHistory key={JSON.stringify([user.id, scope])} {...scope} userID={user.id} />;
+}
+
+function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
+  const [filter, setFilter] = useState('');
+  const path = '/api/alarms/episodes?' + new URLSearchParams({ [field]: target });
+  const history = useQuery({
+    queryKey: qk.alarms(userID, field, target),
+    queryFn: () => apiGet<History>(path),
+    refetchInterval: 10_000,
+  });
+  const ack = useMutation({
+    mutationFn: (id: string) => apiPost<Episode>(path + '&acknowledge=' + encodeURIComponent(id)),
+    onSettled: async () => { await history.refetch(); },
+  });
+  const rows = (history.data?.entries ?? []).filter(e => field === 'host_id'
+    ? e.host_id === target : e.vm_uuid?.toLowerCase() === target.toLowerCase());
+  const active = rows.filter(e => !e.ended_at);
+  const pending = active.filter(e => !e.ack_at);
+  const matches = filter === 'active' ? active : filter === 'pending' ? pending :
+    filter === 'ended' ? rows.filter(e => e.ended_at) : rows;
+  const pg = usePagination(matches);
+  const data = history.data;
+  const unavailable = history.isError || !!data?.evaluation_error;
+  return (
+    <section className="panel" aria-label="Alarm history">
+      <h2>Alarm history</h2>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+        <select aria-label="Alarm status" style={{ padding: '5px 8px' }} value={filter}
+          onChange={event => { setFilter(event.target.value); pg.setPage(1); }}>
+          <option value="">All alarms</option>
+          <option value="active">Active</option>
+          <option value="pending">Needs acknowledgment</option>
+          <option value="ended">Ended</option>
+        </select>
+        <button type="button" className="btn-secondary-sm" disabled={history.isFetching || ack.isPending}
+          onClick={() => { ack.reset(); void history.refetch(); }}>Refresh</button>
+        {data?.evaluated_at && !unavailable && <span>{active.length} active · {pending.length} awaiting acknowledgment</span>}
+      </div>
+      <InventoryStatus label="Alarm history" query={history} />
+      {data?.evaluation_error && <p role="alert">Evaluation suspended. {data.evaluation_error}</p>}
+      {data && !unavailable && !data.evaluated_at && <p role="status">Waiting for the next alarm evaluation.</p>}
+      {ack.isError && <p role="alert">Acknowledgment failed. {ack.error.message}</p>}
+      {data?.evaluated_at && !unavailable && !matches.length &&
+        <p>{rows.length ? 'No alarms match this filter.' : 'No recorded alarms for this object.'}</p>}
+      {matches.length > 0 && <>
+        <div className="data-table-scroll">
+          <table className="data-table" style={{ lineHeight: 1.6 }}>
+            <thead><tr><th>Alarm at trigger</th><th>Raised</th><th>Acknowledgment</th><th>Status</th></tr></thead>
+            <tbody>{pg.items.map(e => (
+              <tr key={e.id}>
+                <td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 180 }}>
+                  <strong>{e.name}</strong> · {e.severity}<br />{condition(e)}
+                </td>
+                <td>{when(e.fired_at)}</td>
+                <td>{e.ack_at ? <>{e.ack_by}<br />{when(e.ack_at)}</> : e.ended_at ? '—' :
+                  <button type="button" className="btn-secondary-sm"
+                    disabled={ack.isPending || unavailable || !data?.evaluated_at}
+                    onClick={() => ack.mutate(e.id)}>Acknowledge</button>}</td>
+                <td>{status(e)}{e.ended_at && <><br />{when(e.ended_at)}</>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <PaginationBar pagination={pg} noun="alarms" />
+      </>}
+      <p style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>
+        {data?.evaluated_at && <>Last evaluation {when(data.evaluated_at)}. </>}
+        Acknowledging an alarm leaves it active and keeps notifications enabled.<br />
+        History resets on restart or restore. The server retains the latest 500 ended alarms across all objects.
+      </p>
+    </section>
+  );
+}

@@ -13,6 +13,7 @@ import { qk } from '@/queryKeys';
 const ACTIONS: { value: string; label: string }[] = [
   { value: '', label: 'All actions' },
   { value: 'agents.rotate_secret', label: 'agents.rotate_secret' },
+  { value: 'alarms.acknowledge', label: 'alarms.acknowledge' },
   { value: 'alarms.update', label: 'alarms.update' },
   { value: 'audit.shipping.test', label: 'audit.shipping.test' },
   { value: 'audit.shipping.update', label: 'audit.shipping.update' },

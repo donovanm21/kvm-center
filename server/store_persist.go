@@ -365,6 +365,8 @@ func (s *Store) load() {
 	}
 	s.alarms = cloneAlarms(d.Alarms)
 	s.alarmStates = nil
+	s.endedAlarms = nil
+	s.lastAlarmEvaluation = nil
 	s.entityOverlay = d.EntityOverlay
 	s.legacyHistory = d.LegacyHistory.Clone()
 	s.history = cloneHistory(d.HostHistory)

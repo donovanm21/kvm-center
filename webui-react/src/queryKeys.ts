@@ -25,6 +25,7 @@ export const qk = {
   snapshots: (hostID: string, vmName: string) => ['snapshots', hostID, vmName] as const,
   snapshotPolicies: () => ['snapshot-policies'] as const,
   systemHealth: () => ['system-health'] as const,
+  alarms: (userID: string, field: string, target: string) => ['alarms', userID, field, target] as const,
   tasks: () => ['tasks'] as const,
   taskEvents: (userID: string, id: string, outcome: string) => ['task-events', userID, id, outcome] as const,
   task: (id: string) => ['tasks', id] as const,
