@@ -48,7 +48,8 @@ configured material cannot be read. For an additional disaster-recovery
 copy, pair it with a filesystem copy of the server's data volume:
 
 ```sh
-ssh <your-docker-host> '
+# as root on the docker host, after: read -rs KVMCTL_TOKEN
+(
   set -e
   umask 077          # only you may read the copies
   d=$(mktemp -d)
@@ -63,7 +64,7 @@ ssh <your-docker-host> '
   cp /opt/kvm-center/.env "$d/env"
   tar czf ~/kvmc-dr-$(date +%Y%m%d).tar.gz -C "$d" .
   rm -rf "$d"
-'
+)
 ```
 
 ## Restore
