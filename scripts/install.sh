@@ -118,7 +118,7 @@ if [[ -z "$MODE" ]]; then
   esac
 fi
 if [[ -z "$MODE" ]]; then
-  if command -v virsh >/dev/null 2>&1 && systemctl list-unit-files libvirtd.service >/dev/null 2>&1; then
+  if command -v virsh >/dev/null 2>&1 && { systemctl list-unit-files libvirtd.service || systemctl list-unit-files virtqemud.service; } >/dev/null 2>&1; then
     MODE="agent"
   else
     MODE="tools"
@@ -253,12 +253,23 @@ install_agent() {
   command -v restorecon >/dev/null 2>&1 && restorecon -F "$target" || true
   info "Binary installed at $target"
 
+  # libvirt runs either as one daemon (libvirtd), or as one per driver, as RHEL
+  # 9, Rocky Linux 9 and Fedora start it. Starting one kind stops the other, so
+  # everything below has to use the kind that this host runs.
+  local modular="" libvirt_unit=libvirtd.service
+  if systemctl is-active --quiet virtqemud.socket virtqemud.service; then
+    modular=1
+  elif ! systemctl is-active --quiet libvirtd.socket libvirtd.service && systemctl is-enabled --quiet virtqemud.socket; then
+    modular=1
+  fi
+  [[ -z "$modular" ]] || libvirt_unit=virtqemud.socket
+
   # Systemd unit.
   cat > "/etc/systemd/system/${service_name}.service" <<EOF
 [Unit]
 Description=KVM Center Agent
-After=network.target libvirtd.service
-Wants=libvirtd.service
+After=network.target libvirtd.service virtqemud.socket
+Wants=${libvirt_unit}
 
 [Service]
 Type=simple
@@ -559,6 +570,7 @@ PYEOF
       install -m 600 "$key_path"  /etc/pki/libvirt/private/clientkey.pem
 
       local lvconf=/etc/libvirt/libvirtd.conf
+      [[ -z "$modular" ]] || lvconf=/etc/libvirt/virtproxyd.conf
       if [[ -f "$lvconf" ]]; then
         for pair in 'listen_tls=1' 'listen_tcp=0' 'tls_no_verify_certificate=0'; do
           local key="${pair%%=*}"
@@ -575,40 +587,55 @@ PYEOF
       # and lets socket-activation handle the FDs.
       rm -f /etc/systemd/system/libvirtd.service.d/10-kvm-center-listen.conf
 
-      # Install a boot-order drop-in so libvirtd.service waits for ALL its
-      # socket units (incl. libvirtd-tls.socket on :16514) to bind first.
-      # Without this, on boot the service can race the sockets and "win" —
-      # the TLS socket then refuses to start with "Socket service
-      # libvirtd.service already active". Operators recovered manually
-      # from this in 2026-05-05; this drop-in prevents recurrence.
-      install -d -m 755 /etc/systemd/system/libvirtd.service.d
-      cat > /etc/systemd/system/libvirtd.service.d/10-kvm-center-tls-socket.conf <<'DROPIN'
+      if [[ -n "$modular" ]]; then
+        # An earlier enrolment opened the port with libvirtd. Where that is not
+        # started at boot, its socket would stop virtqemud there.
+        if ! systemctl is-enabled --quiet libvirtd.service libvirtd.socket; then
+          rm -f /etc/systemd/system/libvirtd.service.d/10-kvm-center-tls-socket.conf
+          systemctl disable libvirtd-tls.socket 2>/dev/null || true
+          systemctl daemon-reload
+        fi
+        # The socket cannot be added while the service runs, which is started
+        # again by the next remote connection.
+        systemctl stop virtproxyd.service 2>/dev/null || true
+        systemctl start virtqemud.socket || warn "virtqemud.socket failed to start"
+        systemctl enable --now virtproxyd.socket virtproxyd-tls.socket || warn "virtproxyd-tls.socket failed to start"
+      else
+        # Install a boot-order drop-in so libvirtd.service waits for ALL its
+        # socket units (incl. libvirtd-tls.socket on :16514) to bind first.
+        # Without this, on boot the service can race the sockets and "win" —
+        # the TLS socket then refuses to start with "Socket service
+        # libvirtd.service already active". Operators recovered manually
+        # from this in 2026-05-05; this drop-in prevents recurrence.
+        install -d -m 755 /etc/systemd/system/libvirtd.service.d
+        cat > /etc/systemd/system/libvirtd.service.d/10-kvm-center-tls-socket.conf <<'DROPIN'
 [Unit]
 Wants=libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket libvirtd-tls.socket
 After=libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket libvirtd-tls.socket
 DROPIN
 
-      systemctl daemon-reload
-      systemctl stop    libvirtd-tcp.socket 2>/dev/null || true
-      systemctl disable libvirtd-tcp.socket 2>/dev/null || true
-      # Order matters: stop the service first so the sockets can bind
-      # cleanly, enable + start them, then bring the service back up. The
-      # race we hit in 2026-05-05 was caused by `enable --now socket`
-      # while libvirtd was already running — systemd refused with
-      # "service already active", silently leaving :16514 closed.
-      systemctl stop libvirtd 2>/dev/null || true
-      systemctl reset-failed libvirtd-tls.socket 2>/dev/null || true
-      systemctl enable  --now libvirtd-tls.socket || warn "libvirtd-tls.socket failed to start"
-      systemctl start   libvirtd || warn "libvirtd start failed — review manually"
+        systemctl daemon-reload
+        systemctl stop    libvirtd-tcp.socket 2>/dev/null || true
+        systemctl disable libvirtd-tcp.socket 2>/dev/null || true
+        # Order matters: stop the service first so the sockets can bind
+        # cleanly, enable + start them, then bring the service back up. The
+        # race we hit in 2026-05-05 was caused by `enable --now socket`
+        # while libvirtd was already running — systemd refused with
+        # "service already active", silently leaving :16514 closed.
+        systemctl stop libvirtd 2>/dev/null || true
+        systemctl reset-failed libvirtd-tls.socket 2>/dev/null || true
+        systemctl enable  --now libvirtd-tls.socket || warn "libvirtd-tls.socket failed to start"
+        systemctl start   libvirtd || warn "libvirtd start failed — review manually"
+      fi
 
       # Confirm :16514 actually bound; loud failure beats a silent one
       # since live migrations need it and a misconfigured host won't
       # be caught until the first migration attempt fails.
       if ss -tlnp 2>/dev/null | grep -q ':16514\b' || \
          (command -v netstat >/dev/null && netstat -tlnp 2>/dev/null | grep -q ':16514\b'); then
-        info "libvirtd-tls.socket active on :16514 (qemu+tls migrations enabled)"
+        info "libvirt listens on :16514 (qemu+tls migrations enabled)"
       else
-        warn ":16514 NOT listening after enrolment — check 'systemctl status libvirtd-tls.socket'"
+        warn ":16514 NOT listening after enrolment — check 'systemctl status libvirtd-tls.socket virtproxyd-tls.socket'"
       fi
 
       # Never overwrite an operator's existing hook. New hook activation

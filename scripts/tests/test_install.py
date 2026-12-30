@@ -20,7 +20,14 @@ case "$name" in
   getent) known "$2" 2>/dev/null || exit 2 ;;
   chown) [[ "$1" == root:qemu ]] && { known qemu || exit 1; } ;;
   ssh-keygen) while [[ $# -gt 0 ]]; do [[ "$1" == -f ]] && { echo key > "$2"; echo pub > "$2.pub"; }; shift; done ;;
-  systemctl) [[ "$1" == list-unit-files ]] && exit 1 ;;
+  systemctl)
+    [[ "$1" == list-unit-files ]] && exit 1
+    # is-active and is-enabled succeed when one of the units is; $ACTIVE and $ENABLED name those of libvirt.
+    if [[ "$1" == is-active || "$1" == is-enabled ]]; then
+      list="$ACTIVE"; [[ "$1" == is-enabled ]] && list="$ENABLED"
+      for u in "${@:2}"; do case "$u" in --quiet) ;; *virt*) [[ " $list " == *" $u "* ]] && exit 0 ;; *) exit 0 ;; esac; done
+      exit 3
+    fi ;;
   curl)
     out="" url=""
     while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac; shift; done
@@ -106,6 +113,34 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(hook.stat().st_mode & 0o777, 0o755)
         unit = (self.root / "etc/systemd/system/kvm-center-agent.service").read_text()
         self.assertIn("-port 9444", unit)
+
+    def test_migration_port_is_opened_for_the_libvirt_of_the_host(self):
+        for name in ("virsh", "ss", "firewall-cmd"):
+            (self.root / "bin" / name).symlink_to("id")
+        old = "libvirtd.service.d/10-kvm-center-tls-socket.conf"
+        dropin = self.root / "etc/systemd/system" / old
+        for label, active, enabled, modular, keeps_libvirtd in (
+            ("Debian, Ubuntu", "libvirtd.socket libvirtd.service", "libvirtd.socket", False, True),
+            ("Rocky Linux 9", "virtqemud.socket", "virtqemud.socket", True, False),
+            ("Rocky Linux 9 before the first reboot", "", "virtqemud.socket", True, False),
+            ("both kinds, libvirtd runs", "libvirtd.service", "virtqemud.socket libvirtd.service", False, True),
+            ("both kinds, virtqemud runs", "virtqemud.service", "virtqemud.socket libvirtd.service", True, True),
+        ):
+            with self.subTest(label):
+                (self.root / "calls").unlink(missing_ok=True)
+                dropin.parent.mkdir(exist_ok=True)
+                dropin.write_text("[Unit]\n")
+                run = self.agent("--enroll-token", "t", ACTIVE=active, ENABLED=enabled)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                calls = [line for line in (self.root / "calls").read_text().splitlines() if line.startswith("systemctl")]
+                unit = (self.root / "etc/systemd/system/kvm-center-agent.service").read_text()
+                self.assertEqual("Wants=virtqemud.socket\n" in unit, modular)
+                self.assertEqual("Wants=libvirtd.service\n" in unit, not modular)
+                self.assertEqual("systemctl enable --now virtproxyd.socket virtproxyd-tls.socket" in calls, modular)
+                self.assertEqual("systemctl start libvirtd" in calls, not modular)
+                self.assertEqual("systemctl enable --now libvirtd-tls.socket" in calls, not modular)
+                self.assertEqual(dropin.exists(), keeps_libvirtd)
+                self.assertEqual("systemctl disable libvirtd-tls.socket" in calls, not keeps_libvirtd)
 
     def test_refused_enrolment_keeps_the_working_identity(self):
         self.tls.mkdir(parents=True)
