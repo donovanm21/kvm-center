@@ -56,6 +56,7 @@ define)
 undefine)
   known "$1"; nvram=$(sed -n "s/.*<nvram[^>]*>\\([^<]*\\)<.*/\\1/p" "$vms/$1/xml")
   [ -z "$nvram" ] || case "$*" in *--nvram*) rm -f "$nvram" ;; *) echo "error: cannot undefine domain with nvram" >&2; exit 1 ;; esac
+  [ ! -e "$vms/$1/checkpoints" ] || case "$*" in *--checkpoints-metadata*) ;; *) echo "error: Requested operation is not valid: cannot delete inactive domain with 1 checkpoints" >&2; exit 1 ;; esac
   rm -r "$vms/$1" ;;
 dominfo) known "$1"; echo "Name:           $1"; echo "Autostart:      $([ -e "$vms/$1/autostart" ] && echo enable || echo disable)"; echo "Autostart Once: enable"; echo "Managed save:   $([ -e "$vms/$1/saved" ] && echo yes || echo no)" ;;
 autostart) known "$1"; : >"$vms/$1/autostart" ;;
@@ -1022,4 +1023,26 @@ esac
 			f.untouched("src", "web", fakeUUID, "running", "qcow2", "guest data")
 		})
 	}
+}
+
+// Backup programs leave checkpoints, with which libvirt keeps the definition.
+func TestAVMWithCheckpointsLeavesTheHost(t *testing.T) {
+	eachTransport(t, func(t *testing.T, f fakeHosts, migrate func(MTLSOptions) error) {
+		f.addVM("src", "web", fakeUUID, "shut off", "qcow2", "guest data")
+		f.write("src/vms/web/checkpoints", "daily")
+		if err := migrate(MTLSOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if f.read("src/vms/web/uuid") != "" {
+			t.Error("the VM is still on the source")
+		}
+		f.addVM("src", "test-vm", fakeUUID, "running", "qcow2", "guest data")
+		f.write("src/vms/test-vm/checkpoints", "daily")
+		if result := deleteVMTestResponse(t, nil); !result.Success || f.read("src/vms/test-vm/uuid") != "" {
+			t.Errorf("deleting it: %+v", result)
+		}
+		if f.read("src/images/test-vm.qcow2") == "" {
+			t.Error("its disk is gone")
+		}
+	})
 }

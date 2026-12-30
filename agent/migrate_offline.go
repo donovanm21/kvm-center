@@ -708,7 +708,7 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 
 	// The destination has the VM now: from here on nothing is rolled back.
 	setMigStatus("cleanup", 98, "Cleaning up source host")
-	if _, err := localVirsh("undefine", m.vmName, "--nvram", "--managed-save", "--snapshots-metadata"); err != nil {
+	if _, err := undefineVM(m.vmName); err != nil {
 		m.log("warning: undefine on the source failed: " + err.Error() + ", clean up manually")
 	}
 	for _, d := range disks {

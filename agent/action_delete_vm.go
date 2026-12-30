@@ -11,6 +11,18 @@ import (
 	"kvm-center/internal/models"
 )
 
+// undefineVM removes the definition of a VM that is off. Its checkpoints, which
+// backup programs make, are named only if there are some: virsh before 5.6 does
+// not know that option.
+func undefineVM(vm string) (string, error) {
+	args := []string{"undefine", vm, "--nvram", "--managed-save", "--snapshots-metadata"}
+	out, err := localVirsh(args...)
+	if err != nil && strings.Contains(err.Error(), "checkpoints") {
+		out, err = localVirsh(append(args, "--checkpoints-metadata")...)
+	}
+	return out, err
+}
+
 // handleDeleteVM tears down a VM in stages: force-off (if still
 // running), then undefine with NVRAM + managed-save + snapshot metadata
 // removal. Disk images and attached media are always retained. The agent
@@ -42,13 +54,10 @@ func handleDeleteVM(w http.ResponseWriter, req models.CommandRequest, vmTarget s
 	}
 	// Never pass --remove-all-storage (or a caller-provided storage list).
 	// libvirt's storage removal would bypass the ownership guard above.
-	out, err := exec.Command("virsh", "undefine", vmTarget,
-		"--nvram", "--managed-save", "--snapshots-metadata").CombinedOutput()
-
-	msg := strings.TrimSpace(string(out))
+	msg, err := undefineVM(vmTarget)
 	if err != nil {
-		log.Printf("command failed: DELETE_VM: %v — %s", err, msg)
-		respond(w, false, msg)
+		log.Printf("command failed: DELETE_VM: %v", err)
+		respond(w, false, err.Error())
 		return
 	}
 	log.Printf("command ok: DELETE_VM vm=%s: %s", vmTarget, msg)
