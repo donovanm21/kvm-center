@@ -1,28 +1,48 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // When a storage is gone, the QEMU of every VM on it hangs. libvirt still
-// answers dominfo and dumpxml then, but not what it has to ask QEMU. The host
-// must go on reporting, and the VMs must keep their hardware.
+// answers what it knows itself, and domcontrol says that QEMU is occupied. The
+// host must go on reporting, the VMs must keep their hardware, and the agent must
+// not use up the workers of libvirtd, which wait as long as QEMU hangs.
 func TestManyVMsThatHang(t *testing.T) {
-	vmTimeout = 500 * time.Millisecond
-	lastVMs.Store(nil)
-	t.Cleanup(func() { vmTimeout = 10 * time.Second; lastVMs.Store(nil); sweepVMCPU(nil) })
+	reset := func() {
+		lastVMs.Store(nil)
+		hangingBefore.Store(0)
+		clear(hangTimes)
+		sweepVMCPU(nil)
+	}
+	vmTimeout = 700 * time.Millisecond
+	reset()
+	t.Cleanup(func() { vmTimeout = 10 * time.Second; reset() })
 	bin := t.TempDir()
 	script := `#!/bin/sh
+name=$(echo "$*" | grep -o 'vm[0-9]*')
+state=running; [ "$name" = vm20 ] && state='shut off'
+ask() { # what needs QEMU or its files
+	[ -e "$0.hangs" ] || return 0
+	echo "$name" >> "$0.asked"
+	exec sleep 30
+}
 case "$1" in
-list) for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do echo "vm$i"; done ;;
-dominfo) echo "UUID: 11111111-1111-4111-8111-1111111111${2#vm}"; echo "State: running" ;;
+list) for i in $(seq 20); do echo "vm$i"; done ;;
+dominfo) echo "UUID: 11111111-1111-4111-8111-1111111111${name#vm}"; echo "State: $state" ;;
 dumpxml) echo "<domain><devices><disk type='file' device='disk'><source file='/images/$2.qcow2'/><target dev='vda'/></disk><interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/></interface></devices></domain>" ;;
 snapshot-list) echo one ;;
-domblkinfo) [ -e "$0.hangs" ] && exec sleep 30; echo "Capacity: 10737418240"; echo "Allocation: 1073741824" ;;
-*) [ -e "$0.hangs" ] && exec sleep 30 ;;
+domcontrol) if grep -qsx "$name" "$0.asked"; then echo 'occupied (47.085s)'; else echo ok; fi ;;
+domblkinfo) ask; echo "Capacity: 10737418240"; echo "Allocation: 1073741824" ;;
+dommemstat) ask; printf 'actual 4194304\navailable 4194304\nunused 1048576\n' ;;
+domstats) printf "Domain: '%s'\n  cpu.time=1\n" "$name" ;;
 esac
 `
 	virsh := filepath.Join(bin, "virsh")
@@ -31,29 +51,45 @@ esac
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
-	for _, hang := range []bool{false, true, true} {
+	for round, hang := range []bool{false, true, true, true, false, false} {
 		if hang {
 			if err := os.WriteFile(virsh+".hangs", nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
+		} else {
+			os.Remove(virsh + ".hangs")
+			os.Remove(virsh + ".asked")
 		}
 		start := time.Now()
 		vms, err := listVMs()
-		if err != nil || len(vms) != 16 {
-			t.Fatalf("%d VMs, %v", len(vms), err)
+		if err != nil || len(vms) != 20 {
+			t.Fatalf("round %d: %d VMs, %v", round, len(vms), err)
 		}
-		// One after the other they need 8 seconds.
-		if took := time.Since(start); hang && took > 4*time.Second {
-			t.Errorf("the report took %s", took)
+		// One after the other they need 14 seconds.
+		if took := time.Since(start); hang && took > 5*time.Second {
+			t.Errorf("round %d: the report took %s", round, took)
 		}
 		for i, vm := range vms {
-			if i > 0 && vm.Name == vms[i-1].Name || len(vm.Networks) != 1 || vm.SnapshotCount != 1 ||
+			state, memory := models.VMRunning, uint64(3072)
+			if i == 19 {
+				state, memory = models.VMStopped, 0
+			}
+			if vm.Name != fmt.Sprint("vm", i+1) || vm.State != state || vm.MemUsageMB != memory || len(vm.Networks) != 1 || vm.SnapshotCount != 1 ||
 				len(vm.AllDisks) != 1 || vm.AllDisks[0].Path != "/images/"+vm.Name+".qcow2" || vm.AllDisks[0].CapacityGB != 10 || vm.DiskUsageGB != 1 {
-				t.Errorf("hang %v: %+v", hang, vm)
+				t.Errorf("round %d: %+v", round, vm)
 			}
 		}
-		if vms[0].Name != "vm1" || vms[15].Name != "vm16" {
-			t.Errorf("another order: %s … %s", vms[0].Name, vms[15].Name)
+		if asked, _ := os.ReadFile(virsh + ".asked"); hang {
+			seen := map[string]bool{}
+			for _, name := range strings.Fields(string(asked)) {
+				if seen[name] {
+					t.Errorf("round %d: %s was asked again while it hangs", round, name)
+				}
+				seen[name] = true
+			}
+			if len(seen) >= 2*maxHanging {
+				t.Errorf("round %d: %d VMs were asked; each keeps a worker of libvirtd", round, len(seen))
+			}
 		}
 	}
 }
