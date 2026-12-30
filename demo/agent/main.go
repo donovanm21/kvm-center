@@ -134,49 +134,51 @@ func loadFleet(uri, dbName string) ([]*hostAgent, error) {
 		time.Sleep(2 * time.Second)
 	}
 
-	// Pull every host, VM, pool up front into in-memory maps.
-	hostCur, err := db.Collection("hosts").Find(ctx, bson.D{})
+	hosts, err := readAll[models.Host](ctx, db, "hosts")
 	if err != nil {
-		return nil, fmt.Errorf("hosts find: %w", err)
+		return nil, err
 	}
-	var hostDocs []bson.M
-	if err := hostCur.All(ctx, &hostDocs); err != nil {
-		return nil, fmt.Errorf("hosts decode: %w", err)
-	}
-
-	vmCur, err := db.Collection("vms").Find(ctx, bson.D{})
+	vms, err := readAll[models.VM](ctx, db, "vms")
 	if err != nil {
-		return nil, fmt.Errorf("vms find: %w", err)
+		return nil, err
 	}
-	var vmDocs []bson.M
-	if err := vmCur.All(ctx, &vmDocs); err != nil {
-		return nil, fmt.Errorf("vms decode: %w", err)
-	}
-
-	stCur, err := db.Collection("storage").Find(ctx, bson.D{})
+	pools, err := readAll[models.StoragePool](ctx, db, "storage")
 	if err != nil {
-		return nil, fmt.Errorf("storage find: %w", err)
+		return nil, err
 	}
-	var stDocs []bson.M
-	if err := stCur.All(ctx, &stDocs); err != nil {
-		return nil, fmt.Errorf("storage decode: %w", err)
-	}
+	return newAgents(hosts, vms, pools), nil
+}
 
-	// Group VMs + storage by host_id.
+// readAll reads a collection into the types the server reads it into, so that
+// the names of the stored fields are not repeated here.
+func readAll[T any](ctx context.Context, db *mongo.Database, collection string) ([]*T, error) {
+	cur, err := db.Collection(collection).Find(ctx, bson.D{})
+	if err != nil {
+		return nil, fmt.Errorf("%s find: %w", collection, err)
+	}
+	out, err := decodeAll[T](ctx, cur)
+	if err != nil {
+		return nil, fmt.Errorf("%s decode: %w", collection, err)
+	}
+	return out, nil
+}
+
+func decodeAll[T any](ctx context.Context, cur *mongo.Cursor) (out []*T, err error) {
+	return out, cur.All(ctx, &out)
+}
+
+func newAgents(hosts []*models.Host, vms []*models.VM, pools []*models.StoragePool) []*hostAgent {
 	vmsByHost := map[string][]*models.VM{}
-	for _, d := range vmDocs {
-		v := decodeVM(d)
+	for _, v := range vms {
 		vmsByHost[v.HostID] = append(vmsByHost[v.HostID], v)
 	}
 	storageByHost := map[string][]*models.StoragePool{}
-	for _, d := range stDocs {
-		p := decodeStorage(d)
+	for _, p := range pools {
 		storageByHost[p.HostID] = append(storageByHost[p.HostID], p)
 	}
 	// Build one hostAgent per host + snapshot baseline.
-	agents := make([]*hostAgent, 0, len(hostDocs))
-	for i, d := range hostDocs {
-		h := decodeHost(d)
+	agents := make([]*hostAgent, 0, len(hosts))
+	for i, h := range hosts {
 		vms := vmsByHost[h.ID]
 		base := hostBaseline{
 			hostCPU: h.CPUUsage, hostMem: h.MemUsage,
@@ -197,7 +199,7 @@ func loadFleet(uri, dbName string) ([]*hostAgent, error) {
 			rng: mrand.New(mrand.NewSource(time.Now().UnixNano() + int64(i))),
 		})
 	}
-	return agents, nil
+	return agents
 }
 
 // drift nudges the host + per-VM metrics a small random step each
@@ -251,101 +253,6 @@ func clamp(v, lo, hi float64) float64 {
 }
 
 func round1(f float64) float64 { return float64(int(f*10)) / 10 }
-
-// decode* helpers normalise the driver's default lowercased keys
-// back to snake_case so the models' JSON tags can rehydrate.
-func decodeHost(m bson.M) *models.Host {
-	var h models.Host
-	remarshal(m, &h)
-	return &h
-}
-func decodeVM(m bson.M) *models.VM {
-	var v models.VM
-	remarshal(m, &v)
-	return &v
-}
-func decodeStorage(m bson.M) *models.StoragePool {
-	var p models.StoragePool
-	remarshal(m, &p)
-	return &p
-}
-
-// remarshal converts a bson.M's lowercased keys to the JSON
-// snake_case the models expect, then round-trips via JSON.
-func remarshal(m bson.M, out any) {
-	normalised := make(map[string]any, len(m))
-	for k, v := range m {
-		if k == "_id" {
-			continue
-		}
-		normalised[keyMap[k]] = v
-	}
-	data, err := json.Marshal(normalised)
-	if err != nil {
-		log.Printf("demo-agent: remarshal encode: %v", err)
-		return
-	}
-	if err := json.Unmarshal(data, out); err != nil {
-		log.Printf("demo-agent: remarshal decode: %v", err)
-	}
-}
-
-var keyMap = map[string]string{
-	"id":                     "id",
-	"ip":                     "ip",
-	"agentport":              "agent_port",
-	"cpuusage":               "cpu_usage",
-	"cpucount":               "cpu_count",
-	"memusage":               "mem_usage",
-	"memtotalmb":             "mem_total_mb",
-	"memfreemb":              "mem_free_mb",
-	"vmcount":                "vm_count",
-	"status":                 "status",
-	"lastseen":               "last_seen",
-	"os":                     "os",
-	"kernelver":              "kernel_ver",
-	"libvirtver":             "libvirt_ver",
-	"uptime":                 "uptime",
-	"agentversion":           "agent_version",
-	"cpumodel":               "cpu_model",
-	"sockets":                "sockets",
-	"corespersocket":         "cores_per_socket",
-	"threadspercore":         "threads_per_core",
-	"numanodes":              "numa_nodes",
-	"gpus":                   "gpus",
-	"name":                   "name",
-	"uuid":                   "uuid",
-	"hostid":                 "host_id",
-	"state":                  "state",
-	"disktotalgb":            "disk_total_gb",
-	"diskusagegb":            "disk_usage_gb",
-	"diskpath":               "disk_path",
-	"disktype":               "disk_type",
-	"cpumode":                "cpu_mode",
-	"autostart":              "autostart",
-	"bootdev":                "boot_dev",
-	"firmware":               "firmware",
-	"machinetype":            "machine_type",
-	"videomodel":             "video_model",
-	"snapshotcount":          "snapshot_count",
-	"networks":               "networks",
-	"kvmtoolsversion":        "kvm_tools_version",
-	"guestos":                "guest_os",
-	"guestkernel":            "guest_kernel",
-	"guesthostname":          "guest_hostname",
-	"memusagemb":             "mem_usage_mb",
-	"alldisks":               "all_disks",
-	"guestagent":             "guest_agent",
-	"guestsource":            "guest_source",
-	"snapshotsblockedreason": "snapshots_blocked_reason",
-	"path":                   "path",
-	"type":                   "type",
-	"pooltype":               "pool_type",
-	"capacitygb":             "capacity_gb",
-	"allocationgb":           "allocation_gb",
-	"availablegb":            "available_gb",
-	"persistent":             "persistent",
-}
 
 // ─── Telemetry ─────────────────────────────────────────────────
 
