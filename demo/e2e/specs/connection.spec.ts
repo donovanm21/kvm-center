@@ -22,6 +22,7 @@ test('a session that ended leads back to the login page', async ({ page, context
   let streams = 0;
   await page.route('**/api/events', route => streams++ === 0 ? route.fulfill(connected) : route.continue());
   await loginAsAdmin(page);
+  await page.waitForLoadState('networkidle'); // every answer renews the cookie, also one that is still on its way
   await context.clearCookies();
   // The server has closed the stream; the browser asks for a new one, which is refused.
   await expect(page.locator('#login-username')).toBeVisible({ timeout: 20_000 });

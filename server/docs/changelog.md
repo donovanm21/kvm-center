@@ -26,6 +26,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- A snapshot always gets the name that was entered. When the browser was busy, the dialog could send the suggested name instead.
 - A command that is ended at its time limit, such as a snapshot of a VM with much memory after five minutes, says so, and that libvirt may still finish it. Before, it failed without a reason.
 - Tables sort texts by the numbers in them: on the Tools page kvm-tools 5.60.9 comes before 5.60.13, and VM `web-2` before `web-10`.
 - A VM or snapshot that is still being created when its dialog is closed no longer closes the next dialog, or shows its error there. What was entered in the new dialog was lost.
