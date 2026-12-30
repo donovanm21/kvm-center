@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# In-container recorder: runs Playwright, converts .webm → .webp,
+# Recorder, in the container (as /work/run.sh) or started by
+# scripts/record-walkthroughs.sh: runs Playwright, converts .webm → .webp,
 # drops clips in $OUT_DIR (default /out).
 
 set -euo pipefail
 
 OUT_DIR="${OUT_DIR:-/out}"
-VID_DIR="/work/output/videos"
+cd "$(dirname "$0")"
+VID_DIR="$PWD/output/videos"
 
 mkdir -p "$OUT_DIR"
 rm -rf "$VID_DIR"
@@ -19,6 +21,7 @@ fi
 
 echo "==> Converting .webm → .webp"
 shopt -s nullglob
+clips=0
 for dir in "$VID_DIR"/*/; do
   raw="$(basename "$dir")"
   # Playwright dir: <spec-stem>-<test-title>-<project>.
@@ -41,7 +44,12 @@ for dir in "$VID_DIR"/*/; do
     -vf "fps=10,scale=860:-2:flags=lanczos" \
     -c:v libwebp -lossless 0 -q:v 28 -preset picture -compression_level 6 -loop 0 -an \
     "$out"
+  clips=$((clips + 1))
 done
+if (( clips == 0 )); then
+  echo "No clip was recorded: $VID_DIR holds no video." >&2
+  exit 1
+fi
 
 echo "==> Done."
 ls -la "$OUT_DIR" | grep '\.webp$' || true
