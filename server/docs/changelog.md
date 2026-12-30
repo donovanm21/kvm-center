@@ -48,6 +48,7 @@ history for per-commit detail.
 - Hypervisors whose agent connects over IPv6 can be controlled. They were shown as online, but commands, storage, consoles at the agent, retirement and migrations failed. Upgrade agents for the migrations.
 - **Update agent** is refused while the agent is working, and says at what. The restart cut off a running power cycle, whose VM then stayed off, an edit, an upload or the creation of a VM; only migrations were protected.
 - The console works for VMs whose VNC display listens on one address of the host only. The agent always tried 127.0.0.1.
+- A command that is sent again with the same `request_id` while the agent cannot be reached leaves the first attempt alone. It was recorded as failed although it was still running, and the VM accepted another command.
 - The links in the first-time setup wizard open their page. They led back to its first step.
 - With MongoDB, requests that do not need the database are answered while it is slow or away. Every guest report and sign-in stopped the whole server for several seconds.
 - The documented docker-compose recipe keeps the database password in `.env`. The old one used it for a single command, so later commands and updates failed, and about four in ten of its passwords stopped the server from starting. **If you used it, write the password into `.env`** (see Deployment). Other recipes that did not work are corrected: a certificate from Let's Encrypt in a container, removing kvm-tools, `kvmctl` on Windows, a new password with an API token.

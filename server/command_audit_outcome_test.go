@@ -216,3 +216,51 @@ func TestCommandRefusalInPlainTextBecomesJSON(t *testing.T) {
 		t.Errorf("%d %q %v", w.Code, w.Body, err)
 	}
 }
+
+// A client repeats a command with the same request ID because it does not know
+// what became of it. If the agent cannot be reached just then, that says nothing
+// about the first attempt, which may be at work or have ended meanwhile.
+func TestRetryThatCannotReachTheAgentLeavesTheCommandAlone(t *testing.T) {
+	s, u := migrationFixture(t)
+	s.roles["migration-role"].Permissions = []string{models.PermVMLifecycle}
+	begun, finish := make(chan struct{}), make(chan struct{})
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(begun)
+		<-finish
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "stopped"})
+	}))
+	defer agent.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(agent.URL, "http://"))
+	agentPort, _ := strconv.Atoi(port)
+	setPort := func(n int) { s.mu.Lock(); s.hosts["source"].AgentPort = n; s.mu.Unlock() }
+	setPort(agentPort)
+	req := models.APICommandRequest{HostID: "source", VMUUID: "fixture-uuid", Action: "STOP", RequestID: "retried"}
+	first := make(chan int)
+	go func() { first <- migrationRequest(s, u, req).Code }()
+	<-begun
+
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setPort(closed.Addr().(*net.TCPAddr).Port)
+	closed.Close()
+	if w := migrationRequest(s, u, req); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "first attempt") {
+		t.Errorf("the retry got %d %s", w.Code, w.Body)
+	}
+	if e := s.commandLog.snapshot()["retried"]; e == nil || e.Outcome != "pending" {
+		t.Errorf("after the retry the command is recorded as %+v", e)
+	}
+	other := req
+	other.RequestID, other.Action = "other", "START"
+	if w := migrationRequest(s, u, other); w.Code != http.StatusConflict {
+		t.Errorf("while the first is at work another command got %d %s", w.Code, w.Body)
+	}
+	close(finish)
+	if code := <-first; code != http.StatusOK {
+		t.Errorf("the first attempt got %d", code)
+	}
+	if e := s.commandLog.snapshot()["retried"]; e == nil || e.Outcome != "success" {
+		t.Errorf("at the end the command is recorded as %+v", e)
+	}
+}
