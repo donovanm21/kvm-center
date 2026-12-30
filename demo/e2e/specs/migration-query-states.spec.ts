@@ -82,3 +82,18 @@ test('events do not hide a failed history, and a reconnect reloads it', async ({
   await expect(page.getByRole('cell', { name: 'fixture-vm' })).toBeVisible();
   await expect(failed).toHaveCount(0);
 });
+
+test('a VM that a failed migration left off is not hidden behind the cause', async ({ page }) => {
+  await loginAsAdmin(page);
+  const failed = (id: string, error: string) => ({ ...record, id, vm_name: id, mode: 'offline', status: 'failed', error });
+  await mockGet(page, '**/api/migrations', [
+    failed('lost', 'migration cancelled by operator. web may run on the destination now, so it stays off here (error: unable to connect to server). Only one of them may run: remove it there before you start it here'),
+    failed('stuck', 'define on the destination: connection refused. web could not be started again on this host: error: no memory'),
+    failed('plain', 'cancelled by operator'),
+  ]);
+  await page.goto('/migrations');
+  const row = (name: string) => page.getByRole('row', { name });
+  await expect(row('lost')).toContainText('VM is off here, may run on the destination');
+  await expect(row('stuck')).toContainText('VM is off, could not be started again');
+  await expect(row('plain')).toContainText('cancelled');
+});

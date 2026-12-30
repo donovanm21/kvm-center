@@ -357,6 +357,9 @@ function SectionHeader({ label, style }: { label: string; style?: React.CSSPrope
 // first ~60 chars of the original.
 function summariseMigrationError(err: string): string {
   const e = err.toLowerCase();
+  // First: these name the cause too, but what to do about the VM matters more.
+  if (e.includes('may run on the destination now')) return 'VM is off here, may run on the destination';
+  if (e.includes('could not be started again on this host')) return 'VM is off, could not be started again';
   if (e.includes('no route to host')) return 'no route to host (firewall?)';
   if (e.includes('connection refused')) return 'connection refused';
   if (e.includes('connection timed out')) return 'timed out';
