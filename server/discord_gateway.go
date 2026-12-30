@@ -770,9 +770,17 @@ func (s *Store) discordGatewayPublicSnapshot() *models.DiscordGateway {
 
 // ─── one-time test send ──────────────────────────────────────────
 
+// errGatewayNotHealthy refuses a test: sendWorker drops every event in this state.
+var errGatewayNotHealthy = errors.New("gateway is not healthy — pair + reach the gateway first")
+
 // sendTestCard ships a synthetic card the operator can use to
 // confirm the wiring without waiting for a real notification.
 func (c *gatewayClient) sendTestCard(ctx context.Context) error {
+	if cfg := c.store.discordGatewaySnapshot(); cfg == nil || !cfg.Enabled || cfg.Status != dgStatusHealthy {
+		return errGatewayNotHealthy
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	card := dgCard{
 		Title:       "kvm-center — gateway test",
 		Description: "This is a test card sent from kvm-center's Settings → Notifications → Discord Gateway → **Test send**.",

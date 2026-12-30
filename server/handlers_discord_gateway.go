@@ -11,6 +11,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -219,15 +220,11 @@ func handleDiscordGatewayTest(store *Store) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "POST only")
 			return
 		}
-		cfg := store.discordGatewaySnapshot()
-		if cfg == nil || cfg.Status != dgStatusHealthy {
-			writeError(w, http.StatusBadRequest, "gateway is not healthy — pair + reach the gateway first")
-			return
-		}
-		c := newGatewayClient(store)
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		if err := c.sendTestCard(ctx); err != nil {
+		if err := newGatewayClient(store).sendTestCard(r.Context()); err != nil {
+			if errors.Is(err, errGatewayNotHealthy) {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			audit(store, r, AuditDiscordGwTest, "discord-gateway", nil, false, err.Error())
 			writeError(w, http.StatusBadGateway, err.Error())
 			return

@@ -583,3 +583,29 @@ func TestDG_ConnectionsAreClosed(t *testing.T) {
 	}
 	t.Fatalf("%d of 5 connections stay open", open.Load())
 }
+
+// Settings > Notifications has a test button on every channel, also on the one
+// that goes through the gateway.
+func TestDG_TestOfAChannel(t *testing.T) {
+	stub := newGwStub()
+	defer stub.Close()
+	stub.mux.HandleFunc("/webhook/", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&stub.sendCalls, 1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	store := newTestStore(t)
+	store.SetNotifications(&models.NotificationConfig{Channels: []*models.NotificationChannel{{ID: "ch_1", Name: "Team", Kind: "discord-gateway", Enabled: true}}})
+	stub.wire(t, store)
+	press := func(status string) (int, string) {
+		store.patchDiscordGateway(func(g *models.DiscordGateway) { g.WebhookID, g.Token, g.Status = "kvmc", "tok_secret", status })
+		rec := httptest.NewRecorder()
+		handleNotificationTest(store)(rec, httptest.NewRequest(http.MethodPost, "/api/settings/notifications/test", strings.NewReader(`{"channel_id":"ch_1"}`)))
+		return rec.Code, store.GetNotifications().Channels[0].LastSendError
+	}
+	if code, failed := press(dgStatusUnreachable); code != http.StatusBadGateway || !strings.Contains(failed, "not healthy") || atomic.LoadInt32(&stub.sendCalls) != 0 {
+		t.Errorf("gateway unreachable: %d, %q, %d cards", code, failed, atomic.LoadInt32(&stub.sendCalls))
+	}
+	if code, failed := press(dgStatusHealthy); code != http.StatusOK || failed != "" || atomic.LoadInt32(&stub.sendCalls) != 1 {
+		t.Errorf("gateway healthy: %d, %q, %d cards", code, failed, atomic.LoadInt32(&stub.sendCalls))
+	}
+}
