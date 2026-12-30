@@ -147,12 +147,9 @@ func fakeDirectory(t *testing.T, userCode byte, certs ...tls.Certificate) string
 // also in the audit log.
 func TestDirectoryFailureIsInTheAuditLog(t *testing.T) {
 	useTestSecretKey(t)
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	down := "ldap://" + closed.Addr().String()
-	closed.Close()
+	// Nothing listens on port 1. A port that was free a moment ago can belong
+	// to one of the directories below.
+	down := "ldap://127.0.0.1:1"
 	for name, tc := range map[string]struct{ url, via, detail string }{
 		"down":           {down, "ldap", "corp: ldap dial"},
 		"busy":           {fakeDirectory(t, 51), "ldap", "corp: ldap user bind"},
