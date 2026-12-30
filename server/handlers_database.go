@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"time"
 )
 
@@ -56,6 +57,20 @@ func handleDatabaseTest() http.HandlerFunc {
 	}
 }
 
+// samePath tells whether two paths name the same file, which need not exist.
+func samePath(a, b string) bool {
+	resolve := func(path string) string {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+			path = filepath.Join(dir, filepath.Base(path))
+		}
+		return path
+	}
+	return resolve(a) == resolve(b)
+}
+
 // handleDatabaseMigrate copies everything from the currently-active
 // backend to a target backend defined by the caller. Common uses:
 //   - Export to a JSON file before switching to Mongo.
@@ -82,6 +97,12 @@ func handleDatabaseMigrate(store *Store) http.HandlerFunc {
 		case "json":
 			if body.Path == "" {
 				writeError(w, http.StatusBadRequest, "path required for to=json")
+				return
+			}
+			// At its next start the server takes this file for a backup that is
+			// to be imported, and stops when its database is not empty.
+			if samePath(body.Path, store.dataFile) {
+				writeError(w, http.StatusBadRequest, "this is the data file of the server itself; choose another path")
 				return
 			}
 			dst = NewJSONBackend(body.Path)

@@ -51,7 +51,7 @@ func bootstrapBackendWith(ctx context.Context, mongoURL, dataFile string, newMon
 		}
 		kind := strings.TrimSpace(string(marker))
 		if kind == "mongo" {
-			return nil, errors.New("Mongo configuration missing for prior Mongo installation; restore configuration before startup")
+			return nil, fmt.Errorf("Mongo configuration missing for prior Mongo installation; restore configuration before startup. To change to a JSON file on purpose, put a copy of the data at %[1]s and delete %[1]s.backend", dataFile)
 		}
 		if err == nil && kind != "json" {
 			return nil, errors.New("backend selection marker unrecognized; startup stopped")
@@ -91,7 +91,10 @@ func bootstrapBackendWith(ctx context.Context, mongoURL, dataFile string, newMon
 			}
 			if err := target.requireEmptyRestoreTarget(ctx); err != nil {
 				closeBootBackend(mb)
-				return nil, errors.New("entity overlay recovery target is not an empty accessible destination")
+				if errors.Is(err, errRestoreTargetNotEmpty) {
+					return nil, fmt.Errorf("the database holds data already, and %s can only be imported into an empty one. To use the database as it is, move the file away; to import the file, use an empty database", dataFile)
+				}
+				return nil, fmt.Errorf("%s cannot be imported: the database cannot be read: %s", dataFile, mongoFault(err.Error()))
 			}
 		}
 		readyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)

@@ -193,7 +193,12 @@ Notes:
 - First-boot migration from the JSON file backend to Mongo runs
   automatically when `KVM_CENTER_MONGO_URL` is set on a host that
   already has a `data.json`. The JSON file is then renamed
-  `data.json.migrated`.
+  `data.json.migrated`. The database has to be empty.
+- To change back to a JSON file, copy the data to one in Settings →
+  Database (for example `/var/lib/kvm-center/data-copy.json`), and stop
+  the server. In its data folder rename the copy to `data.json` and delete
+  `data.json.backend`. Then start the server without
+  `KVM_CENTER_MONGO_URL`. Changes made after the copy are not in it.
 
 ### Bring your own TLS certificate
 

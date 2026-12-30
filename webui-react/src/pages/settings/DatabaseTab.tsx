@@ -20,9 +20,8 @@ interface BackendInfo {
 /**
  * Settings → Database (v5.1): view the currently-active persistence
  * backend, test a candidate MongoDB URL without committing, and
- * migrate data between backends. Actual backend switching is done by
- * restarting the server with a new -mongo-url (or KVM_CENTER_MONGO_URL
- * env) — the UI provides the data move and the reachability probe.
+ * copy data between backends. Actual backend switching is done on the
+ * server host, in the steps shown under "Migrate data".
  */
 export function DatabaseTab() {
   const { hasPerm } = useAuth();
@@ -54,12 +53,11 @@ export function DatabaseTab() {
   });
 
   // Migration: copies the live backend's contents to a target. The
-  // live backend keeps serving reads/writes; the target becomes the
-  // "ready to cut over" copy. Actual cutover is a server restart.
+  // live backend keeps serving reads/writes.
   const [migrateTo, setMigrateTo] = useState<'json' | 'mongo'>('mongo');
   const [migrateURL, setMigrateURL] = useState('');
   const [migrateDB, setMigrateDB] = useState('kvm-center');
-  const [migratePath, setMigratePath] = useState('/var/lib/kvm-center/data.json');
+  const [migratePath, setMigratePath] = useState('/var/lib/kvm-center/data-copy.json');
 
   const migrate = useMutation({
     mutationFn: () => apiPost<{ status: string; from: string; to: string }>(
@@ -69,7 +67,7 @@ export function DatabaseTab() {
         : { to: 'json', path: migratePath },
     ),
     onSuccess: (r) => {
-      toast('success', `Migrated from ${r.from} → ${r.to}. Restart the server pointed at the new backend to cut over.`);
+      toast('success', `Copied from ${r.from} to ${r.to}. The server still uses ${r.from}; the steps to change over are below.`);
       qc.invalidateQueries({ queryKey: qk.dbStatus() });
     },
     onError: (e) => toast('error', `Migrate failed: ${e instanceof Error ? e.message : String(e)}`),
@@ -108,10 +106,10 @@ export function DatabaseTab() {
         <KV label="Last modified" value={info.last_modified ? new Date(info.last_modified).toLocaleString() : '—'} />
         {info.error && <KV label="Error" value={info.error} wrap />}
         <p style={{ fontSize: 11, color: 'var(--text-faded)', margin: '10px 0 0 0', lineHeight: 1.5 }}>
-          To switch between JSON and MongoDB, restart the server with (or without) <code>-mongo-url</code>
+          The server uses MongoDB when it is started with <code>-mongo-url</code>
           / <code>KVM_CENTER_MONGO_URL</code>. The docker-compose setup already sets this, so a
           vanilla redeploy via <code>bootstrap.sh --deploy</code> uses Mongo automatically once{' '}
-          <code>.env</code> is populated.
+          <code>.env</code> is populated. How to change from one to the other is under Migrate data.
         </p>
       </div>
 
@@ -157,9 +155,8 @@ export function DatabaseTab() {
       <div className="panel">
         <h2 style={{ margin: 0, marginBottom: 4 }}>Migrate data</h2>
         <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
-          Copy everything from the active backend ({info.type}) to a target. This does NOT swap the
-          active backend — after the copy succeeds, restart the server pointed at the target URL/path
-          to cut over. The source backend is left untouched so rollback is a one-flag change.
+          Copy everything from the active backend ({info.type}) to a target. The server keeps using
+          the active backend, and what changes after the copy is not in it.
         </p>
         <Field label="Target backend">
           <select value={migrateTo} onChange={(e) => setMigrateTo(e.target.value as 'json' | 'mongo')} style={input}>
@@ -181,13 +178,29 @@ export function DatabaseTab() {
             <input type="text" value={migratePath} onChange={(e) => setMigratePath(e.target.value)} style={input} />
           </Field>
         )}
+        <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '10px 0 0 0' }}>
+          {migrateTo === 'mongo' ? (
+            <>
+              To change from JSON to MongoDB no copy is needed: restart the server with{' '}
+              <code>KVM_CENTER_MONGO_URL</code> set to an empty database, and it takes over{' '}
+              <code>data.json</code> itself. To use a copy made here instead, stop the server, rename its{' '}
+              <code>data.json</code>, and start it with the address.
+            </>
+          ) : (
+            <>
+              To change from MongoDB to JSON: make the copy, stop the server, rename the copy to{' '}
+              <code>data.json</code>, delete <code>data.json.backend</code> next to it, and start the
+              server without <code>KVM_CENTER_MONGO_URL</code>.
+            </>
+          )}
+        </p>
         <div style={{ marginTop: 10 }}>
           <button
             type="button"
             className="btn-primary-sm"
             disabled={!canManage || migrate.isPending || (migrateTo === 'mongo' ? !migrateURL : !migratePath)}
             onClick={async () => {
-              if (await confirmFn({ title: 'Copy data to target backend?', body: <>Copy all <strong>{info.type}</strong> data to the target <strong>{migrateTo}</strong> backend? The active backend stays unchanged; you'll need to restart the server to cut over.</>, destructive: false, confirmLabel: 'Copy' })) {
+              if (await confirmFn({ title: 'Copy data to target backend?', body: <>Copy all <strong>{info.type}</strong> data to the target <strong>{migrateTo}</strong> backend? The server keeps using the active backend.</>, destructive: false, confirmLabel: 'Copy' })) {
                 migrate.mutate();
               }
             }}

@@ -92,6 +92,14 @@ test('the backup schedule keeps unsaved edits and never shows defaults for a fai
   await expect(path).toHaveValue('/unsaved.fixture');
 });
 
+test('a copy of the database does not go to the data file of the server', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.goto('/settings/database');
+  await page.getByLabel('Target backend').selectOption('json');
+  await expect(page.getByLabel('Path (on server host)')).toHaveValue('/var/lib/kvm-center/data-copy.json');
+  await expect(page.getByText(/^To change from MongoDB to JSON/)).toContainText('data.json.backend');
+});
+
 test('open forms stay when a refresh fails', async ({ page }) => {
   await page.clock.install();
   await loginAsAdmin(page);

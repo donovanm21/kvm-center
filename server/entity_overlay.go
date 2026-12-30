@@ -410,6 +410,8 @@ func validateEntitySnapshot(d *persistData) error {
 	return nil
 }
 
+var errRestoreTargetNotEmpty = errors.New("entity overlay restore requires an entirely empty destination")
+
 // Uses a separate connection with no index initialization, including when the
 // ordinary backend has not yet been opened. This is read-only preflight.
 func (b *MongoBackend) requireEmptyRestoreTarget(ctx context.Context) error {
@@ -433,7 +435,7 @@ func (b *MongoBackend) requireEmptyRestoreTarget(ctx context.Context) error {
 			return err
 		}
 		if n != 0 {
-			return errors.New("entity overlay restore requires an entirely empty destination")
+			return errRestoreTargetNotEmpty
 		}
 	}
 	return nil
