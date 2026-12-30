@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './_test';
 import { loginAsAdmin } from './_helpers';
 
 const uuid = '11111111-1111-4111-8111-111111111111';

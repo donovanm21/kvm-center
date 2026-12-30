@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test';
 import { loginAsAdmin } from './_helpers';
 
 // Presentation regression only: inventory responses are mocked with synthetic
