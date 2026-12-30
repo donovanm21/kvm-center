@@ -32,6 +32,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- MongoDB startup now checks that the destination is empty before importing local JSON. An interrupted import stops startup for recovery.
 - **Send test** on a notification channel of the kind Discord Gateway sends a test card. It always failed with `unknown channel kind "discord-gateway"`, and the channel showed that error although real events arrived.
 - Sign-in through OAuth2 and OpenID Connect uses large numeric user IDs (above 9007199254740992) exactly as the provider sends them. An account with such an ID is linked again at the next sign-in when the provider confirms its email address; without that, a new account is created.
 - A snapshot always gets the name that was entered. When the browser was busy, the dialog could send the suggested name instead.

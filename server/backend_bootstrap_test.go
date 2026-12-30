@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,13 @@ type bootFixtureBackend struct {
 	loadErr, saveErr error
 	loads, closes    int
 	failLoadAt       int
+}
+
+func (b *bootFixtureBackend) requireEmptyRestoreTarget(context.Context) error {
+	if !reflect.DeepEqual(b.data, &persistData{}) {
+		return errRestoreTargetNotEmpty
+	}
+	return nil
 }
 
 func (b *bootFixtureBackend) Name() string { return "mongo" }
@@ -270,5 +278,46 @@ func TestMongoBootstrapProcessStopsBeforeServing(t *testing.T) {
 				t.Fatal("startup created runtime files")
 			}
 		})
+	}
+}
+
+func TestMongoBootstrapInterruptedLegacyImport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	raw := []byte(`{"hosts":{"source":{"id":"source"}}}`)
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := &bootFixtureBackend{ready: true, data: &persistData{}, saveErr: errors.New("synthetic failure")}
+	start := func() (Backend, error) {
+		return bootstrapBackendWith(context.Background(), "configured", path, func() Backend { return f }, bootNoDelay)
+	}
+	if b, err := start(); err == nil || b != nil {
+		t.Fatal("failed import was accepted")
+	}
+	// Some collections may already have been written before the failure.
+	f.saveErr = nil
+	f.data = bootData()
+	if b, err := start(); err == nil || b != nil {
+		t.Fatal("partial import was accepted on restart")
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, raw) {
+		t.Fatal("source changed")
+	}
+}
+
+func TestMongoBootstrapKeepsEarlierArchive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	for file, body := range map[string]string{path: `{"hosts":{"source":{"id":"source"}}}`, path + ".migrated": "prior"} {
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &bootFixtureBackend{ready: true, data: &persistData{}}
+	b, err := bootstrapBackendWith(context.Background(), "configured", path, func() Backend { return f }, bootNoDelay)
+	if err == nil || b != nil || len(f.data.Hosts) > 0 {
+		t.Fatal("import started with an existing archive")
+	}
+	if raw, err := os.ReadFile(path + ".migrated"); err != nil || string(raw) != "prior" {
+		t.Fatal("prior archive overwritten")
 	}
 }
