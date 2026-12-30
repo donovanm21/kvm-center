@@ -43,7 +43,9 @@ func TestEveryChangeIsInTheAuditLog(t *testing.T) {
 			if handleResourceAlarms(store)(setup, put); setup.Code != 200 {
 				t.Fatal(setup.Body)
 			}
+			store.mu.Lock() // saving goes on in the background
 			store.audit = nil
+			store.mu.Unlock()
 
 			method := http.MethodPost
 			if c.action == "alarms.update" {
@@ -56,10 +58,11 @@ func TestEveryChangeIsInTheAuditLog(t *testing.T) {
 			if w.Code != c.status {
 				t.Fatalf("status %d: %s", w.Code, w.Body)
 			}
-			if len(store.audit) != 1 {
-				t.Fatalf("%d events", len(store.audit))
+			events, _ := store.GetAuditEvents(AuditFilter{})
+			if len(events) != 1 {
+				t.Fatalf("%d events", len(events))
 			}
-			ev := store.audit[0]
+			ev := events[0]
 			if ev.Action != c.action || ev.Success != c.success || ev.ActorName != "op" {
 				t.Errorf("event %+v", ev)
 			}
