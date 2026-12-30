@@ -707,7 +707,12 @@ func handleNotificationTest(store *Store) http.HandlerFunc {
 			cp := *store.notifications
 			return &cp
 		}()
-		err := sendNotification(fullCfg, target, ev)
+		var err error
+		if target.Kind == "discord-gateway" { // see dispatchNotification
+			err = newGatewayClient(store).sendTestCard(r.Context())
+		} else {
+			err = sendNotification(fullCfg, target, ev)
+		}
 		store.recordChannelResult(target.ID, err)
 		if err != nil {
 			audit(store, r, AuditNotifyTest, "channel/"+target.ID, nil, false, err.Error())
