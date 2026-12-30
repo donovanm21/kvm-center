@@ -77,3 +77,31 @@ func TestAccountsSharedByAMissingAddressAreSplit(t *testing.T) {
 		t.Error("an account nobody shared was signed out")
 	}
 }
+
+// Two tabs, or a script, may sign the same new person in at the same time.
+func TestFirstSignInsAtTheSameTimeShareOneAccount(t *testing.T) {
+	store := newTestStore(t)
+	provider := &models.IdentityProvider{ID: "sso", Name: "SSO", Kind: "oidc", Enabled: true}
+	const tries = 16
+	ids := make(chan string, tries)
+	start := make(chan struct{})
+	for range tries {
+		go func() {
+			<-start
+			u, err := federatedLogin(store, httptest.NewRequest("GET", "/", nil), provider, map[string]any{"sub": "7", "preferred_username": "ann"})
+			if err != nil {
+				ids <- err.Error()
+				return
+			}
+			ids <- u.ID
+		}()
+	}
+	close(start)
+	seen := map[string]bool{}
+	for range tries {
+		seen[<-ids] = true
+	}
+	if len(seen) != 1 || len(store.ListUsers()) != 1 {
+		t.Fatalf("%d results, %d accounts for one person", len(seen), len(store.ListUsers()))
+	}
+}

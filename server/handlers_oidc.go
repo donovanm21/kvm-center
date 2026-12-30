@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"kvm-center/internal/models"
@@ -155,10 +156,16 @@ func handleOIDCCallback(store *Store) http.HandlerFunc {
 	}
 }
 
+// federatedLogins is held from the search for an account until it exists, so
+// that one person does not get two.
+var federatedLogins sync.Mutex
+
 // federatedLogin finds or creates the local account linked to the claim
 // set returned by the IdP, applies the provider's default role on first
 // provisioning, and returns the (live) user.
 func federatedLogin(store *Store, r *http.Request, p *models.IdentityProvider, claims map[string]any) (*models.User, error) {
+	federatedLogins.Lock()
+	defer federatedLogins.Unlock()
 	subjectClaim := p.SubjectClaim
 	if subjectClaim == "" {
 		subjectClaim = "sub"
