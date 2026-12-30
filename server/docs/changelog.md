@@ -39,6 +39,7 @@ history for per-commit detail.
 - `kvmc-backup` and the backup commands in the documentation create their files with mode 0600, like the server and `kvmctl` do. The documented command for the Docker host no longer leaves copies in `/tmp`.
 - An offline migration no longer deletes the disk that another VM on the source host needs, such as the template of linked clones: it is refused before the VM is stopped. The storage browser refuses to delete such files, and names the VM. VMs on other hosts that use the same file on shared storage are not seen. Upgrade agents to get this.
 - An offline migration that takes longer than 90 minutes is followed to its end. It was recorded as failed while the copy went on. Only an agent that no longer answers ends the wait.
+- A new system API token shows its secret also when the dialog was closed before the server answered. The token existed, but nobody had seen its secret.
 - The PCI devices of a host with more than one PCI domain (such as with Intel VMD) show their IOMMU groups, and a passed-through device has the right description.
 - Two first sign-ins of the same person through a sign-in provider at the same time create one account, not two.
 - An offline migration to a host whose libvirt cannot be reached gives the error of the connection. Before, it said that the host has no active storage pools.

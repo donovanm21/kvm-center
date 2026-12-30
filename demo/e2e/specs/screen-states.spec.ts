@@ -326,6 +326,28 @@ test('the PCI devices of a host show which VM has them', async ({ page }) => {
   await expect(page.getByRole('row', { name: /06:00\.0/ }).getByRole('cell').nth(3)).toHaveText('—');
 });
 
+// The secret of a token is shown only once.
+test('a system token shows its secret although the dialog was closed too early', async ({ page }) => {
+  await inventory(page);
+  let answer = () => {};
+  const closed = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/tokens', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await closed;
+    await route.fulfill({ json: { token: 'synthetic-not-a-credential', record: { id: 'synthetic', name: 'fixture-early' } } });
+  });
+  await page.goto('/settings/tokens');
+  await page.getByRole('button', { name: '+ Create system token' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('fixture-early');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Creating…' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  answer();
+  await expect(page.getByRole('dialog', { name: 'Token created' }).getByText('synthetic-not-a-credential', { exact: true })).toBeVisible();
+});
+
 // The server sends the year 1 for a time that has not come.
 test('a time that has not come is not shown as a date', async ({ page }) => {
   await inventory(page);
