@@ -596,7 +596,7 @@ PYEOF
       -v "$STAGE:/restore:ro" \
       -v "$DATA_VOL:/target" \
       -v "$TLS_VOL:/target/tls" \
-      alpine:3.21 sh -c '
+      alpine:3.24 sh -c '
         set -e
         mkdir -p /target/tls /target/ca
         if [ -d /restore/tls ]; then
@@ -620,7 +620,7 @@ PYEOF
     echo "Restore complete. Next steps:"
     echo "  1. The server imports the restored store only into an empty"
     echo "     database. If there is one already, save it and remove it:"
-    echo "       docker run --rm -v $MONGO_VOL:/from:ro -v \"\$PWD:/to\" alpine:3.21 \\"
+    echo "       docker run --rm -v $MONGO_VOL:/from:ro -v \"\$PWD:/to\" alpine:3.24 \\"
     echo "         sh -c 'umask 077; tar czf /to/mongo-before-restore.tgz -C /from .'"
     echo "       docker volume rm $MONGO_VOL"
     echo "  2. Start the stack:"
