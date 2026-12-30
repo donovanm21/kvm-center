@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"kvm-center/internal/durable"
 )
 
 // TLS support for the kvm-center server. Two flags control behaviour:
@@ -231,10 +233,10 @@ func AtomicWritePair(certPath, keyPath string, certPEM, keyPEM []byte) error {
 	}
 	tmpCert := certPath + ".tmp"
 	tmpKey := keyPath + ".tmp"
-	if err := os.WriteFile(tmpCert, certPEM, 0o644); err != nil {
+	if err := durable.WriteFile(tmpCert, certPEM, 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(tmpKey, keyPEM, 0o600); err != nil {
+	if err := durable.WriteFile(tmpKey, keyPEM, 0o600); err != nil {
 		os.Remove(tmpCert)
 		return err
 	}
@@ -269,12 +271,7 @@ func hexColon(b []byte) string {
 }
 
 func writePEM(path, blockType string, der []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return pem.Encode(f, &pem.Block{Type: blockType, Bytes: der})
+	return durable.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}), mode)
 }
 
 // certificatesIn returns the certificates of a PEM file and nothing else. Go

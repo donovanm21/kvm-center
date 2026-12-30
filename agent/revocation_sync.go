@@ -17,6 +17,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"kvm-center/internal/durable"
 )
 
 const revocationRefreshTick = time.Minute
@@ -135,7 +137,7 @@ func (r *revocationSync) pull() error {
 	}
 	if fresh {
 		tmp := libvirtCRLPath + ".tmp"
-		if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		if err := durable.WriteFile(tmp, data, 0o644); err != nil {
 			return err
 		}
 		if err := os.Rename(tmp, libvirtCRLPath); err != nil {

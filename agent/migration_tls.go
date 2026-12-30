@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"kvm-center/internal/durable"
 	"kvm-center/internal/models"
 )
 
@@ -285,7 +286,7 @@ func replaceFile(path string, data []byte, mode os.FileMode, chown bool, uid, gi
 	if err == nil {
 		err = tmp.Chmod(mode)
 	}
-	if err = errors.Join(err, tmp.Close()); err != nil {
+	if err = durable.Close(tmp, err); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)

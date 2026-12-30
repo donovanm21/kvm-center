@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"kvm-center/internal/downloadkey"
+	"kvm-center/internal/durable"
 	"kvm-center/internal/models"
 )
 
@@ -182,10 +183,10 @@ func (g *GrantSigner) Rotate() (ed25519.PublicKey, error) {
 	// issued under it since we discard the private half.
 	prevPubPEMOld := pem.EncodeToMemory(&pem.Block{Type: "ED25519 PUBLIC KEY", Bytes: g.pub})
 	rotAt := time.Now().UTC()
-	if err := os.WriteFile(prevPubPath, prevPubPEMOld, 0o644); err != nil {
+	if err := durable.WriteFile(prevPubPath, prevPubPEMOld, 0o644); err != nil {
 		return nil, fmt.Errorf("write prev pub: %w", err)
 	}
-	if err := os.WriteFile(rotatedAtPath, []byte(rotAt.Format(time.RFC3339)), 0o644); err != nil {
+	if err := durable.WriteFile(rotatedAtPath, []byte(rotAt.Format(time.RFC3339)), 0o644); err != nil {
 		return nil, fmt.Errorf("write rotated-at: %w", err)
 	}
 	// Guests keep the key of their first contact and follow this record to the
@@ -198,7 +199,7 @@ func (g *GrantSigner) Rotate() (ed25519.PublicKey, error) {
 		return nil, err
 	}
 	recordPath := filepath.Join(g.dir, "grant.ed25519.rotations.json")
-	if err := os.WriteFile(recordPath+".tmp", record, 0o644); err != nil {
+	if err := durable.WriteFile(recordPath+".tmp", record, 0o644); err != nil {
 		return nil, fmt.Errorf("write key record: %w", err)
 	}
 	if err := os.Rename(recordPath+".tmp", recordPath); err != nil {
@@ -210,10 +211,10 @@ func (g *GrantSigner) Rotate() (ed25519.PublicKey, error) {
 	// intact.
 	newPrivPEM := pem.EncodeToMemory(&pem.Block{Type: "ED25519 PRIVATE KEY", Bytes: priv})
 	newPubPEM := pem.EncodeToMemory(&pem.Block{Type: "ED25519 PUBLIC KEY", Bytes: pub})
-	if err := os.WriteFile(privPath+".tmp", newPrivPEM, 0o600); err != nil {
+	if err := durable.WriteFile(privPath+".tmp", newPrivPEM, 0o600); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(pubPath+".tmp", newPubPEM, 0o644); err != nil {
+	if err := durable.WriteFile(pubPath+".tmp", newPubPEM, 0o644); err != nil {
 		_ = os.Remove(privPath + ".tmp")
 		return nil, err
 	}

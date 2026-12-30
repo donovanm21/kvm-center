@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"kvm-center/internal/downloadkey"
+	"kvm-center/internal/durable"
 	"log"
 	"net/http"
 	"os"
@@ -58,7 +59,7 @@ func saveServerKey(key ed25519.PublicKey) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".new", []byte(hex.EncodeToString(key)+"\n"), 0o644); err != nil {
+	if err := durable.WriteFile(path+".new", []byte(hex.EncodeToString(key)+"\n"), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(path+".new", path)
@@ -157,7 +158,7 @@ func downloadUpdate(serverURL, url, path string) (err error) {
 	if n > maxUpdateSize {
 		return errors.New("the download is too large")
 	}
-	if err = out.Close(); err != nil {
+	if err = durable.Close(out, nil); err != nil {
 		return fmt.Errorf("close tmp: %w", err)
 	}
 	digest := hash.Sum(nil)
