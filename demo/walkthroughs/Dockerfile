@@ -14,7 +14,7 @@
 # The entrypoint runs every spec, converts each captured .webm into a
 # .webp, and drops the result in /out (mounted at server/docs/media).
 
-FROM mcr.microsoft.com/playwright:v1.50.0-jammy
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
  && rm -rf /var/lib/apt/lists/*

@@ -28,6 +28,15 @@ class PackagingInputTests(unittest.TestCase):
         self.assertNotIn('go mod tidy', text)
         self.assertNotIn('go build -ldflags=', text)
 
+    def test_browser_images_match_the_locked_playwright(self):
+        # The browsers in the image are the ones of exactly one Playwright version.
+        lock = json.loads((ROOT / 'demo/e2e/package-lock.json').read_text())
+        version = lock['packages']['node_modules/@playwright/test']['version']
+        for name in ('e2e', 'walkthroughs'):
+            package = json.loads((ROOT / 'demo' / name / 'package.json').read_text())
+            self.assertEqual(package['devDependencies']['@playwright/test'], version, name)
+            self.assertIn(f'FROM mcr.microsoft.com/playwright:v{version}-', (ROOT / 'demo' / name / 'Dockerfile').read_text(), name)
+
     def test_docker_build_commands_stamp_actual_symbols(self):
         text=(ROOT/'Dockerfile.server').read_text()
         blocks=[]

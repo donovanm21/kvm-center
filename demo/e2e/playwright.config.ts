@@ -46,7 +46,15 @@ export default defineConfig({
     {
       name: 'iphone',
       testMatch: /mobile\.spec\.ts/,
-      use: { ...devices['iPhone 15'] },
+      use: {
+        ...devices['iPhone 15'],
+        // WebKit of Playwright 1.66 on Linux waits forever when a server asks
+        // for a client certificate, as ours does (agents have one, browsers
+        // don't have to). With this option Playwright makes the TLS
+        // connections itself; the address is never visited, so no
+        // certificate is sent.
+        clientCertificates: [{ origin: 'https://unused.invalid', passphrase: 'unused' }],
+      },
     },
   ],
 });
