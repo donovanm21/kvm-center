@@ -194,6 +194,18 @@ func (req VMCreateRequest) checkValues(roots []string) error {
 	return checkPoolDir(req.PoolPath, roots)
 }
 
+// volumesAreDevices tells whether the pool at path makes block devices instead
+// of files. virt-install refuses a format for those, even raw.
+func volumesAreDevices(path string) bool {
+	pools, _ := listStoragePools()
+	for _, p := range pools {
+		if filepath.Clean(p.Path) == filepath.Clean(path) {
+			return p.PoolType == "logical" || p.PoolType == "zfs"
+		}
+	}
+	return false
+}
+
 // handleVMCreate creates a new VM via virt-install.
 // POST /vm-create
 func handleVMCreate(w http.ResponseWriter, r *http.Request) {
@@ -245,7 +257,10 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 
 	// virt-install uses an existing file as it is. Deleting a VM keeps its disk,
 	// so an earlier VM of this name may have left one.
-	diskPath := filepath.Join(req.PoolPath, req.Name+"."+req.DiskFormat)
+	diskPath, diskOptions := filepath.Join(req.PoolPath, req.Name+"."+req.DiskFormat), ",format="+req.DiskFormat
+	if volumesAreDevices(req.PoolPath) {
+		diskPath, diskOptions = filepath.Join(req.PoolPath, req.Name), ""
+	}
 	if req.ImportDisk == "" {
 		if _, err := os.Lstat(diskPath); err == nil {
 			storageError(w, http.StatusConflict, "the disk file "+diskPath+" already exists, perhaps from a deleted VM; choose another VM name, or import that disk to use it")
@@ -283,8 +298,7 @@ func handleVMCreate(w http.ResponseWriter, r *http.Request) {
 		// Import existing disk image.
 		args = append(args, "--disk", req.ImportDisk+",bus=virtio", "--import")
 	} else {
-		diskSpec := fmt.Sprintf("path=%s,size=%d,format=%s,bus=virtio",
-			diskPath, req.DiskSizeGB, req.DiskFormat)
+		diskSpec := fmt.Sprintf("path=%s,size=%d%s,bus=virtio", diskPath, req.DiskSizeGB, diskOptions)
 		args = append(args, "--disk", diskSpec)
 	}
 
