@@ -166,7 +166,7 @@ test('snapshot form blur validation and cancel/reopen discard stale errors and v
 
 test('VM form keeps cross-field errors, recovers on corrected values and clears on cancellation', async ({ page }) => {
   const { writes, unexpected } = await interceptWrites(page, (write) => {
-    if (write.path === '/api/vm-create' && write.method === 'POST') return { success: true };
+    if (write.path === '/api/vm-create' && write.method === 'POST') return { success: true, warning: 'it will not start with the host: synthetic reason' };
     return undefined;
   });
   // The hosts of the fixture are offline.
@@ -196,6 +196,7 @@ test('VM form keeps cross-field errors, recovers on corrected values and clears 
   await dialog.getByPlaceholder('/var/lib/libvirt/images/existing.qcow2').fill(' /fixture/synthetic.qcow2 ');
   await submit.click();
   await expect(dialog).not.toBeVisible();
+  await expect(page.getByText('VM "form-regression-vm" was created, but it will not start with the host: synthetic reason')).toBeVisible();
   expect(writes).toHaveLength(1);
   expect(writes[0].body).toMatchObject({ name: 'form-regression-vm', import_disk: '/fixture/synthetic.qcow2', disk_size_gb: 0, memory_mb: 2048, vcpus: 2 });
 
