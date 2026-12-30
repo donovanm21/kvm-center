@@ -173,8 +173,9 @@ func rewriteNVRAM(definition, path string) (string, error) {
 }
 
 // checkLosses refuses a VM with state that this migration would lose: snapshots
-// are inside the disk files and are not converted, and a TPM's state cannot be
-// sent to another host. Both are deleted from the source at the end.
+// are inside the disk files and are not converted, a TPM's state cannot be sent
+// to another host, and the memory of a saved VM belongs to this definition and
+// these files. All of it is deleted from the source at the end.
 func checkLosses(vmName, definition string, discardSnapshots bool) error {
 	var dom struct {
 		TPM []struct {
@@ -192,6 +193,13 @@ func checkLosses(vmName, definition string, discardSnapshots bool) error {
 	if _, err := nvramFile(definition); err != nil {
 		return err
 	}
+	saved, err := domInfo(vmName, "Managed save:")
+	if err != nil {
+		return fmt.Errorf("cannot read whether the VM is saved: %w", err)
+	}
+	if saved == "yes" {
+		return errors.New("the VM is saved, not shut down: libvirt keeps its memory in a file (virsh managedsave, or libvirt-guests when the host was restarted), which would be lost in an offline migration. Start the VM, then migrate it")
+	}
 	if discardSnapshots {
 		return nil
 	}
@@ -208,16 +216,25 @@ func checkLosses(vmName, definition string, discardSnapshots bool) error {
 
 // startsWithHost reports whether libvirt starts the VM when its host boots.
 func startsWithHost(vm string) (bool, error) {
-	info, err := localVirsh("dominfo", vm)
+	value, err := domInfo(vm, "Autostart:")
 	if err != nil {
 		return false, fmt.Errorf("cannot read the VM's autostart setting: %w", err)
 	}
+	return value == "enable", nil
+}
+
+// domInfo returns one line of virsh dominfo, or "" if it is not there.
+func domInfo(vm, label string) (string, error) {
+	info, err := localVirsh("dominfo", vm)
+	if err != nil {
+		return "", err
+	}
 	for _, line := range strings.Split(info, "\n") {
-		if value, ok := strings.CutPrefix(line, "Autostart:"); ok {
-			return strings.TrimSpace(value) == "enable", nil
+		if value, ok := strings.CutPrefix(line, label); ok {
+			return strings.TrimSpace(value), nil
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
 var (
