@@ -32,6 +32,7 @@ interface AuditListReply {
 const ACTIONS: { value: string; label: string }[] = [
   { value: '', label: 'All actions' },
   { value: 'agents.rotate_secret', label: 'agents.rotate_secret' },
+  { value: 'alarms.update', label: 'alarms.update' },
   { value: 'audit.shipping.test', label: 'audit.shipping.test' },
   { value: 'audit.shipping.update', label: 'audit.shipping.update' },
   { value: 'auth.denied', label: 'auth.denied' },
@@ -77,6 +78,7 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'migration.grant.accept', label: 'migration.grant.accept' },
   { value: 'migration.grant.issue', label: 'migration.grant.issue' },
   { value: 'migration.grant.reject', label: 'migration.grant.reject' },
+  { value: 'migration.record', label: 'migration.record' },
   { value: 'migration.start', label: 'migration.start' },
   { value: 'notifications.test', label: 'notifications.test' },
   { value: 'notifications.update', label: 'notifications.update' },
@@ -106,6 +108,7 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'vm.console', label: 'vm.console' },
   { value: 'vm.create', label: 'vm.create' },
   { value: 'vm.delete', label: 'vm.delete' },
+  { value: 'vm.disk.grow', label: 'vm.disk.grow' },
   { value: 'vm.notes', label: 'vm.notes' },
   { value: 'vm.snapshot', label: 'vm.snapshot' },
   { value: 'vm.snapshot.delete', label: 'vm.snapshot.delete' },

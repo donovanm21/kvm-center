@@ -5,6 +5,9 @@ import (
 	"io"
 	"kvm-center/internal/models"
 	"net/http"
+	"reflect"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -83,16 +86,50 @@ func handleResourceAlarms(s *Store) http.HandlerFunc {
 				writeError(w, 400, err.Error())
 				return
 			}
+			detail := alarmChanges(existing, in)
 			if err := s.SetResourceAlarms(in); err != nil {
+				audit(s, r, AuditAlarmsUpdate, "alarms", detail, false, err.Error())
 				writeError(w, 400, err.Error())
 				return
 			}
+			audit(s, r, AuditAlarmsUpdate, "alarms", detail, true, "")
 			writeJSON(w, 200, map[string]any{"alarms": s.GetResourceAlarms(), "warning": resourceAlarmDeliveryWarning(s), "evaluation_error": s.resourceAlarmEvaluationError()})
 		default:
 			writeError(w, 405, "GET or PUT")
 		}
 	}
 }
+
+// alarmChanges names the alarms that an update adds, changes and removes.
+func alarmChanges(before map[string]*models.Alarm, after []*models.Alarm) map[string]string {
+	names := map[string][]string{}
+	kept := map[string]bool{}
+	for _, a := range after {
+		kept[a.ID] = true
+		old := before[a.ID]
+		if old == nil {
+			names["added"] = append(names["added"], a.Name)
+			continue
+		}
+		was, is := *old, *a
+		was.UpdatedAt, is.UpdatedAt, was.FiringOn = "", "", nil
+		if !reflect.DeepEqual(was, is) {
+			names["changed"] = append(names["changed"], a.Name)
+		}
+	}
+	for id, a := range before {
+		if !kept[id] {
+			names["removed"] = append(names["removed"], a.Name)
+		}
+	}
+	detail := map[string]string{}
+	for kind, list := range names {
+		slices.Sort(list)
+		detail[kind] = clip(strings.Join(list, ", "), 1024)
+	}
+	return detail
+}
+
 func handleResourceAlarmMetrics() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

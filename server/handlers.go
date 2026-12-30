@@ -1380,6 +1380,12 @@ func handleKVMToolsUpdate(store *Store) http.HandlerFunc {
 			return
 		}
 		result, err := store.QueueGuestUpdate(req.ID, req.UUIDs)
+		detail := map[string]string{"vms": clip(strings.Join(req.UUIDs, ","), 2048)}
+		if err != nil {
+			audit(store, r, AuditKVMToolsQueue, "request/"+clip(req.ID, 128), detail, false, err.Error())
+		} else {
+			audit(store, r, AuditKVMToolsQueue, "request/"+req.ID, detail, true, "")
+		}
 		var repeated guestUpdateRepeated
 		if errors.As(err, &repeated) {
 			writeError(w, http.StatusConflict, err.Error())
@@ -1452,6 +1458,9 @@ func handlePostMigration(store *Store) http.HandlerFunc {
 			return
 		}
 		store.AddMigration(&rec)
+		audit(store, r, AuditMigrationRecord, "migration/"+rec.ID, map[string]string{
+			"vm": rec.VMName, "source": rec.SourceHost, "destination": rec.DestHost, "status": rec.Status,
+		}, true, "")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }

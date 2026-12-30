@@ -105,7 +105,7 @@ func checkCompositionWriteAccounting(t *testing.T, before, after *persistData, a
 	for _, v := range before.Audit {
 		existing[v.ID] = v
 	}
-	actions := map[string]string{AuditVMNotes: "vm/" + legacyfixture.VMID, AuditGroupUpdate: "group/fixture-group", "vm.tags.updated": "vm/" + legacyfixture.VMID, AuditBackupExport: "backup"}
+	actions := map[string]string{AuditVMNotes: "vm/" + legacyfixture.VMID, AuditGroupUpdate: "group/fixture-group", AuditAlarmsUpdate: "alarms", "vm.tags.updated": "vm/" + legacyfixture.VMID, AuditBackupExport: "backup"}
 	added := map[string]bool{}
 	for _, ev := range after.Audit {
 		if old := existing[ev.ID]; old != nil {
@@ -125,6 +125,8 @@ func checkCompositionWriteAccounting(t *testing.T, before, after *persistData, a
 			detail["chars"] = strconv.Itoa(len("composition durable note"))
 		case "vm.tags.updated":
 			detail["tags"] = "composed,database"
+		case AuditAlarmsUpdate:
+			detail["changed"] = "composition durable alarm"
 		case AuditBackupExport:
 			detail["actor"] = "fixture-reader"
 			for _, k := range []string{"files", "store_bytes"} {
