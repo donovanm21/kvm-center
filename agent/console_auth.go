@@ -78,6 +78,18 @@ func SetConsoleSecret(s string) {
 	}
 }
 
+// acceptOutgoingSecret takes the secret that the server still signs with for a
+// few minutes after a rotation. An agent that ran before the rotation has it
+// already; one that started since then does not.
+func acceptOutgoingSecret(s string) {
+	consoleSecMu.Lock()
+	defer consoleSecMu.Unlock()
+	if s == "" || s == consoleSecret || s == consoleSecretPrev {
+		return
+	}
+	consoleSecretPrev, consoleSecretRot = s, time.Now()
+}
+
 // LoadCachedConsoleSecret rehydrates the secret from disk at startup —
 // so an agent restart doesn't reject console tokens until the next
 // telemetry tick.
@@ -174,6 +186,8 @@ func ParseTelemetryReply(body []byte) {
 		ConsoleSecret string `json:"console_secret"`
 		CommandAuth   bool   `json:"command_auth"`
 
+		ConsoleSecretPrev string `json:"console_secret_prev"`
+
 		CommandAuthVersion int `json:"command_auth_version"`
 
 		MigrationCA     string `json:"migration_ca"`
@@ -184,6 +198,7 @@ func ParseTelemetryReply(body []byte) {
 		return
 	}
 	SetConsoleSecret(reply.ConsoleSecret)
+	acceptOutgoingSecret(reply.ConsoleSecretPrev)
 	version := 0
 	if reply.CommandAuth {
 		version = max(1, min(reply.CommandAuthVersion, agentauth.Version))

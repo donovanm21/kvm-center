@@ -117,7 +117,13 @@ func handleTelemetry(store *Store) http.HandlerFunc {
 			// The key that signs commands and console tokens. Ships on
 			// every certified reply so a rotation propagates within one
 			// telemetry tick.
-			reply["console_secret"] = store.GetOrCreateConsoleSecret()
+			secret := store.GetOrCreateConsoleSecret()
+			reply["console_secret"] = secret
+			// Just after a rotation the server still signs with the outgoing
+			// secret. An agent that started since then does not know it.
+			if signing := store.agentSigningSecret(); signing != secret {
+				reply["console_secret_prev"] = signing
+			}
 			store.addMigrationTLS(reply, &payload)
 		}
 		writeJSON(w, http.StatusOK, reply)

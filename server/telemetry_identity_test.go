@@ -257,6 +257,12 @@ func TestAgentSecretRotate(t *testing.T) {
 	if next == "" || next == old {
 		t.Fatal("certified agent didn't receive the new secret")
 	}
+	if out["console_secret_prev"] != old {
+		t.Fatal("an agent that starts now would refuse what is signed with the outgoing secret")
+	}
+	if _, out := h.post(nil, report("hv02")); out["console_secret_prev"] != nil {
+		t.Fatal("outgoing secret sent without a certificate")
+	}
 
 	// Until agents have had time to pick it up, sign with the old one.
 	if h.s.agentSigningSecret() != old {
@@ -272,6 +278,9 @@ func TestAgentSecretRotate(t *testing.T) {
 	}
 	if agentauth.Verify(old, "hv01", "POST", "/command", a, e, n, now) == nil {
 		t.Fatal("old secret still valid after the overlap")
+	}
+	if _, out := h.post(cert, report("hv01")); out["console_secret"] != next || out["console_secret_prev"] != nil {
+		t.Fatal("the outgoing secret is sent after the overlap")
 	}
 
 	h.s.saveWG.Wait()

@@ -114,3 +114,30 @@ func TestCommandAuth_PreviousSecretGrace(t *testing.T) {
 		t.Fatalf("previous-secret grace should accept, got %d", rec.Code)
 	}
 }
+
+// An agent that starts just after a rotation has only the new secret, while the
+// server still signs with the outgoing one.
+func TestCommandAuth_OutgoingSecretAfterRestart(t *testing.T) {
+	resetCmdAuthState()
+	SetConsoleSecret("new-secret")
+	commandAuthVersion.Store(1)
+	code := func() int {
+		return serve(requireCommandAuth(okHandler), signedReq(t, "old-secret", "test-host", "POST", "/command")).Code
+	}
+	if got := code(); got != http.StatusUnauthorized {
+		t.Fatalf("unknown secret: %d", got)
+	}
+	reply := []byte(`{"console_secret":"new-secret","console_secret_prev":"old-secret","command_auth":true,"command_auth_version":1}`)
+	ParseTelemetryReply(reply)
+	if got := code(); got != http.StatusOK {
+		t.Fatalf("outgoing secret: %d", got)
+	}
+	// Every reply of the overlap carries it; the time it is accepted for must not grow.
+	consoleSecMu.Lock()
+	consoleSecretRot = time.Now().Add(-consoleSecretGraceWindow)
+	consoleSecMu.Unlock()
+	ParseTelemetryReply(reply)
+	if got := code(); got != http.StatusUnauthorized {
+		t.Fatalf("outgoing secret after its time: %d", got)
+	}
+}
