@@ -37,11 +37,6 @@ func isolateValidationFixtures(fx *fixtures) {
 	}
 	fx.notif.SMTPHost = ""
 	fx.features.PublicURL = "https://127.0.0.1"
-	for _, m := range fx.migrations {
-		// Keep history visible while preventing polling/continuation of a
-		// seeded in-progress operation against a synthetic host.
-		m.Status = "completed"
-	}
 	// A validation fixture represents read-only inventory, not libvirt
 	// behavior. Do not start the synthetic agent or simulate task success.
 }

@@ -41,9 +41,11 @@ func TestValidationFixtureDisablesExternalEffects(t *testing.T) {
 			t.Fatal("external notification remains configured")
 		}
 	}
+	// The server counts a migration in any other state as running, and refuses
+	// commands for its VM.
 	for _, m := range fx.migrations {
-		if m.Status != "completed" {
-			t.Fatal("migration remains active")
+		if m.Status != "complete" && m.Status != "failed" && m.Status != "cancelled" {
+			t.Fatalf("migration remains active: %s", m.Status)
 		}
 	}
 }
