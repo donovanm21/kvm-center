@@ -1,6 +1,14 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './_test';
 import { loginAsAdmin } from './_helpers';
 import { mockGet, refreshQueries } from './_queries';
+
+async function checkDestination(page: Page) {
+  await expect(page.locator('.object-path [aria-current]')).toBeVisible();
+  await expect(page.locator('main:focus-within')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('main :focus')).toHaveCount(1);
+}
 
 const task = {
   request_id: 'before-move', action: 'MIGRATE', host_id: 'Rack #2', vm_name: 'ledger',
@@ -33,6 +41,7 @@ test('task history links by UUID after a rename and move and preserves the recor
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/vms\/aa-01$/);
   await expect(page.locator('.object-path [aria-current]')).toHaveText('accounts');
+  await checkDestination(page);
 });
 
 test('recent task links navigate without opening details and dismiss the pane from details', async ({ page }) => {
@@ -50,12 +59,22 @@ test('recent task links navigate without opening details and dismiss the pane fr
   await expect(page).toHaveURL(url => url.pathname === '/vms/' + encodeURIComponent(vm.uuid));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(header).toHaveAttribute('aria-expanded', 'false');
-  await header.click();
-  await pane.getByRole('button', { name: 'UPDATE' }).click();
-  await page.getByRole('dialog').getByRole('link', { name: vm.host_id }).click();
+  await checkDestination(page);
+  await header.press('Enter');
+  const update = pane.getByRole('button', { name: 'UPDATE' });
+  await update.press('Enter');
+  const hostLink = page.getByRole('dialog').getByRole('link', { name: vm.host_id });
+  await hostLink.dispatchEvent('click', { ctrlKey: true });
+  await expect(hostLink).toBeVisible();
+  await expect(header).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(update).toBeFocused();
+  await update.click();
+  await hostLink.click();
   await expect(page).toHaveURL(url => url.pathname === '/hosts/' + encodeURIComponent(vm.host_id));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(header).toHaveAttribute('aria-expanded', 'false');
+  await checkDestination(page);
 });
 
 test('task links disappear when inventory fails and never guess by name', async ({ page }) => {

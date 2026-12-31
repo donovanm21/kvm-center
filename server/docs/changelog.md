@@ -42,6 +42,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Following a VM or host link from Recent Tasks or task history moves keyboard focus to the selected page. Press Tab to reach its first control.
 - Keyboard focus enters dialogs, stays inside the top dialog when tabbing and returns to the opening control on dismissal, including nested confirmations.
 - After a restart, the agent checks interrupted commands against the verified VM UUID. If another VM takes the old name, its power state and snapshots no longer decide the outcome. Commands without a verified binding may require manual review.
 - After a VM rename, Start, Power Cycle and snapshot revert now require a verified UUID. If a name alone cannot identify the VM, refresh inventory before trying again.
