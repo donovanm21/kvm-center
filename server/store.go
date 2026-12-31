@@ -193,9 +193,10 @@ type Store struct {
 	// the UI write path.
 	auditShipQueue chan *models.AuditEvent
 	// notifications (v5.4) — config + dispatch queue. Worker started
-	// from main; AddNotification non-blockingly sends into notifyQueue.
+	// from main. Producers only read the immutable subscription set.
 	notifications *models.NotificationConfig
 	notifyQueue   chan *models.NotificationEvent
+	notifyTypes   atomic.Pointer[map[string]bool]
 	// metrics (v5.13): InfluxDB v2 sink config + sample queue.
 	metrics      *models.MetricsConfig
 	metricsQueue chan metricSample
