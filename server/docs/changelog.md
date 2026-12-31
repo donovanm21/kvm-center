@@ -45,6 +45,7 @@ history for per-commit detail.
 - After a restart, the agent checks interrupted commands against the verified VM UUID. If another VM takes the old name, its power state and snapshots no longer decide the outcome. Commands without a verified binding may require manual review.
 - After a VM rename, Start, Power Cycle and snapshot revert now require a verified UUID. If a name alone cannot identify the VM, refresh inventory before trying again.
 - Start, Power Cycle and snapshot revert stay blocked when another host lists the same VM UUID, even if it stops reporting. Automatic cleanup keeps both hosts until the conflict clears. Shutdown remains available. Verify ownership independently and refresh inventory after resolving the duplicate. Removing a host from inventory does not stop its guests.
+- When newer tasks push an open task out of the list, closing its details returns keyboard focus to the Recent Tasks header. Press Tab to reach the newest task.
 - Offline migration stops before copying disks if the source UUID changed after preflight. If it cannot remove the source VM definition after a successful move, it keeps the source disks, tries to disable source autostart and shows a warning in migration history.
 - Migration recovery now checks the VM UUID against fresh inventory from both hosts. A different VM with the same name can no longer make a transfer appear successful.
 - A cancellation request during migration cleanup now explains that the destination has taken over. The response no longer claims the source disks are already gone.
