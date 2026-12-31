@@ -3,8 +3,11 @@ import { expect, test } from './_test';
 import { loginAsAdmin } from './_helpers';
 import { mockGet, refreshQueries } from './_queries';
 
-async function checkDestination(page: Page) {
-  await expect(page.locator('.object-path [aria-current]')).toBeVisible();
+async function checkDestination(page: Page, name: string) {
+  // The URL can change while the previous object's breadcrumb is still visible.
+  const currentCrumb = page.locator('.object-path [aria-current]');
+  await expect(currentCrumb).toHaveText(name);
+  await expect(currentCrumb).toBeVisible();
   await expect(page.locator('main:focus-within')).toHaveCount(1);
   await page.keyboard.press('Tab');
   await expect(page.locator('main :focus')).toHaveCount(1);
@@ -40,8 +43,7 @@ test('task history links by UUID after a rename and move and preserves the recor
   await dialog.getByRole('link', { name: 'accounts' }).press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/vms\/aa-01$/);
-  await expect(page.locator('.object-path [aria-current]')).toHaveText('accounts');
-  await checkDestination(page);
+  await checkDestination(page, current.name);
 });
 
 test('recent task links navigate without opening details and dismiss the pane from details', async ({ page }) => {
@@ -59,7 +61,7 @@ test('recent task links navigate without opening details and dismiss the pane fr
   await expect(page).toHaveURL(url => url.pathname === '/vms/' + encodeURIComponent(vm.uuid));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(header).toHaveAttribute('aria-expanded', 'false');
-  await checkDestination(page);
+  await checkDestination(page, vm.name);
   await header.press('Enter');
   const update = pane.getByRole('button', { name: 'UPDATE' });
   await update.press('Enter');
@@ -78,7 +80,7 @@ test('recent task links navigate without opening details and dismiss the pane fr
   await expect(page).toHaveURL(url => url.pathname === '/hosts/' + encodeURIComponent(vm.host_id));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(header).toHaveAttribute('aria-expanded', 'false');
-  await checkDestination(page);
+  await checkDestination(page, vm.host_id);
 });
 
 test('task links disappear when inventory fails and never guess by name', async ({ page }) => {
@@ -157,7 +159,7 @@ for (const outcome of ['success', 'failure', 'interrupted']) {
       release();
     }
     if (outcome === 'success') {
-      await checkDestination(page);
+      await checkDestination(page, vm.name);
     } else if (outcome === 'failure') {
       const reset = page.getByRole('alert').getByRole('button', { name: 'Reset to dashboard' });
       await expect(reset).toBeVisible();
