@@ -417,9 +417,7 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
         ) : (
           <>
             <strong style={{ color: 'var(--text-strong)' }}>Live migration:</strong>{' '}
-            Copies the full disk image while the VM keeps running.{' '}
-            <strong style={{ color: '#ff9800' }}>Very slow without shared storage</strong>{' '}
-            — copies the entire virtual disk size, not just allocated blocks.
+            The VM keeps running during the move.
           </>
         )}
       </div>
@@ -587,13 +585,21 @@ export function MigrateModal({ vm, hosts, open, onClose }: Props) {
           </div>
           <label style={checkboxLabel}>
             <input type="checkbox" checked={copyStorage} onChange={(e) => setCopyStorage(e.target.checked)} />
-            <span>
-              <strong>Copy storage</strong>{' '}
-              <span style={{ color: 'var(--text-faded)' }}>
-                — transfers disk images too. Leave on unless source + target share storage.
-              </span>
-            </span>
+            <strong>Copy storage</strong>
           </label>
+          <div role="status" style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+            {copyStorage ? (
+              <>
+                Copy local disks and skip disks detected as shared. Large disks can take a long time.{' '}
+                <strong>Original disk files remain on the source after copying.</strong>
+              </>
+            ) : (
+              <>
+                No disks will be copied.{' '}
+                <strong>Both hosts must already have access to the same disks.</strong>
+              </>
+            )}
+          </div>
         </div>
       )}
 

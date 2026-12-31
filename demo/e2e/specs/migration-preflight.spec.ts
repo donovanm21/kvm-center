@@ -247,3 +247,36 @@ test('a migration without a matching request cannot be cancelled from the submit
   await expect(modal).not.toContainText('other transfer');
   await expect(modal.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
 });
+
+test('live storage guidance matches the requested copy and resets after closing', async ({ page }) => {
+  const copies: string[] = [];
+  await page.route('**/api/command', route => {
+    const request = route.request().postDataJSON();
+    if (request.action === 'MIGRATE') copies.push(request.params.copy_storage);
+    return route.fulfill({ status: 409, json: { error: 'Synthetic request intercepted' } });
+  });
+  const modal = await fixture(page, 'running');
+  const live = modal.getByRole('tab', { name: 'Live', exact: true });
+  const copy = modal.getByRole('checkbox', { name: /Copy storage/ });
+  const submit = modal.getByRole('button', { name: 'Live Migrate', exact: true });
+  const retained = modal.getByText(/Original disk files remain on the source/);
+  const shared = modal.getByText(/Both hosts must already have access to the same disks/);
+  await live.click();
+  await expect(copy).toBeChecked();
+  await copy.uncheck();
+  await expect(modal).not.toContainText('Copies the full disk image');
+  await expect(shared).toBeVisible();
+  await expect(retained).toHaveCount(0);
+  await submit.click();
+  await expect.poll(() => copies).toEqual(['false']);
+  await expect(submit).toBeEnabled();
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: /^Actions/i }).click();
+  await page.getByRole('menuitem', { name: /Migrate/ }).click();
+  await live.click();
+  await expect(copy).toBeChecked();
+  await expect(shared).toHaveCount(0);
+  await expect(retained).toBeVisible();
+  await submit.click();
+  await expect.poll(() => copies).toEqual(['false', 'true']);
+});
