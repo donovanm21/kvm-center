@@ -60,7 +60,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   useEffect(() => {
     setNavOpen(false);
-  }, [loc.pathname]);
+  }, [loc.pathname, loc.search]);
 
   // The main landmark survives lazy page loads and the task dialog closing.
   const main = useRef<HTMLElement>(null);
