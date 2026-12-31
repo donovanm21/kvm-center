@@ -47,6 +47,16 @@ export function Layout({ children }: { children: ReactNode }) {
   // .open. Auto-closes on route change so tapping a link doesn't leave
   // the drawer hanging over the page.
   const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => {
+    // The desktop sidebar is permanent. Discard the drawer and its backdrop.
+    const drawer = window.matchMedia('(max-width: 1024px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) setNavOpen(false);
+    };
+    drawer.addEventListener('change', onChange);
+    return () => drawer.removeEventListener('change', onChange);
+  }, []);
+
   const loc = useLocation();
   useEffect(() => {
     setNavOpen(false);

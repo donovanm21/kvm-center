@@ -46,6 +46,7 @@ history for per-commit detail.
 - When a storage pool is offline, changing a VM disk to another pool or volume clears the previous path until the new volume resolves.
 - A VM that reuses a name no longer inherits the previous VM’s cached memory usage, disk paths or sizes when the host is busy.
 - Live CPU and memory charts skip readings when a VM name changes ownership. A replacement VM starts with a fresh CPU baseline.
+- Widening a window with navigation open now dismisses the backdrop so desktop controls respond to the first click.
 - Following a task link now shows a loading message and moves focus into the destination while the VM or host page loads.
 - Following a VM or host link from Recent Tasks or task history moves keyboard focus to the selected page. Press Tab to reach its first control.
 - Keyboard focus enters dialogs, stays inside the top dialog when tabbing and returns to the opening control on dismissal, including nested confirmations.
