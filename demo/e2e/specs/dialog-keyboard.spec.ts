@@ -20,6 +20,7 @@ async function fixture(page: Page) {
 }
 
 test('Create VM: host and install source can be chosen with the keyboard', async ({ page }) => {
+  await page.clock.install();
   await fixture(page);
   await page.goto('/vms');
   await page.getByRole('button', { name: '+ Create VM', exact: true }).click();
@@ -27,7 +28,10 @@ test('Create VM: host and install source can be chosen with the keyboard', async
   const host = modal.getByRole('combobox', { name: 'Host', exact: true });
   const hosts = modal.getByRole('listbox', { name: 'Hosts' });
   await expect(host).toBeVisible();
+  await host.focus();
   await host.blur(); await host.focus();
+  // Let any stale blur timeout run before using the reopened list.
+  await page.clock.fastForward(250);
   await expect(hosts.getByRole('option')).toHaveCount(3);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');

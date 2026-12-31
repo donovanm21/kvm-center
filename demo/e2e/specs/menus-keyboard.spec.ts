@@ -31,7 +31,14 @@ test('Recent Tasks works with the keyboard, and stays open behind the details', 
   await header.press('Enter');
   const row = page.getByRole('button', { name: 'MIGRATE', exact: true });
   await row.press('Enter');
-  const details = page.getByRole('dialog', { name: '' }).filter({ hasText: 'Task r1' });
+  const details = page.getByRole('dialog', { name: 'Task r1', exact: true });
+  await expect(details.locator(':focus')).toHaveCount(1);
+  const close = details.getByRole('button', { name: 'Close', exact: true });
+  await close.focus();
+  await page.keyboard.press('Tab');
+  await expect(details.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Shift+Tab');
+  await expect(close).toBeFocused();
   await expect(details.locator('dd').nth(2)).toHaveText('pending');
 
   await details.getByText('Submitted').click();
@@ -43,6 +50,7 @@ test('Recent Tasks works with the keyboard, and stays open behind the details', 
 
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
+  await expect(row).toBeFocused();
   await header.press('Space');
   await expect(row).toHaveCount(0);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useInsertionEffect, useLayoutEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface ModalProps {
@@ -20,15 +20,49 @@ const openDialogs: symbol[] = [];
  */
 export function Modal({ open, onClose, title, width = 520, children, footer }: ModalProps) {
   const titleID = useId();
+  const dialog = useRef<HTMLDivElement>(null);
+  // Capture the opener before React runs autoFocus on a child button or input.
+  useInsertionEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    return () => {
+      // Wait until the portal is gone. A replacement dialog or destination
+      // page may already have taken focus during the same commit.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) {
+          opener.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [open]);
+
   // In a ref, so that a new onClose does not move this dialog to the top.
   const close = useRef(onClose);
-  useEffect(() => { close.current = onClose; }, [onClose]);
-  useEffect(() => {
+  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
     if (!open) return;
+    const panel = dialog.current!;
+    // Recompute the boundaries after updates such as a task finishing.
+    const controls = () => Array.from(panel.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]',
+    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') &&
+      !el.closest('[inert]') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    if (!panel.contains(document.activeElement)) (controls()[0] ?? panel).focus();
+
     const self = Symbol();
     openDialogs.push(self);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === self) close.current();
+      if (openDialogs[openDialogs.length - 1] !== self || e.defaultPrevented) return;
+      if (e.key === 'Escape') close.current();
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+      const items = controls();
+      const first = items[0] ?? panel;
+      const last = items[items.length - 1] ?? panel;
+      const active = document.activeElement;
+      if (!panel.contains(active) || active === panel || active === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -40,7 +74,7 @@ export function Modal({ open, onClose, title, width = 520, children, footer }: M
   if (!open) return null;
   return createPortal(
     <div style={backdrop} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby={title ? titleID : undefined} style={{ ...card, width }}>
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? titleID : undefined} style={{ ...card, width }}>
         {title && <h3 id={titleID} style={titleStyle}>{title}</h3>}
         <div>{children}</div>
         {footer && <div style={footerStyle}>{footer}</div>}
