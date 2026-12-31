@@ -1,3 +1,4 @@
+import { hasOnlinePeer, useVMReports, type VMReport } from '@/hooks/useVMReports';
 import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
 import { InventoryStatus } from '@/components/InventoryStatus';
@@ -694,8 +695,8 @@ function SummaryTab({ host }: { host: Host }) {
 }
 
 function HostVMRow({
-  vm, latestKVMTools, lock,
-}: { vm: VM; host: Host; latestKVMTools: string; lock?: LockReason }) {
+  vm, latestKVMTools, lock, reports,
+}: { vm: VM; reports: VMReport[]; latestKVMTools: string; lock?: LockReason }) {
   const { hasPerm } = useAuth();
   const features = useFeatures();
   const cmd = useVMCommand();
@@ -751,6 +752,7 @@ function HostVMRow({
           </Link>
         )}
         {lock && <LockBadge reason={lock} />}
+        {reports.length > 0 && <span className="tone-pill warn" style={{ marginLeft: 6 }}>Multiple hosts</span>}
       </td>
       <td><StatePill state={vm.state} /></td>
       <td>{vm.cpu_count}</td>
@@ -771,7 +773,7 @@ function HostVMRow({
       </td>
       <td>
         <div style={{ display: 'flex', gap: 4 }}>
-          <IconAction title={paused ? 'Resume' : 'Start'} tone="primary" disabled={!(stopped || paused) || !canLife} onClick={run('START')} icon="▶" />
+          <IconAction title={paused ? 'Resume' : 'Start'} tone="primary" disabled={!(stopped || paused) || !canLife || hasOnlinePeer(vm, reports)} onClick={run('START')} icon="▶" />
           <IconAction title="Shutdown" tone="warn"    disabled={!running || !canLife} onClick={run('STOP')}    icon="■" />
           <IconAction title="Restart"  tone="ghost"   disabled={!running || !canLife} onClick={run('RESTART')} icon="↺" />
           <IconAction title="Take snapshot" tone="ghost" disabled={!canSnap || !running} onClick={() => setSnapOpen(true)} icon="📷" />
@@ -891,7 +893,7 @@ const sectionHeader: React.CSSProperties = {
 type VMSortKey = 'name' | 'state' | 'cpu_count' | 'mem_total_mb' | 'disk_total_gb' | 'cpu_usage';
 
 function VMsTab({ host }: { host: Host }) {
-  const vms = useVMs();
+  const { vms, reportsFor } = useVMReports();
   const latest = useKVMToolsLatest();
   const { lockOf } = useVMLocks();
   const { sort, onToggle, compare } = useSort<VMSortKey>('name');
@@ -933,7 +935,7 @@ function VMsTab({ host }: { host: Host }) {
               <HostVMRow
                 key={v.uuid}
                 vm={v}
-                host={host}
+                reports={reportsFor(v)}
                 latestKVMTools={latest.data?.version ?? ''}
                 lock={lockOf(v)}
               />

@@ -1,3 +1,5 @@
+import { VMHostReports } from '@/components/VMHostReports';
+import { hasOnlinePeer, useVMReports } from '@/hooks/useVMReports';
 import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
 import { formatMemory, formatMemoryUsage } from '@/utils/memory';
@@ -20,7 +22,7 @@ import { apiPost } from '@/api/client';
 import { vmTabs as detailTabs, visibleTabs } from '@/components/detailTabs';
 import { ObjectBreadcrumb } from '@/components/ObjectBreadcrumb';
 import { useAuth } from '@/hooks/useAuth';
-import { useFeatures, useHosts, useKVMToolsLatest, useMigrations, useVMs } from '@/hooks/useInventory';
+import { useFeatures, useHosts, useKVMToolsLatest, useMigrations } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDialogSession } from '@/hooks/useDialogSession';
@@ -38,11 +40,10 @@ type ModalKind = null | 'snapshot' | 'delete' | 'migrate';
 
 export function VMDetail() {
   const { uuid } = useParams<{ uuid: string }>();
-  const vms = useVMs();
-  const hosts = useHosts();
+  const { vms, hosts, reportsFor, refresh, refreshing } = useVMReports();
 
   const vm = useMemo(() => (vms.data ?? []).find((v) => v.uuid === uuid), [vms.data, uuid]);
-  const host = useMemo(() => (hosts.data ?? []).find((h) => h.id === vm?.host_id), [hosts.data, vm]);
+  const host = useMemo(() => hosts?.find((h) => h.id === vm?.host_id), [hosts, vm]);
   const [modal, setModal] = useState<ModalKind>(null);
 
   const path = <ObjectBreadcrumb kind="vm" vm={vm} host={host} tabs={detailTabs} />;
@@ -63,18 +64,20 @@ export function VMDetail() {
     );
   }
 
+  const reports = reportsFor(vm);
   return (
     <>
       {path}
       <InventoryStatus label="VM inventory" query={vms} />
-      <DetailHeader vm={vm} openModal={setModal} />
+      <DetailHeader vm={vm} openModal={setModal} onlinePeer={hasOnlinePeer(vm, reports)} />
+      <VMHostReports vm={vm} reports={reports} refresh={refresh} refreshing={refreshing} />
       <Tabs uuid={vm.uuid} />
       <TabBody vm={vm} host={host} />
       <CreateSnapshotModal vm={vm} open={modal === 'snapshot'} onClose={() => setModal(null)} />
       <DeleteVMModal vm={vm} open={modal === 'delete'} onClose={() => setModal(null)} />
       <MigrateModal
         vm={vm}
-        hosts={hosts.data ?? []}
+        hosts={hosts ?? []}
         open={modal === 'migrate'}
         onClose={() => setModal(null)}
       />
@@ -82,7 +85,7 @@ export function VMDetail() {
   );
 }
 
-function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => void }) {
+function DetailHeader({ vm, openModal, onlinePeer }: { vm: VM; onlinePeer: boolean; openModal: (k: ModalKind) => void }) {
   const { hasPerm } = useAuth();
   const features = useFeatures();
   const migrations = useMigrations();
@@ -125,7 +128,8 @@ function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => 
   const groups: ActionGroup[] = [
     {
       items: [
-        { label: paused ? '▶ Resume' : '▶ Start', enabled: (stopped || paused) && life.ok, tooltip: life.reason, onSelect: run('START') },
+        { label: paused ? '▶ Resume' : '▶ Start', enabled: (stopped || paused) && life.ok && !onlinePeer,
+          tooltip: life.reason ?? (onlinePeer ? 'Another online host reports this VM UUID' : undefined), onSelect: run('START') },
         { label: '■ Shutdown',enabled: running && life.ok, tooltip: life.reason, onSelect: run('STOP') },
         { label: '↺ Restart', enabled: running && life.ok, tooltip: life.reason, onSelect: run('RESTART') },
         { label: '⚡ Force Off', danger: true, enabled: !stopped && life.ok, tooltip: life.reason, onSelect: run('FORCESTOP') },

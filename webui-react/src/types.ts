@@ -168,6 +168,7 @@ export interface StorageBrowseResponse {
 }
 
 export interface MigrationRecord {
+  vm_uuid?: string;
   request_id?: string;
   id: string;
   vm_name: string;
