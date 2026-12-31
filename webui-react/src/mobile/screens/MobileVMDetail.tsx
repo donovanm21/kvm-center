@@ -1,3 +1,5 @@
+import { VMHostReports } from '@/components/VMHostReports';
+import { useVMReports } from '@/hooks/useVMReports';
 import { InventoryStatus } from '@/components/InventoryStatus';
 import { VMTags } from '@/components/VMTags';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +8,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { apiGet } from '@/api/client';
 import { qk } from '@/queryKeys';
 import { formatMemory } from '@/utils/memory';
-import type { Snapshot, VM } from '@/types';
+import type { Snapshot } from '@/types';
 
 import { VMStatePill } from './MobileHostDetail';
 
@@ -14,7 +16,7 @@ export function MobileVMDetail() {
   const { uuid = '' } = useParams<{ uuid: string }>();
   const nav = useNavigate();
 
-  const vms = useQuery({ queryKey: qk.vms(), queryFn: () => apiGet<VM[]>('/api/vms') });
+  const { vms, reportsFor, refresh, refreshing } = useVMReports();
   const vm = (vms.data ?? []).find((v) => v.uuid === uuid);
 
   const snaps = useQuery({
@@ -46,6 +48,7 @@ export function MobileVMDetail() {
             </p>
           </div>
 
+          <VMHostReports vm={vm} reports={reportsFor(vm)} refresh={refresh} refreshing={refreshing} mobile />
           <div className="m-card"><VMTags key={vm.uuid} uuid={vm.uuid} tags={vm.tags} /></div>
 
           <div className="m-card">

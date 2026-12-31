@@ -1,3 +1,5 @@
+import { VMHostReports } from '@/components/VMHostReports';
+import { useVMReports } from '@/hooks/useVMReports';
 import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
 import { formatMemory, formatMemoryUsage } from '@/utils/memory';
@@ -20,7 +22,7 @@ import { apiPost } from '@/api/client';
 import { vmTabs as detailTabs, visibleTabs } from '@/components/detailTabs';
 import { ObjectBreadcrumb } from '@/components/ObjectBreadcrumb';
 import { useAuth } from '@/hooks/useAuth';
-import { useFeatures, useHosts, useKVMToolsLatest, useMigrations, useVMs } from '@/hooks/useInventory';
+import { useFeatures, useKVMToolsLatest, useMigrations } from '@/hooks/useInventory';
 import { useToast } from '@/hooks/useToast';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDialogSession } from '@/hooks/useDialogSession';
@@ -38,11 +40,10 @@ type ModalKind = null | 'snapshot' | 'delete' | 'migrate';
 
 export function VMDetail() {
   const { uuid } = useParams<{ uuid: string }>();
-  const vms = useVMs();
-  const hosts = useHosts();
+  const { vms, hosts, reportsFor, refresh, refreshing } = useVMReports();
 
   const vm = useMemo(() => (vms.data ?? []).find((v) => v.uuid === uuid), [vms.data, uuid]);
-  const host = useMemo(() => (hosts.data ?? []).find((h) => h.id === vm?.host_id), [hosts.data, vm]);
+  const host = useMemo(() => hosts?.find((h) => h.id === vm?.host_id), [hosts, vm]);
   const [modal, setModal] = useState<ModalKind>(null);
 
   const path = <ObjectBreadcrumb kind="vm" vm={vm} host={host} tabs={detailTabs} />;
@@ -63,18 +64,20 @@ export function VMDetail() {
     );
   }
 
+  const reports = reportsFor(vm);
   return (
     <>
       {path}
       <InventoryStatus label="VM inventory" query={vms} />
-      <DetailHeader vm={vm} openModal={setModal} />
+      <DetailHeader vm={vm} openModal={setModal} hasPeer={reports.length > 0} />
+      <VMHostReports vm={vm} reports={reports} refresh={refresh} refreshing={refreshing} />
       <Tabs uuid={vm.uuid} />
       <TabBody vm={vm} host={host} />
       <CreateSnapshotModal vm={vm} open={modal === 'snapshot'} onClose={() => setModal(null)} />
       <DeleteVMModal vm={vm} open={modal === 'delete'} onClose={() => setModal(null)} />
       <MigrateModal
         vm={vm}
-        hosts={hosts.data ?? []}
+        hosts={hosts ?? []}
         open={modal === 'migrate'}
         onClose={() => setModal(null)}
       />
@@ -82,7 +85,7 @@ export function VMDetail() {
   );
 }
 
-function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => void }) {
+function DetailHeader({ vm, openModal, hasPeer }: { vm: VM; hasPeer: boolean; openModal: (k: ModalKind) => void }) {
   const { hasPerm } = useAuth();
   const features = useFeatures();
   const migrations = useMigrations();
@@ -125,7 +128,8 @@ function DetailHeader({ vm, openModal }: { vm: VM; openModal: (k: ModalKind) => 
   const groups: ActionGroup[] = [
     {
       items: [
-        { label: paused ? '▶ Resume' : '▶ Start', enabled: (stopped || paused) && life.ok, tooltip: life.reason, onSelect: run('START') },
+        { label: paused ? '▶ Resume' : '▶ Start', enabled: (stopped || paused) && life.ok && !hasPeer,
+          tooltip: life.reason ?? (hasPeer ? 'Multiple hosts list this VM UUID' : undefined), onSelect: run('START') },
         { label: '■ Shutdown',enabled: running && life.ok, tooltip: life.reason, onSelect: run('STOP') },
         { label: '↺ Restart', enabled: running && life.ok, tooltip: life.reason, onSelect: run('RESTART') },
         { label: '⚡ Force Off', danger: true, enabled: !stopped && life.ok, tooltip: life.reason, onSelect: run('FORCESTOP') },
@@ -906,8 +910,9 @@ function resourcesOf(vm: VM) {
 }
 
 function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
-  const hostsQ = useHosts();
-  const host = hostsQ.data?.find((h) => h.id === vm.host_id);
+  const { hosts, reportsFor } = useVMReports();
+  const hasPeer = reportsFor(vm).length > 0;
+  const host = hosts?.find((h) => h.id === vm.host_id);
   const hostMaxVcpu = host?.cpu_count || 32;
   const hostMaxMemMB = host?.mem_total_mb || 65536;
 
@@ -1102,13 +1107,14 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             <button type="button" className="btn-secondary-sm" onClick={() => setRebootPrompt(null)}>
               Later
             </button>
-            <button type="button" className="btn-primary-sm" onClick={restartNow} disabled={cmd.isPending}>
+            <button type="button" className="btn-primary-sm" onClick={restartNow} disabled={cmd.isPending || hasPeer}>
               {cmd.isPending ? 'Restarting…' : 'Restart now'}
             </button>
           </>
         }
       >
         <div style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--text-body)' }}>
+          {hasPeer && <p>Restart is disabled because multiple hosts list this VM UUID.</p>}
           {rebootPrompt}
           <br /><br />
           <span style={{ color: 'var(--text-faded)' }}>
@@ -1130,13 +1136,14 @@ function EditResourcesButton({ vm, canEdit }: { vm: VM; canEdit: boolean }) {
             <button type="button" className="btn-secondary-sm" onClick={() => setCapRaisePrompt(null)}>
               Cancel
             </button>
-            <button type="button" className="btn-primary-sm" onClick={capRaiseWithShutdown} disabled={cmd.isPending}>
+            <button type="button" className="btn-primary-sm" onClick={capRaiseWithShutdown} disabled={cmd.isPending || hasPeer}>
               {cmd.isPending ? 'Working…' : 'Shut down, raise cap, restart'}
             </button>
           </>
         }
       >
         <div style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--text-body)' }}>
+          {hasPeer && <p>Restart is disabled because multiple hosts list this VM UUID.</p>}
           Raising the vCPU count above the VM's current cap requires the VM
           to be shut off (libvirt constraint — <code>setvcpus --maximum</code>
           only works with <code>--config</code> on a stopped domain).
@@ -1484,6 +1491,8 @@ function fmtBytes(b: number): string {
 
 /* ── Snapshots ───────────────────────────────────────────── */
 function SnapshotsTab({ vm }: { vm: VM }) {
+  const { reportsFor } = useVMReports();
+  const hasPeer = reportsFor(vm).length > 0;
   const { hasPerm } = useAuth();
   const features = useFeatures();
   const snaps = useSnapshots(vm.host_id, vm.name);
@@ -1538,7 +1547,7 @@ function SnapshotsTab({ vm }: { vm: VM }) {
                 </td>
                 <td><StatePill state={s.state === 'running' ? 'running' : 'stopped'} label={s.state} /></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
-                <td><SnapshotActions vm={vm} snapshot={s} disabledReason={canSnap ? undefined : 'Snapshots disabled or missing permission'} /></td>
+                <td><SnapshotActions vm={vm} snapshot={s} hasPeer={hasPeer} disabledReason={canSnap ? undefined : 'Snapshots disabled or missing permission'} /></td>
               </tr>
             ))}
           </tbody>

@@ -7,7 +7,7 @@ import type { Snapshot, VM } from '@/types';
  * as well: libvirt calls the last one taken "current", and it stays that while
  * the VM's disks change.
  */
-export function SnapshotActions({ vm, snapshot, disabledReason }: { vm: VM; snapshot: Snapshot; disabledReason?: string }) {
+export function SnapshotActions({ vm, snapshot, hasPeer, disabledReason }: { vm: VM; snapshot: Snapshot; hasPeer: boolean; disabledReason?: string }) {
   const revert = useRevertSnapshot();
   const del = useDeleteSnapshot();
   const confirm = useConfirm();
@@ -37,8 +37,8 @@ export function SnapshotActions({ vm, snapshot, disabledReason }: { vm: VM; snap
 
   return (
     <div style={{ display: 'flex', gap: 6 }}>
-      <button type="button" className="btn-secondary-sm" disabled={disabled} onClick={onRevert}
-        title={disabledReason ?? 'Revert the VM to this snapshot'}>
+      <button type="button" className="btn-secondary-sm" disabled={disabled || hasPeer} onClick={onRevert}
+        title={disabledReason ?? (hasPeer ? 'Multiple hosts list this VM UUID' : 'Revert the VM to this snapshot')}>
         <RevertIcon /> Revert
       </button>
       <button type="button" className="btn-danger-sm" disabled={disabled} onClick={onDelete} title={disabledReason}>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { hasSourceWarning, MigrationStatus } from '@/components/MigrationStatus';
 import { MigrationTask, MigrationTaskButton } from '@/components/MigrationTask';
@@ -13,6 +14,8 @@ const HISTORY_PER_PAGE = 15;
 
 export function Migrations() {
   const migrations = useMigrations();
+  const [params, setParams] = useSearchParams();
+  const vmUUID = params.get('vm_uuid')?.toLowerCase();
   const [selected, setSelected] = useState<MigrationRecord | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -35,6 +38,8 @@ export function Migrations() {
   const filteredPast = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matches = past.filter((m) => {
+      // Names can change or be reused. Only an exact UUID links a move to this VM.
+      if (vmUUID && m.vm_uuid?.toLowerCase() !== vmUUID) return false;
       if (statusFilter === 'source-warning') {
         if (!hasSourceWarning(m)) return false;
       } else if (statusFilter !== 'all' && m.status !== statusFilter) return false;
@@ -47,7 +52,7 @@ export function Migrations() {
       );
     });
     return matches.slice().sort((a, b) => (b.started_at ?? 0) - (a.started_at ?? 0));
-  }, [past, query, statusFilter, modeFilter]);
+  }, [past, query, statusFilter, modeFilter, vmUUID]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPast.length / HISTORY_PER_PAGE));
   const clampedPage = Math.min(page, totalPages);
@@ -124,6 +129,12 @@ export function Migrations() {
       />
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+        {vmUUID && (
+          <div style={{ flexBasis: '100%', color: 'var(--text-body)', fontSize: 13, overflowWrap: 'anywhere' }}>
+            History for VM <code>{vmUUID}</code>. Clear filters to include moves without a recorded UUID.
+            Totals and active migrations cover the whole fleet.
+          </div>
+        )}
         <input
           type="search"
           aria-label="Filter by VM, source host, or destination host"
@@ -153,11 +164,21 @@ export function Migrations() {
             { value: 'offline', label: 'Offline' },
           ]}
         />
-        {(query || statusFilter !== 'all' || modeFilter !== 'all') && (
+        {(vmUUID || query || statusFilter !== 'all' || modeFilter !== 'all') && (
           <button
             type="button"
             className="btn-secondary-sm"
-            onClick={() => { setQuery(''); setStatusFilter('all'); setModeFilter('all'); setPage(1); }}
+            onClick={() => {
+              setQuery('');
+              setStatusFilter('all');
+              setModeFilter('all');
+              setPage(1);
+              if (vmUUID) {
+                const next = new URLSearchParams(params);
+                next.delete('vm_uuid');
+                setParams(next, { replace: true });
+              }
+            }}
           >
             Clear
           </button>
