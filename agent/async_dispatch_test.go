@@ -148,12 +148,13 @@ func TestRunCommandBodyAsync_PanicCapturedAsFailure(t *testing.T) {
 }
 
 func TestHandleCommand_AsyncReturns202(t *testing.T) {
-	withOpsStore(t)
+	store := withOpsStore(t)
 	t.Setenv("KVM_AGENT_ASYNC_COMMANDS", "true")
 	resetOutcomes(t)
 
+	const id = "req_e2e_async"
 	body, _ := json.Marshal(models.CommandRequest{
-		RequestID: "req_e2e_async",
+		RequestID: id,
 		Action:    "DELETE_VM",
 		VMName:    "no-such-vm",
 	})
@@ -161,25 +162,40 @@ func TestHandleCommand_AsyncReturns202(t *testing.T) {
 	rr := httptest.NewRecorder()
 	handleCommand(rr, r)
 
+	// The terminal row is written before worker_returned and the replay
+	// cache. Wait for the final admission release before any assertion
+	// can trigger cleanup and restore the global store.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		commandAdmissions.Lock()
+		running := commandAdmissions.running[id]
+		commandAdmissions.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("async command still admitted after 2 s")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
 	if rr.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want 202 (got body %s)", rr.Code, rr.Body.String())
 	}
 	var resp map[string]string
 	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
-	if resp["request_id"] != "req_e2e_async" {
+	if resp["request_id"] != id {
 		t.Fatalf("request_id echo = %q", resp["request_id"])
 	}
 
-	// The goroutine eventually populates ops.db — give it a beat.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		got, _ := ops.Get(context.Background(), "req_e2e_async")
-		if got != nil && got.State != OpStateRunning {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+	got, err := store.Get(context.Background(), id)
+	if err != nil || got == nil || got.State == OpStateRunning || got.CompletedAt == nil {
+		t.Fatalf("expected a completed operation, got %+v, err=%v", got, err)
 	}
-	t.Fatal("ops.db row still running after 2 s; async goroutine didn't finalize")
+	evidence, err := store.dispatchEvidence(context.Background(), id)
+	if err != nil || !evidence.WorkerReturned {
+		t.Fatalf("expected durable worker return, got %+v, err=%v", evidence, err)
+	}
 }
 
 func TestHandleCommand_SyncFallbackWhenFlagOff(t *testing.T) {
