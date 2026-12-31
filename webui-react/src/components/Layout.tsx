@@ -61,7 +61,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   useEffect(() => {
     setNavOpen(false);
-  }, [loc.pathname]);
+  }, [loc.pathname, loc.search]);
 
   const drawer = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
