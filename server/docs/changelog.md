@@ -43,6 +43,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Opening a saved mobile Activity link without audit access now explains the permission requirement and links back to Overview.
 - Keyboard navigation skips the closed sidebar on tablets and narrow windows. Open the navigation menu to reach Inventory and the other sidebar links.
 - When a storage pool is offline, changing a VM disk to another pool or volume clears the previous path until the new volume resolves.
 - A VM that reuses a name no longer inherits the previous VM’s cached memory usage, disk paths or sizes when the host is busy.

@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
-import { apiGet } from '@/api/client';
+import { useAuth } from '@/hooks/useAuth';
+import { ApiError, apiGet } from '@/api/client';
 
 interface AuditEvent {
   id: string;
@@ -21,11 +23,23 @@ interface AuditListReply {
 // desktop AuditTab is the place for filtering / drilling — here we
 // just want a glance-at-it stream.
 export function MobileActivity() {
+  const { hasPerm } = useAuth();
+  const canView = hasPerm('audit.view');
   const q = useQuery({
+    enabled: canView,
     queryKey: ['m-audit-recent'],
     queryFn: () => apiGet<AuditListReply>('/api/audit?offset=0&limit=50'),
     staleTime: 15_000,
   });
+  if (!canView || (q.error instanceof ApiError && q.error.status === 403)) {
+    return (
+      <div className="m-screen" data-testid="mobile-activity">
+        <h1 className="m-h1">Activity</h1>
+        <p className="m-error" role="alert">You do not have permission to view Activity.</p>
+        <Link to="/m">Back to Overview</Link>
+      </div>
+    );
+  }
   const events = q.data?.events ?? [];
 
   return (

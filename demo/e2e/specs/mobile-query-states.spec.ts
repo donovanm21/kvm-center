@@ -115,8 +115,34 @@ test('/m: a Viewer gets only the tabs they may open', async ({ page, browser }) 
     // Their migrations are listed, without a way to the audit log.
     await expect(phone.locator('.m-stat')).toHaveCount(4);
     await expect(phone.locator('a[href="/m/activity"]')).toHaveCount(0);
+    await phone.setViewportSize({ width: 390, height: 844 });
+    const audit = await context.request.get('/api/audit?offset=0&limit=50');
+    expect(audit.status()).toBe(403);
+    await phone.goto('/m/activity');
+    const activity = phone.getByTestId('mobile-activity');
+    await expect(activity.getByRole('alert')).toHaveText('You do not have permission to view Activity.');
+    await expect(activity.locator('.m-card')).toHaveCount(0);
+    await expect(activity.getByText(/Refresh the page/)).toHaveCount(0);
+    const back = activity.getByRole('link', { name: 'Back to Overview' });
+    await back.focus();
+    await phone.keyboard.press('Enter');
+    await expect(phone).toHaveURL(/\/m$/);
+    await expect(phone.locator('.m-stat')).toHaveCount(4);
   } finally { await context.close(); }
 
   await page.goto('/m');
   await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link')).toHaveText([/Overview/, /Hosts/, /VMs/, /Activity/]);
+});
+
+test('/m/activity: a permission refusal replaces the cached feed', async ({ page }) => {
+  await page.clock.install();
+  await loginAsAdmin(page);
+  const api = await mockGet(page, /\/api\/audit\?/, { events: [event], total: 1 });
+  await page.goto('/m/activity');
+  await expect(page.getByText(event.action, { exact: true })).toBeVisible();
+  api.status = 403;
+  await refreshQueries(page);
+  await expect(page.getByRole('alert')).toHaveText('You do not have permission to view Activity.');
+  await expect(page.getByText(event.action, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Showing the last known/)).toHaveCount(0);
 });
