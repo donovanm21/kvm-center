@@ -123,3 +123,26 @@ test('inventory keeps host tabs, drops alarm selection and ignores unavailable t
   await expect(page.getByText('Alarm history requires alarm.view permission.')).toBeVisible();
   await expect(link).toHaveAttribute('href', '/hosts/second%20node');
 });
+
+test('Tab skips the closed drawer and reaches Inventory when navigation is visible', async ({ page }) => {
+  await loginAsAdmin(page);
+  const lastButton = page.locator('header.topbar button').last();
+  const inventory = page.getByRole('button', { name: 'Inventory', exact: true });
+  const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await lastButton.press('Tab');
+  await expect(page.locator('nav.sidebar :focus')).toHaveCount(0);
+  await expect(page.locator(':focus')).toBeInViewport();
+
+  await toggle.press('Enter');
+  await expect(inventory).toBeInViewport();
+  await lastButton.press('Tab');
+  await expect(inventory).toBeFocused();
+  await toggle.press('Enter');
+  await expect(inventory).toBeHidden();
+
+  await page.setViewportSize({ width: 1025, height: 768 });
+  await lastButton.press('Tab');
+  await expect(inventory).toBeFocused();
+  await expect(inventory).toBeInViewport();
+});
