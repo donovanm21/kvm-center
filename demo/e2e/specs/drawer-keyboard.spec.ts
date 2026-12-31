@@ -1,9 +1,17 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { loginAsAdmin } from './_helpers';
+
+// At phone widths the root route can switch to the mobile shell while
+// login settles. Hosts is a desktop route allowed by both permission sets.
+async function openHosts(page: Page) {
+  await loginAsAdmin(page);
+  await page.locator('nav.sidebar a[href="/hosts"]').click();
+  await expect(page).toHaveURL(/\/hosts$/);
+}
 
 for (const width of [390, 1024]) {
   test(`drawer keeps focus on visible controls and returns it on dismissal at ${width}px`, async ({ page }) => {
-    await loginAsAdmin(page);
+    await openHosts(page);
     await page.setViewportSize({ width, height: 844 });
     const toggle = page.getByRole('button', { name: 'Toggle navigation' });
     const drawer = page.locator('nav.sidebar');
@@ -33,7 +41,7 @@ test('drawer wraps between permitted links when Inventory and desktop links are 
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), permissions: ['host.view'] } });
   });
-  await loginAsAdmin(page);
+  await openHosts(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Toggle navigation' }).press('Enter');
   const drawer = page.locator('nav.sidebar');
