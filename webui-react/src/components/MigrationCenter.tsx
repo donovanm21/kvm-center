@@ -77,9 +77,7 @@ export function MigrationProgressCard({ m, onOpen }: { m: MigrationRecord; onOpe
     },
   });
 
-  // Cancellation is unsafe past the cleanup phase — source disks are
-  // gone by then. Also disabled while a cancel request is already in
-  // flight or once the record reports "cancelling".
+  // The destination has taken over by cleanup. Never offer a rollback then.
   const phase = m.phase ?? '';
   const tooLate = phase === 'cleanup';
   const alreadyCancelling = phase === 'cancelling';
@@ -87,7 +85,7 @@ export function MigrationProgressCard({ m, onOpen }: { m: MigrationRecord; onOpe
   const cancelTitle = !hasPerm('vm.migrate')
     ? 'Requires vm.migrate'
     : tooLate
-      ? 'Source disks have already been removed during the cleanup phase — too late to cancel'
+      ? 'The destination has taken over. It is too late to cancel.'
       : alreadyCancelling
         ? 'Cancellation already in progress'
         : `Cancel migration and roll back to ${m.source_host}`;

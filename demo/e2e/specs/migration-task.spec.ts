@@ -106,3 +106,13 @@ test('the migration center keeps the selected task through completion and closes
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(url => url.pathname === '/vms/' + encodeURIComponent(vm.uuid));
 });
+
+test('completed migration keeps the full source cleanup warning readable', async ({ page }) => {
+  await loginAsAdmin(page);
+  const detail = 'Source definition may remain. Do not start the source VM. Its disks were retained. Check source autostart before restarting the host.';
+  await mockGet(page, '**/api/migrations', [{ ...transfer, mode: 'offline', status: 'complete', detail }]);
+  await page.goto('/migrations');
+  const cell = page.getByRole('cell', { name: detail });
+  await expect(cell).toBeVisible();
+  expect(await cell.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+});

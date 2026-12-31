@@ -41,7 +41,8 @@ type MigrationStatus struct {
 	Elapsed     int64  `json:"elapsed_s,omitempty"`
 	Error       string `json:"error,omitempty"`
 
-	powerCut string // not empty when the guest had to be stopped by force
+	powerCut       string // not empty when the guest had to be stopped by force
+	cleanupWarning string // handoff succeeded but the source needs attention
 }
 
 var (
@@ -296,7 +297,7 @@ func startOfflineMigrate(vmName, dest, migrationID string, keepRaw bool, transpo
 		case err == nil:
 			migStatus.Phase = "complete"
 			migStatus.Progress = 100
-			migStatus.Detail = "Migration completed successfully"
+			migStatus.Detail = cmp.Or(migStatus.cleanupWarning, "Migration completed successfully")
 		case !errors.As(err, &vmLeftOff{}) && (errors.Is(err, errCancelled) || errors.Is(ctx.Err(), context.Canceled)):
 			migStatus.Phase = "failed"
 			migStatus.Error = "cancelled by operator"
