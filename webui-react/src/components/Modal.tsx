@@ -1,4 +1,5 @@
-import { useInsertionEffect, useLayoutEffect, useId, useRef, type ReactNode } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useInsertionEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface ModalProps {
@@ -9,9 +10,6 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
 }
-
-// The open dialogs, the topmost last: Escape closes only that one.
-const openDialogs: symbol[] = [];
 
 /**
  * Body-portalled modal with backdrop click-to-dismiss + Escape key.
@@ -36,40 +34,7 @@ export function Modal({ open, onClose, title, width = 520, children, footer }: M
     };
   }, [open]);
 
-  // In a ref, so that a new onClose does not move this dialog to the top.
-  const close = useRef(onClose);
-  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const panel = dialog.current!;
-    // Recompute the boundaries after updates such as a task finishing.
-    const controls = () => Array.from(panel.querySelectorAll<HTMLElement>(
-      'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]',
-    )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') &&
-      !el.closest('[inert]') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
-    if (!panel.contains(document.activeElement)) (controls()[0] ?? panel).focus();
-
-    const self = Symbol();
-    openDialogs.push(self);
-    const onKey = (e: KeyboardEvent) => {
-      if (openDialogs[openDialogs.length - 1] !== self || e.defaultPrevented) return;
-      if (e.key === 'Escape') close.current();
-      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
-      const items = controls();
-      const first = items[0] ?? panel;
-      const last = items[items.length - 1] ?? panel;
-      const active = document.activeElement;
-      if (!panel.contains(active) || active === panel || active === (e.shiftKey ? first : last)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      openDialogs.splice(openDialogs.indexOf(self), 1);
-    };
-  }, [open]);
+  useFocusTrap(open, dialog, onClose);
 
   if (!open) return null;
   return createPortal(

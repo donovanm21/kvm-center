@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link, NavLink, useLocation, useMatch, useNavigationType } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
@@ -8,6 +8,7 @@ import { MigrationCenter } from './MigrationCenter';
 import { RecentTasks } from './RecentTasks';
 import { SSEStatusPill } from './SSEStatusPill';
 import { UserMenu } from './UserMenu';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useAuth } from '@/hooks/useAuth';
 import { useMigrations } from '@/hooks/useInventory';
 import { useTheme } from '@/hooks/useTheme';
@@ -52,6 +53,14 @@ export function Layout({ children }: { children: ReactNode }) {
     setNavOpen(false);
   }, [loc.pathname]);
 
+  const drawer = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const dismissDrawer = () => {
+    setNavOpen(false);
+    toggle.current?.focus({ preventScroll: true });
+  };
+  useFocusTrap(navOpen, drawer, dismissDrawer);
+
   // The main landmark survives lazy page loads and the task dialog closing.
   const main = useRef<HTMLElement>(null);
   const navigation = useNavigationType();
@@ -63,10 +72,10 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
-      <Topbar onToggleNav={() => setNavOpen((v) => !v)} />
-      <div className={'nav-backdrop' + (navOpen ? ' open' : '')} onClick={() => setNavOpen(false)} />
+      <Topbar toggleRef={toggle} navOpen={navOpen} onToggleNav={() => setNavOpen((v) => !v)} />
+      <div className={'nav-backdrop' + (navOpen ? ' open' : '')} onClick={dismissDrawer} />
       <div className="app-body">
-        <nav className={'sidebar' + (navOpen ? ' open' : '')}>
+        <nav ref={drawer} id="sidebar" className={'sidebar' + (navOpen ? ' open' : '')}>
           {hasPerm('host.view') && hasPerm('vm.view') && <InventoryNavigator />}
           <div className="sidebar-section-title">Overview</div>
           {NAV_MAIN.filter((e) => !e.requires || hasPerm(e.requires)).map((e) => (
@@ -110,7 +119,11 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-function Topbar({ onToggleNav }: { onToggleNav: () => void }) {
+function Topbar({ toggleRef, navOpen, onToggleNav }: {
+  toggleRef: Ref<HTMLButtonElement>;
+  navOpen: boolean;
+  onToggleNav: () => void;
+}) {
   const [version, setVersion] = useState<string>('…');
   const [theme, toggleTheme] = useTheme();
   const [centerOpen, setCenterOpen] = useState(false);
@@ -123,7 +136,8 @@ function Topbar({ onToggleNav }: { onToggleNav: () => void }) {
   }, []);
   return (
     <header className="topbar">
-      <button type="button" className="nav-toggle" onClick={onToggleNav} aria-label="Toggle navigation">
+      <button ref={toggleRef} aria-expanded={navOpen} aria-controls="sidebar"
+        type="button" className="nav-toggle" onClick={onToggleNav} aria-label="Toggle navigation">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
           <path d="M2.5 12a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5z" />
         </svg>

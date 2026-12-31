@@ -48,6 +48,7 @@ history for per-commit detail.
 - Live CPU and memory charts skip readings when a VM name changes ownership. A replacement VM starts with a fresh CPU baseline.
 - Following a task link now shows a loading message and moves focus into the destination while the VM or host page loads.
 - Following a VM or host link from Recent Tasks or task history moves keyboard focus to the selected page. Press Tab to reach its first control.
+- Opening navigation on narrow screens keeps Tab within the drawer. Escape or a backdrop click returns focus to the navigation button.
 - Keyboard focus enters dialogs, stays inside the top dialog when tabbing and returns to the opening control on dismissal, including nested confirmations.
 - After a restart, the agent checks interrupted commands against the verified VM UUID. If another VM takes the old name, its power state and snapshots no longer decide the outcome. Commands without a verified binding may require manual review.
 - After a VM rename, Start, Power Cycle and snapshot revert now require a verified UUID. If a name alone cannot identify the VM, refresh inventory before trying again.
