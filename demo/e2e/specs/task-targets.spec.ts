@@ -122,3 +122,57 @@ for (const permission of ['host.view', 'vm.view']) {
     await expect(dialog).not.toContainText(permission === 'vm.view' ? current.host_id : current.name);
   });
 }
+
+for (const outcome of ['success', 'failure', 'interrupted']) {
+  test('slow VM task navigation: ' + outcome, async ({ page }) => {
+    await loginAsAdmin(page);
+    const [vm] = await (await page.request.get('/api/vms')).json();
+    await mockGet(page, '**/api/tasks/recent?*', { entries: [
+      { ...task, vm_uuid: vm.uuid, vm_name: vm.name, host_id: vm.host_id },
+    ] });
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const chunk = '**/VMDetail-*.js';
+    await page.route(chunk, async route => {
+      await ready;
+      if (outcome === 'failure') await route.abort();
+      else await route.continue();
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Recent Tasks/ }).press('Enter');
+    const main = page.getByRole('main');
+    const loading = main.getByRole('status').filter({ hasText: 'Loading virtual machine' });
+    const request = page.waitForRequest(chunk);
+    await page.locator('.recent-tasks').getByRole('link', { name: vm.name, exact: true }).press('Enter');
+    const pending = await request;
+    try {
+      await expect(loading).toBeVisible();
+      await expect(main).toBeFocused();
+      await expect(main.getByRole('heading', { name: 'Fleet activity' })).toHaveCount(0);
+      if (outcome === 'interrupted') {
+        await page.locator('.sidebar').getByRole('link', { name: 'Dashboard' }).press('Enter');
+        await expect(loading).toHaveCount(0);
+      }
+    } finally {
+      release();
+    }
+    if (outcome === 'success') {
+      await checkDestination(page);
+    } else if (outcome === 'failure') {
+      const reset = page.getByRole('alert').getByRole('button', { name: 'Reset to dashboard' });
+      await expect(reset).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(reset).toBeFocused();
+      await page.keyboard.press('Enter');
+    } else {
+      const response = await pending.response();
+      expect(response?.ok()).toBe(true);
+      await response?.finished();
+    }
+    await expect(loading).toHaveCount(0);
+    if (outcome !== 'success') {
+      await expect(page).toHaveURL(url => url.pathname === '/');
+      await expect(main.getByRole('heading', { name: 'Fleet activity' })).toBeVisible();
+    }
+  });
+}
