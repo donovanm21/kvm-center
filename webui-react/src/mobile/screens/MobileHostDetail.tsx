@@ -1,3 +1,4 @@
+import { AgentRevision } from '@/components/AgentRevision';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
@@ -41,6 +42,11 @@ export function MobileHostDetail() {
               <dt>OS</dt><dd>{host.os || '—'}</dd>
               <dt>Kernel</dt><dd>{host.kernel_ver || '—'}</dd>
               <dt>libvirt</dt><dd>{host.libvirt_ver || '—'}</dd>
+              <dt>Last reported agent</dt>
+              <dd>
+                {host.agent_version || 'Unknown'}
+                <AgentRevision revision={host.agent_revision} />
+              </dd>
               <dt>CPU</dt><dd>{host.cpu_model || '—'}</dd>
               <dt>Cores</dt><dd>{host.cpu_count} threads</dd>
               <dt>Memory</dt><dd>{(host.mem_total_mb / 1024).toFixed(1)} GiB</dd>

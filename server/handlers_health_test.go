@@ -274,3 +274,46 @@ func TestGuestToolsThatNoLongerReportDoNotCount(t *testing.T) {
 		t.Errorf("with an old guest: %+v", h)
 	}
 }
+
+func TestAgentRevisionFollowsLastReport(t *testing.T) {
+	s := NewStore(t.TempDir() + "/data.json")
+	rev := strings.Repeat("a1", 20)
+	for _, tc := range []struct{ stamp, want string }{
+		{rev, rev}, {"", ""}, {rev, rev}, {rev + "-dirty", ""}, {"dev", ""}, {strings.Repeat("g", 40), ""},
+	} {
+		raw := map[string]string{"host_id": "test", "agent_version": Version}
+		if tc.stamp != "" {
+			raw["agent_revision"] = tc.stamp
+		}
+		body, err := json.Marshal(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p models.TelemetryPayload
+		if err := json.Unmarshal(body, &p); err != nil {
+			t.Fatal(err)
+		}
+		p.Timestamp = time.Now()
+		if err := s.ApplyTelemetry(&p); err != nil {
+			t.Fatal(err)
+		}
+		health := computeHostBreakdown(s)
+		if len(health) != 1 || health[0].Outdated {
+			t.Fatalf("unexpected version status: %+v", health)
+		}
+		for _, row := range []any{s.GetHost("test"), health[0]} {
+			b, err := json.Marshal(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(b, &fields); err != nil {
+				t.Fatal(err)
+			}
+			got, present := fields["agent_revision"]
+			if fields["agent_version"] != Version || present != (tc.want != "") || (present && got != tc.want) {
+				t.Errorf("%T after %q: version %v revision %v, want %s %q", row, tc.stamp, fields["agent_version"], got, Version, tc.want)
+			}
+		}
+	}
+}

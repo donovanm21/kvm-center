@@ -89,16 +89,17 @@ type AggregateSeries struct {
 // HostHealthBrief is one row in the host breakdown list. Keep fields
 // narrow so the whole response stays small even on a large fleet.
 type HostHealthBrief struct {
-	ID           string  `json:"id"`
-	Status       string  `json:"status"` // online | offline
-	AgentVersion string  `json:"agent_version,omitempty"`
-	CPUPct       float64 `json:"cpu_pct"`
-	MemPct       float64 `json:"mem_pct"`
-	VMCount      int     `json:"vm_count"`
-	StoragePct   float64 `json:"storage_pct"`
-	LastSeen     int64   `json:"last_seen"` // unix seconds
-	Outdated     bool    `json:"outdated,omitempty"`
-	Maintenance  bool    `json:"maintenance,omitempty"`
+	ID            string  `json:"id"`
+	Status        string  `json:"status"` // online | offline
+	AgentVersion  string  `json:"agent_version,omitempty"`
+	AgentRevision string  `json:"agent_revision,omitempty"`
+	CPUPct        float64 `json:"cpu_pct"`
+	MemPct        float64 `json:"mem_pct"`
+	VMCount       int     `json:"vm_count"`
+	StoragePct    float64 `json:"storage_pct"`
+	LastSeen      int64   `json:"last_seen"` // unix seconds
+	Outdated      bool    `json:"outdated,omitempty"`
+	Maintenance   bool    `json:"maintenance,omitempty"`
 }
 
 // HealthProblem is one aggregated issue surfaced on the dashboard —
@@ -341,16 +342,17 @@ func computeHostBreakdown(store *Store) []HostHealthBrief {
 			storagePct = (alloc / cap) * 100
 		}
 		out = append(out, HostHealthBrief{
-			ID:           h.ID,
-			Status:       string(h.Status),
-			AgentVersion: h.AgentVersion,
-			CPUPct:       h.CPUUsage,
-			MemPct:       h.MemUsage,
-			VMCount:      h.VMCount,
-			StoragePct:   storagePct,
-			LastSeen:     h.LastSeen.Unix(),
-			Outdated:     h.AgentVersion != "" && h.AgentVersion != Version,
-			Maintenance:  h.MaintenanceMode,
+			ID:            h.ID,
+			Status:        string(h.Status),
+			AgentVersion:  h.AgentVersion,
+			AgentRevision: h.AgentRevision,
+			CPUPct:        h.CPUUsage,
+			MemPct:        h.MemUsage,
+			VMCount:       h.VMCount,
+			StoragePct:    storagePct,
+			LastSeen:      h.LastSeen.Unix(),
+			Outdated:      h.AgentVersion != "" && h.AgentVersion != Version,
+			Maintenance:   h.MaintenanceMode,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

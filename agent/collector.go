@@ -54,19 +54,20 @@ var lastVMs atomic.Pointer[[]models.VM]
 // CollectTelemetry gathers host and VM metrics using /proc and virsh.
 func CollectTelemetry(agentPort int) models.TelemetryPayload {
 	p := models.TelemetryPayload{
-		HostID:       hostname(),
-		AgentPort:    agentPort,
-		OS:           osRelease(),
-		KernelVer:    kernelVersion(),
-		LibvirtVer:   libvirtVersion(),
-		CPUUsage:     cpuUsage(),
-		CPUCount:     runtime.NumCPU(),
-		MemUsage:     memUsage(),
-		MemTotalMB:   memTotalMB(),
-		MemFreeMB:    memFreeMB(),
-		Uptime:       uptime(),
-		AgentVersion: Version,
-		Timestamp:    time.Now(),
+		HostID:        hostname(),
+		AgentPort:     agentPort,
+		OS:            osRelease(),
+		KernelVer:     kernelVersion(),
+		LibvirtVer:    libvirtVersion(),
+		CPUUsage:      cpuUsage(),
+		CPUCount:      runtime.NumCPU(),
+		MemUsage:      memUsage(),
+		MemTotalMB:    memTotalMB(),
+		MemFreeMB:     memFreeMB(),
+		Uptime:        uptime(),
+		AgentVersion:  Version,
+		AgentRevision: models.AgentBuildRevision(GitSHA),
+		Timestamp:     time.Now(),
 		// v5.55.4 — ship the kvm-migrator pubkey on every tick so the
 		// server can build the fleet-wide authorized_keys blob. The
 		// cached value is loaded once at agent startup; empty here
