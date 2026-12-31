@@ -64,7 +64,11 @@ test('recent task links navigate without opening details and dismiss the pane fr
   const update = pane.getByRole('button', { name: 'UPDATE' });
   await update.press('Enter');
   const hostLink = page.getByRole('dialog').getByRole('link', { name: vm.host_id });
-  await hostLink.dispatchEvent('click', { ctrlKey: true });
+  const newTab = page.context().waitForEvent('page');
+  await hostLink.click({ modifiers: ['ControlOrMeta'] });
+  const opened = await newTab;
+  await expect(opened).toHaveURL(url => url.pathname === '/hosts/' + encodeURIComponent(vm.host_id));
+  await opened.close();
   await expect(hostLink).toBeVisible();
   await expect(header).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
