@@ -34,7 +34,7 @@ const NAV_MAIN: NavEntry[] = [
 
 const NAV_ADMIN: NavEntry[] = [
   { to: '/deployment', label: 'Deployment', icon: <DeployIcon />, hideMobile: true },
-  { to: '/alarms', label: 'Fleet Alarms', icon: <AlarmIcon />, requires: 'user.manage' },
+  { to: '/alarms', label: 'Fleet Alarms', icon: <AlarmIcon />, requires: 'alarm.view' },
   { to: '/system-health', label: 'System Health', icon: <PulseIcon />, requires: 'user.manage' },
   { to: '/settings', label: 'Settings', icon: <GearIcon />, requires: 'user.manage' },
 ];

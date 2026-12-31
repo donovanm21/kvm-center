@@ -93,12 +93,12 @@ test('a viewer cannot request alarm history from an object or direct link', asyn
   const calls: string[] = [];
   page.on('request', r => { if (r.url().includes('/api/alarms/')) calls.push(r.url()); });
   await page.goto('/hosts/' + encodeURIComponent(host.id) + '/alarms');
-  await expect(page.getByText('Alarm history requires user.manage permission.')).toBeVisible();
+  await expect(page.getByText('Alarm history requires alarm.view permission.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Alarms', exact: true })).toHaveCount(0);
   expect((await page.request.get('/api/alarms/episodes?scope=fleet')).status()).toBe(403);
   await expect(page.getByRole('link', { name: 'Fleet Alarms' })).toHaveCount(0);
   await page.goto('/alarms');
-  await expect(page.getByText('Fleet alarms require user.manage permission.')).toBeVisible();
+  await expect(page.getByText('Fleet alarms require alarm.view permission.')).toBeVisible();
   expect(calls).toEqual([]);
 });
 
@@ -180,4 +180,80 @@ test('fleet history opens the recovered host occurrence even after the rule fire
   await expect(detail.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
   await detail.getByRole('button', { name: 'Show all alarms for this object' }).click();
   await expect(detail.locator('tbody tr')).toHaveCount(2);
+});
+
+test('a delegated reader sees history without administration or acknowledgment, and loses cached rows on denial', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.goto('/settings/roles');
+  await page.getByRole('button', { name: /Add Role/ }).click();
+  const form = page.getByRole('dialog');
+  await expect(form.getByRole('checkbox', { name: /^alarm\.view/ })).toBeVisible();
+  await expect(form.getByRole('checkbox', { name: /^alarm\.acknowledge/ })).toBeVisible();
+  const [vm] = await (await page.request.get('/api/vms')).json();
+  const role = await page.request.post('/api/roles', { data: {
+    name: 'Alarm reader', permissions: ['alarm.view', 'vm.view', 'host.view'],
+  } });
+  expect(role.ok()).toBe(true);
+  const user = { username: 'alarm-delegated-reader', password: 'synthetic-password' };
+  expect((await page.request.post('/api/users', { data: { ...user, role_ids: [(await role.json()).id], enabled: true } })).ok()).toBe(true);
+  await page.request.post('/api/auth/logout');
+  expect((await page.request.post('/api/auth/login', { data: user })).ok()).toBe(true);
+  const path = '/api/alarms/episodes?vm_uuid=' + encodeURIComponent(vm.uuid);
+  expect((await page.request.get('/api/alarms/episodes?scope=fleet')).status()).toBe(200);
+  expect((await page.request.get(path)).status()).toBe(200);
+  expect((await page.request.post(path + '&acknowledge=unknown')).status()).toBe(403);
+  for (const restricted of ['/api/roles', '/api/alarms', '/api/users']) {
+    expect((await page.request.get(restricted)).status()).toBe(403);
+  }
+  const fired = '2026-06-11T10:00:00Z';
+  const body = { evaluated_at: fired, entries: [{ id: 'alert', name: 'Delegated alert', severity: 'critical',
+    vm_uuid: vm.uuid, metric: 'vm.unexpectedly_stopped', target: vm.name, fired_at: fired }] };
+  await mockGet(page, '**/api/alarms/episodes?scope=fleet', body);
+  const object = await mockGet(page, '**/api/alarms/episodes?vm_uuid=*', body);
+  await page.goto('/alarms');
+  await expect(page.getByRole('link', { name: 'Fleet Alarms' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Delegated alert' }).click();
+  const panel = page.getByRole('region', { name: 'Alarm history' });
+  await expect(panel).toContainText('Delegated alert');
+  await expect(panel.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+  object.status = 403;
+  await panel.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Alarm history access denied.')).toBeVisible();
+  await expect(page.getByText('Delegated alert')).toHaveCount(0);
+});
+
+test('a responder without inventory access can acknowledge only the selected occurrence', async ({ page }) => {
+  await loginAsAdmin(page);
+  const role = await page.request.post('/api/roles', { data: {
+    name: 'Alarm responder', permissions: ['alarm.view', 'alarm.acknowledge'],
+  } });
+  expect(role.ok()).toBe(true);
+  const user = { username: 'alarm-responder', password: 'synthetic-password' };
+  expect((await page.request.post('/api/users', { data: { ...user, role_ids: [(await role.json()).id], enabled: true } })).ok()).toBe(true);
+  await page.request.post('/api/auth/logout');
+  expect((await page.request.post('/api/auth/login', { data: user })).ok()).toBe(true);
+  expect((await page.request.get('/api/hosts')).status()).toBe(403);
+  expect((await page.request.get('/api/alarms')).status()).toBe(403);
+  const fired = '2026-06-11T10:00:00Z';
+  const entry = { id: 'exact', name: 'Hot host', severity: 'warning', host_id: 'a+b', target: 'a+b',
+    metric: 'host.cpu_percent', message: 'CPU pressure', fired_at: fired };
+  const body = { evaluated_at: fired, entries: [entry] };
+  const fleet = await mockGet(page, '**/api/alarms/episodes?scope=fleet', body);
+  await page.route('**/api/alarms/episodes?*acknowledge=*', async route => {
+    expect(route.request().method()).toBe('POST');
+    const q = new URL(route.request().url()).searchParams;
+    expect(Array.from(q.entries())).toEqual([['host_id', 'a+b'], ['acknowledge', 'exact']]);
+    const acknowledged = { ...entry, ack_at: fired, ack_by: user.username };
+    fleet.json = { ...body, entries: [acknowledged] };
+    await route.fulfill({ json: acknowledged });
+  });
+  await page.goto('/alarms');
+  const panel = page.getByRole('region', { name: 'Fleet alarms' });
+  await expect(panel).toContainText('Hot host');
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(panel.locator('tbody')).toContainText(user.username);
+  await expect(panel.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
 });
