@@ -40,6 +40,7 @@ history for per-commit detail.
 ### Fixed
 - Offline migration stops before copying disks if the source UUID changed after preflight. If it cannot remove the source VM definition after a successful move, it keeps the source disks, tries to disable source autostart and shows a warning in migration history.
 - Migration recovery now checks the VM UUID against fresh inventory from both hosts. A different VM with the same name can no longer make a transfer appear successful.
+- A cancellation request during migration cleanup now explains that the destination has taken over. The response no longer claims the source disks are already gone.
 - The live migration dialog explains when disks are copied, when shared storage is required and which files remain on the source host.
 - Events with no enabled subscribers no longer fill the notification queue and crowd out alerts such as host outages.
 - The Migrate dialog tracks the submitted request so a VM with the same name on another host cannot redirect progress or cancellation.

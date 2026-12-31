@@ -1700,8 +1700,8 @@ func handleVMCreate(store *Store) http.HandlerFunc {
 // goroutine observes the cancelled context, breaks out of its current
 // step, and falls through rollback() which restores the source VM. For
 // live migrations the agent runs `virsh domjobabort`: the VM goes on
-// running on the source. Once the cleanup phase has begun the source
-// disks are gone; we refuse to cancel past that point.
+// running on the source. Cleanup begins after the destination takes
+// over. The outcome of source disk cleanup is still unknown then.
 func handleCancelMigration(store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -1727,7 +1727,7 @@ func handleCancelMigration(store *Store) http.HandlerFunc {
 		}
 		if rec.Phase == "cleanup" {
 			writeError(w, http.StatusConflict,
-				"too late to cancel — source disks have already been removed during the cleanup phase")
+				"too late to cancel — the destination has taken over. Check migration history when cleanup finishes.")
 			return
 		}
 		agentAddr := store.GetHostAgentAddr(rec.SourceHost)
