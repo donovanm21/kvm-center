@@ -36,7 +36,7 @@ ask() { # what needs QEMU or its files
 }
 case "$1" in
 list) for i in $(seq 20); do echo "vm$i"; done ;;
-dominfo) echo "UUID: 11111111-1111-4111-8111-1111111111${name#vm}"; echo "State: $state" ;;
+dominfo) printf 'UUID: 11111111-1111-4111-8111-1111111111%02d\n' "${name#vm}"; echo "State: $state" ;;
 dumpxml) source="file='/images/$2.qcow2'"; case $2 in vm3|vm20) source="pool='images' volume='$2.qcow2'" ;; esac
 	echo "<domain><devices><disk type='file' device='disk'><source $source/><target dev='vda'/></disk><interface type='bridge'><mac address='52:54:00:00:00:01'/><source bridge='br0'/></interface></devices></domain>" ;;
 snapshot-list) echo one ;;
