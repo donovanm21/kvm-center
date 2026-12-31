@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { qk } from '@/queryKeys';
 import { Modal } from './Modal';
+import { TaskDispatch } from './TaskDispatch';
 import { TaskEvents } from './TaskEvents';
 import { TaskTarget, useTaskInventory } from './TaskTarget';
 
@@ -325,6 +326,11 @@ export function TaskDetails({ shownTask, inventory, onClose, onNavigate = onClos
           </>
         )}
       </dl>
+      {user && hasPerm('user.manage') && shownTask.request_id && shownTask.host_id &&
+        ['START', 'STOP', 'FORCESTOP', 'RESTART', 'CLOSE_VM_COMMANDS'].includes(shownTask.action) && (
+        <TaskDispatch key={JSON.stringify([user.id, shownTask.host_id, shownTask.request_id])}
+          requestID={shownTask.request_id} hostID={shownTask.host_id} />
+      )}
       {user && hasPerm('audit.view') && shownTask.request_id && (
         <TaskEvents userID={user.id} requestID={shownTask.request_id} outcome={shownTask.outcome} />
       )}

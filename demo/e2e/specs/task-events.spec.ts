@@ -77,14 +77,23 @@ test('task progress is visible without requesting audit data for a restricted us
   await page.getByRole('button', { name: /sign in|log in|login/i }).click();
   await page.getByRole('link', { name: /dashboard/i }).waitFor({ state: 'visible' });
   expect((await page.request.get('/api/audit?request_id=viewer-probe')).status()).toBe(403);
-  await mockGet(page, '**/api/tasks/recent?*', { entries: [task] });
+  expect((await page.request.get('/api/admin/command-log/evidence?request_id=viewer-probe')).status()).toBe(403);
+  await mockGet(page, '**/api/tasks/recent?*', { entries: [task, {
+    ...task, action: 'START', request_id: 'power-task', last_progress: undefined,
+  }] });
   let reads = 0;
+  await page.route('**/api/admin/command-log/evidence?*', route => { reads++; return route.abort(); });
   await page.route('**/api/audit?*', route => { reads++; return route.abort(); });
   await page.goto('/');
   await page.getByRole('button', { name: /^Recent Tasks/ }).click();
-  await page.locator('.recent-tasks .task-action').click();
+  const actions = page.locator('.recent-tasks .task-action');
+  await actions.filter({ hasText: 'MIGRATE' }).click();
   await expect(page.getByRole('dialog').getByRole('progressbar')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Audit events' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await actions.filter({ hasText: 'START' }).click();
+  await expect(page.getByRole('dialog')).toContainText('power-task');
+  await expect(page.getByRole('button', { name: 'Check agent' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   expect(reads).toBe(0);
 });
@@ -99,4 +108,55 @@ test('the audit API filters the seeded log before pagination for an administrato
   expect(data.request_id).toBe(task.request_id);
   expect(data.total).toBe(0);
   expect(data.events ?? []).toHaveLength(0);
+});
+
+test('power task checks the recorded agent on demand and discards stale reports', async ({ page }) => {
+  await loginAsAdmin(page);
+  const power = { ...task, action: 'START', outcome: 'failed' };
+  await mockGet(page, '**/api/tasks/recent?*', { entries: [power] });
+  const report = { request_id: power.request_id, host_id: power.host_id, checked_at: task.submitted_at,
+    outcome: 'unknown', dispatch: { worker_returned: false, cancellation_requested: true,
+      target_admission_closed: true, unresolved_admissions: 1, power_dispatch_drained: false } };
+  const endpoint = '**/api/admin/command-log/evidence?*';
+  const agent = await mockGet(page, endpoint, report);
+  const reads: URL[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/admin/command-log/evidence') reads.push(url);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Recent Tasks/ }).click();
+  const open = page.locator('.recent-tasks .task-action');
+  await open.click();
+  const panel = page.getByRole('region', { name: 'Power command' });
+  const check = panel.getByRole('button', { name: 'Check agent' });
+  await expect(check).toBeVisible();
+  expect(reads).toHaveLength(0);
+  await check.press('Enter');
+  await expect(panel).toContainText('Drain unconfirmed');
+  expect(reads[0].searchParams.get('request_id')).toBe(power.request_id);
+  await expect(panel).toContainText('Requested');
+  await expect(panel.getByText('1', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('failed');
+  agent.json = { ...report, outcome: 'success', dispatch: { ...report.dispatch,
+    worker_returned: true, unresolved_admissions: 0, power_dispatch_drained: true } };
+  await check.click();
+  await expect(panel).toContainText('Drained');
+  await expect(panel).toContainText('Verify VM state and other writers independently');
+  agent.status = 502;
+  await check.click();
+  await expect(panel).toContainText('unavailable');
+  await expect(panel).not.toContainText('Drained');
+  agent.status = 200;
+  agent.json = { ...report, request_id: 'other' };
+  await check.click();
+  await expect(check).toBeEnabled();
+  await expect(panel).toContainText('unavailable');
+  agent.json = { ...report, dispatch: undefined };
+  await check.click();
+  await expect(panel).toContainText('No worker or dispatch details');
+  await page.keyboard.press('Escape');
+  await open.click();
+  await expect(panel).not.toContainText('Agent outcome');
+  expect(reads).toHaveLength(5);
 });
