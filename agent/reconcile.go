@@ -226,7 +226,13 @@ func reconcileBootRow(ctx context.Context, store *OperationsStore, op *Operation
 		return
 	}
 
-	state, output, errStr := classifyByLibvirt(op, deps)
+	target, err := store.recoveryTarget(ctx, op)
+	state, output, errStr := OpStateUnknown, "", ""
+	if err != nil {
+		errStr = "boot-reconcile: cannot verify command target: " + err.Error() + "; manual review required"
+	} else {
+		state, output, errStr = classifyByLibvirt(op, target, deps)
+	}
 	completedAt := now
 	if op.LastHeartbeatAt != nil && op.LastHeartbeatAt.After(completedAt) {
 		completedAt = *op.LastHeartbeatAt
@@ -249,11 +255,7 @@ func reconcileBootRow(ctx context.Context, store *OperationsStore, op *Operation
 // note so the operator sees it. False positives ("we said success
 // but the action didn't really apply") are worse than false
 // unknowns ("we said unknown, operator looks").
-func classifyByLibvirt(op *Operation, deps reconcileDeps) (state, output, errMsg string) {
-	target := op.VMName
-	if target == "" {
-		target = op.VMUUID
-	}
+func classifyByLibvirt(op *Operation, target string, deps reconcileDeps) (state, output, errMsg string) {
 	switch strings.ToUpper(op.Action) {
 	case "START":
 		s, err := deps.domainState(target)
