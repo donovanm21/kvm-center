@@ -74,14 +74,41 @@ var AllNotifyTypes = []string{
 	NotifyEnrolmentRequest,
 }
 
-// startNotificationDispatcher launches the worker once at boot. Safe
-// to call before any config exists — the worker no-ops on an empty
-// channel list.
+// An explicit channel selection replaces the global defaults, even
+// when every entry is false. Use the same rule for admission and delivery.
+func channelEventTypes(cfg *models.NotificationConfig, ch *models.NotificationChannel) map[string]bool {
+	if ch == nil || !ch.Enabled {
+		return nil
+	}
+	if len(ch.EventTypes) > 0 {
+		return ch.EventTypes
+	}
+	return cfg.EventTypes
+}
+
+// Called with s.mu held. Publish a fresh union so a burst of unwanted
+// events costs one lookup per event and never contends for the store lock.
+func (s *Store) refreshNotificationTypesLocked() {
+	types := make(map[string]bool)
+	if cfg := s.notifications; cfg != nil {
+		for _, ch := range cfg.Channels {
+			for kind, enabled := range channelEventTypes(cfg, ch) {
+				if enabled {
+					types[kind] = true
+				}
+			}
+		}
+	}
+	s.notifyTypes.Store(&types)
+}
+
+// startNotificationDispatcher launches the worker once at boot.
 func (s *Store) startNotificationDispatcher(ctx context.Context) {
 	s.mu.Lock()
 	if s.notifyQueue == nil {
 		s.notifyQueue = make(chan *models.NotificationEvent, notifyQueueSize)
 	}
+	s.refreshNotificationTypesLocked()
 	s.mu.Unlock()
 	s.goWork("notifications", func() {
 		for {
@@ -102,11 +129,14 @@ func (s *Store) fireNotification(ev *models.NotificationEvent) {
 	if s == nil || ev == nil {
 		return
 	}
-	if ev.At.IsZero() {
-		ev.At = time.Now().UTC()
-	}
 	if s.notifyQueue == nil {
 		return
+	}
+	if types := s.notifyTypes.Load(); types != nil && !(*types)[ev.Type] {
+		return
+	}
+	if ev.At.IsZero() {
+		ev.At = time.Now().UTC()
 	}
 	select {
 	case s.notifyQueue <- ev:
@@ -151,6 +181,7 @@ func (s *Store) GetNotifications() *models.NotificationConfig {
 func (s *Store) SetNotifications(cfg *models.NotificationConfig) {
 	s.mu.Lock()
 	s.notifications = cfg
+	s.refreshNotificationTypesLocked()
 	s.mu.Unlock()
 	s.AsyncSave()
 }
@@ -161,20 +192,8 @@ func (s *Store) dispatchNotification(ev *models.NotificationEvent) {
 		return
 	}
 	for _, ch := range cfg.Channels {
-		if !ch.Enabled {
-			continue
-		}
-		// Per-channel subscription (v5.7) wins over the global set. If
-		// the channel defines any event types, only those route here;
-		// otherwise fall back to the global EventTypes map so existing
-		// deployments keep broadcasting.
-		var types map[string]bool
-		if len(ch.EventTypes) > 0 {
-			types = ch.EventTypes
-		} else {
-			types = cfg.EventTypes
-		}
-		if !types[ev.Type] {
+		// Settings can change while the event waits in the queue.
+		if !channelEventTypes(cfg, ch)[ev.Type] {
 			continue
 		}
 		// "discord-gateway" channels short-circuit through the gateway

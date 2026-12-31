@@ -223,8 +223,8 @@ func main() {
 	store.startMetricsWorker(serverCtx)
 
 	store.startAuditShipper(serverCtx)
-	store.startSnapshotScheduler(serverCtx)
 	store.startNotificationDispatcher(serverCtx)
+	store.startSnapshotScheduler(serverCtx)
 	store.startResourceAlarmWorker(serverCtx)
 	store.startBackupScheduler(serverCtx)
 	store.startDiscordGatewayWorkers(serverCtx)
