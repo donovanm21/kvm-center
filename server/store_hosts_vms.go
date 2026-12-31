@@ -319,8 +319,9 @@ const (
 
 // Inventory order can change when an agent stops reporting. Even an old
 // report blocks power-on until the other definition leaves inventory.
-// Resolve name-only commands and check peers under the same lock.
-func (s *Store) peerVMReport(req models.APICommandRequest, now time.Time) peerReport {
+// Resolve name-only commands and check peers under the same lock. The
+// caller must send this UUID to the agent, or refuse an unresolved name.
+func (s *Store) powerTarget(req models.APICommandRequest, now time.Time) (string, peerReport) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -328,13 +329,15 @@ func (s *Store) peerVMReport(req models.APICommandRequest, now time.Time) peerRe
 	if uuid == "" && req.VMName != "" {
 		for _, vm := range s.vms[req.HostID] {
 			if vm != nil && vm.Name == req.VMName {
+				if vm.UUID == "" || (uuid != "" && !strings.EqualFold(uuid, vm.UUID)) {
+					return "", peerAbsent
+				}
 				uuid = vm.UUID
-				break
 			}
 		}
 	}
 	if uuid == "" {
-		return peerAbsent
+		return "", peerAbsent
 	}
 	result := peerAbsent
 	for id, vms := range s.vms {
@@ -344,14 +347,14 @@ func (s *Store) peerVMReport(req models.APICommandRequest, now time.Time) peerRe
 		for _, vm := range vms {
 			if vm != nil && strings.EqualFold(vm.UUID, uuid) {
 				if h := s.hosts[id]; h == nil || now.Sub(h.LastSeen) > hostOfflineAfter {
-					return peerUnconfirmed
+					return uuid, peerUnconfirmed
 				}
 				result = peerRecent
 				break
 			}
 		}
 	}
-	return result
+	return uuid, result
 }
 
 // vmByUUIDLocked finds a VM, or returns nil. Two hosts can list the same VM:

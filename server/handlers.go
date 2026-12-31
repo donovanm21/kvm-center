@@ -622,7 +622,6 @@ func handleCommand(store *Store) http.HandlerFunc {
 			VMUUID:    req.VMUUID,
 			Params:    req.Params,
 		}
-		body, _ := json.Marshal(agentCmd)
 
 		// Record the pending entry BEFORE the agent call so a server
 		// crash mid-flight leaves a durable row for the boot
@@ -730,16 +729,22 @@ func handleCommand(store *Store) http.HandlerFunc {
 		// restore a running guest. Keep shutdown available for recovery.
 		switch action {
 		case "START", "POWER_CYCLE", "REVERT_SNAPSHOT":
-			if peer := store.peerVMReport(req, time.Now()); peer != peerAbsent {
-				if replay {
-					// The original attempt may already have reached the agent.
-					auditOutcome, auditMessage = "pending", "command outcome pending"
-					writeJSON(w, http.StatusAccepted, map[string]string{
-						"request_id": req.RequestID, "status": "pending",
-						"message": "Command outcome is pending. Check task status before retrying.",
-					})
-					return
-				}
+			uuid, peer := store.powerTarget(req, time.Now())
+			// A pending name-only request may already have reached a
+			// different VM. Never resolve it again for dispatch.
+			if replay && (req.VMUUID == "" || peer != peerAbsent) {
+				auditOutcome, auditMessage = "pending", "command outcome pending"
+				writeJSON(w, http.StatusAccepted, map[string]string{
+					"request_id": req.RequestID, "status": "pending",
+					"message": "Command outcome is pending. Check task status before retrying.",
+				})
+				return
+			}
+			if uuid == "" {
+				refuse("Cannot verify this VM on the selected host. Refresh inventory and retry with its UUID.")
+				return
+			}
+			if peer != peerAbsent {
 				if peer == peerUnconfirmed {
 					refuse("VM UUID conflict across multiple hosts. An offline host may still be running this VM. Verify ownership independently and restore reporting to confirm the duplicate is gone before retrying.")
 					return
@@ -747,6 +752,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 				refuse("VM UUID conflict across multiple hosts. Check migration history and verify which copy to keep. Wait for inventory to refresh before retrying.")
 				return
 			}
+			agentCmd.VMUUID = uuid
 		}
 
 		// Do not reinterpret completed replays or overwrite an uncertain pending
@@ -837,9 +843,9 @@ func handleCommand(store *Store) http.HandlerFunc {
 			// phase/progress frames in real time. Without this the agent
 			// has no way to correlate frames back to the server's record.
 			agentCmd.Params["migration_id"] = migRec.ID
-			body, _ = json.Marshal(agentCmd)
 		}
 
+		body, _ := json.Marshal(agentCmd)
 		timeout := commandTimeout(action, req.Params)
 		client := store.newAgentClient(req.HostID, timeout)
 		if affinityReservation != nil {

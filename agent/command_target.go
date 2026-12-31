@@ -114,12 +114,11 @@ func explainLookup(err error) error {
 	return errors.New(strings.Join(strings.Fields(said), " "))
 }
 
-// Only synchronous power dispatch has a UUID-based native execution contract.
-// Migration and other existing handlers also use their target for display names
-// and destination naming; retain the resolved canonical name for those actions.
+// Keep using the verified UUID through every step that could start a VM.
+// Migration still needs the canonical name for the destination.
 func commandExecutionTarget(req models.CommandRequest) string {
 	switch strings.ToUpper(req.Action) {
-	case "START", "STOP", "FORCESTOP", "RESTART":
+	case "START", "STOP", "FORCESTOP", "RESTART", "POWER_CYCLE", "REVERT_SNAPSHOT":
 		if req.VMUUID != "" {
 			return req.VMUUID
 		}
