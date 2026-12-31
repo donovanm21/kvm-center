@@ -309,11 +309,18 @@ func (s *Store) GetVMByUUID(uuid string) *models.VM {
 	return nil
 }
 
-// reportedOnAnotherHost checks the requested identity under one inventory
-// lock. A retained source can rank first even after a successful migration.
-// Ignore old reports left by host failure, as in vmRankLocked. This cannot
-// establish that an unreachable host is fenced.
-func (s *Store) reportedOnAnotherHost(req models.APICommandRequest, now time.Time) bool {
+type peerReport int
+
+const (
+	peerAbsent peerReport = iota
+	peerRecent
+	peerUnconfirmed
+)
+
+// Inventory order can change when an agent stops reporting. Even an old
+// report blocks power-on until the other definition leaves inventory.
+// Resolve name-only commands and check peers under the same lock.
+func (s *Store) peerVMReport(req models.APICommandRequest, now time.Time) peerReport {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -327,19 +334,24 @@ func (s *Store) reportedOnAnotherHost(req models.APICommandRequest, now time.Tim
 		}
 	}
 	if uuid == "" {
-		return false
+		return peerAbsent
 	}
+	result := peerAbsent
 	for id, vms := range s.vms {
-		if h := s.hosts[id]; id == req.HostID || h == nil || now.Sub(h.LastSeen) > hostOfflineAfter {
+		if id == req.HostID {
 			continue
 		}
 		for _, vm := range vms {
 			if vm != nil && strings.EqualFold(vm.UUID, uuid) {
-				return true
+				if h := s.hosts[id]; h == nil || now.Sub(h.LastSeen) > hostOfflineAfter {
+					return peerUnconfirmed
+				}
+				result = peerRecent
+				break
 			}
 		}
 	}
-	return false
+	return result
 }
 
 // vmByUUIDLocked finds a VM, or returns nil. Two hosts can list the same VM:
@@ -484,6 +496,27 @@ func (s *Store) MarkOfflineHosts() {
 	}
 }
 
+// hostsWithDuplicateVMsLocked protects both sides of an unresolved UUID
+// conflict from automatic removal, even if both hosts have gone silent.
+func (s *Store) hostsWithDuplicateVMsLocked() map[string]bool {
+	first := make(map[string]string)
+	keep := make(map[string]bool)
+	for id, vms := range s.vms {
+		for _, vm := range vms {
+			if vm == nil || vm.UUID == "" {
+				continue
+			}
+			uuid := strings.ToLower(vm.UUID)
+			if other, ok := first[uuid]; ok && other != id {
+				keep[id], keep[other] = true, true
+			} else {
+				first[uuid] = id
+			}
+		}
+	}
+	return keep
+}
+
 // PrunePhantomHosts drops hosts that have been offline beyond
 // phantomHostPruneAfter(). Called from the same periodic goroutine
 // that invokes MarkOfflineHosts. Fires a notification per prune so
@@ -495,11 +528,18 @@ func (s *Store) PrunePhantomHosts() {
 	retention := s.phantomHostPruneAfter()
 	cutoff := time.Now().Add(-retention)
 	var pruned []string
+	var keep map[string]bool
 	for id, h := range s.hosts {
 		if h.LastSeen.IsZero() {
 			continue
 		}
 		if h.LastSeen.Before(cutoff) {
+			if keep == nil {
+				keep = s.hostsWithDuplicateVMsLocked()
+			}
+			if keep[id] {
+				continue
+			}
 			delete(s.hosts, id)
 			delete(s.vms, id)
 			delete(s.inventoryReceived, id)

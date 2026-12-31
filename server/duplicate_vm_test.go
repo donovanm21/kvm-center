@@ -88,14 +88,100 @@ func TestDuplicateVMReportFreshness(t *testing.T) {
 	req := models.APICommandRequest{HostID: "source", VMName: "fixture-vm"}
 	s.vms["target"] = []*models.VM{{UUID: "other", Name: "fixture-vm"}, {UUID: "FIXTURE-UUID", Name: "renamed"}}
 	s.hosts["target"].LastSeen = now.Add(-hostOfflineAfter)
-	if !s.reportedOnAnotherHost(req, now) {
+	if s.peerVMReport(req, now) != peerRecent {
 		t.Fatal("missed peer at freshness boundary")
 	}
-	if s.reportedOnAnotherHost(req, now.Add(time.Nanosecond)) {
-		t.Fatal("stale peer blocked recovery")
+	if s.peerVMReport(req, now.Add(time.Nanosecond)) != peerUnconfirmed {
+		t.Fatal("expired peer must be classified as unconfirmed, not fresh or absent")
 	}
 	req.VMName = "unknown"
-	if s.reportedOnAnotherHost(req, now) {
+	if s.peerVMReport(req, now) != peerAbsent {
 		t.Fatal("resolved a name outside the requested host")
+	}
+}
+
+// A missing heartbeat does not stop a guest or retire its definition.
+func TestDuplicateVMSilentPeer(t *testing.T) {
+	s, u := migrationFixture(t)
+	s.roles["migration-role"].Permissions = []string{models.PermVMLifecycle, models.PermVMSnapshot}
+	var calls atomic.Int32
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/command" {
+			calls.Add(1)
+		}
+		_, _ = w.Write([]byte(`{"success":true,"message":"done"}`))
+	}))
+	defer agent.Close()
+	s.hosts["source"].AgentPort = agent.Listener.Addr().(*net.TCPAddr).Port
+	s.hosts["target"].LastSeen = time.Now().Add(-hostOfflineAfter - time.Minute)
+	s.vms["source"][0].State = models.VMStopped
+	s.vms["target"] = []*models.VM{{UUID: "FIXTURE-UUID", Name: "renamed", HostID: "target", State: models.VMRunning}}
+	if s.GetVMByUUID("fixture-uuid").HostID != "source" {
+		t.Fatal("fixture must rank the retained source first")
+	}
+	command := func(id, action, uuid string, want int) {
+		t.Helper()
+		req := models.APICommandRequest{RequestID: id, HostID: "source", VMName: "fixture-vm", VMUUID: uuid, Action: action}
+		w := migrationRequest(s, u, req)
+		if id == "silent" && !strings.Contains(w.Body.String(), "offline host") {
+			t.Errorf("missing offline host guidance: %s", w.Body)
+		}
+		if w.Code != want || want == 409 && !strings.Contains(w.Body.String(), "multiple hosts") {
+			t.Fatalf("%s: got %d %s, want %d", id, w.Code, w.Body, want)
+		}
+	}
+	command("silent", "START", "fixture-uuid", 409)
+	command("by-name", "START", "", 409)
+	command("cycle", "POWER_CYCLE", "fixture-uuid", 409)
+	command("revert", "REVERT_SNAPSHOT", "fixture-uuid", 409)
+	if calls.Load() != 0 {
+		t.Fatal("power command dispatched during outage")
+	}
+	command("shutdown", "STOP", "fixture-uuid", 200)
+	report := func(errText string, vms ...models.VM) {
+		t.Helper()
+		if err := s.ApplyTelemetry(&models.TelemetryPayload{HostID: "target", Timestamp: time.Now(), LibvirtError: errText, VMs: vms}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("libvirt unavailable")
+	command("blind", "START", "fixture-uuid", 409)
+	report("", models.VM{UUID: "fixture-uuid", Name: "renamed", State: models.VMStopped})
+	command("reconnected", "START", "fixture-uuid", 409)
+	report("")
+	command("silent", "START", "fixture-uuid", 409)
+	command("resolved", "START", "fixture-uuid", 200)
+	if calls.Load() != 2 {
+		t.Fatalf("expected only shutdown and recovered start, got %d", calls.Load())
+	}
+}
+
+func TestDuplicateVMRetainedAcrossPruneAndRestart(t *testing.T) {
+	s, _ := migrationFixture(t)
+	old := time.Now().Add(-phantomHostPruneAfterDefault - time.Hour)
+	s.hosts["target"].LastSeen = old
+	s.hosts["source"].LastSeen = old
+	s.hosts["unrelated"] = &models.Host{ID: "unrelated", LastSeen: old}
+	s.vms["target"] = []*models.VM{{UUID: "FIXTURE-UUID", HostID: "target", State: models.VMStopped}}
+	s.vms["unrelated"] = []*models.VM{{UUID: "other", Name: "fixture-vm", HostID: "unrelated"}}
+	s.PrunePhantomHosts()
+	if s.GetHost("unrelated") != nil || s.GetHost("target") == nil || s.GetHost("source") == nil || len(s.GetVMs("")) != 2 {
+		t.Fatal("automatic pruning must keep both conflicting reports and prune only unrelated inventory")
+	}
+	if err := s.SaveChecked(); err != nil {
+		t.Fatal(err)
+	}
+	restored := NewStore(s.dataFile)
+	t.Cleanup(func() { restored.saveWG.Wait() })
+	restored.PrunePhantomHosts()
+	if len(restored.GetVMs("")) != 2 {
+		t.Fatal("lost unresolved reports across restart")
+	}
+	if err := restored.ApplyTelemetry(&models.TelemetryPayload{HostID: "target", Timestamp: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	restored.PrunePhantomHosts()
+	if restored.GetHost("source") != nil || restored.GetHost("target") == nil {
+		t.Fatal("pruning did not resume after a complete report cleared the conflict")
 	}
 }
