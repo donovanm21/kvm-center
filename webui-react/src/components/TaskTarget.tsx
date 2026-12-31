@@ -48,7 +48,7 @@ export function TaskTarget({ task, inventory, mode, onNavigate }: Props) {
   const changed = vm && (vm.name !== name || (currentHost && currentHost !== host));
 
   const link = (to: string, label: string) => (
-    <Link className="task-object" to={to} onClick={event => {
+    <Link className="task-object" to={to} state={{ fromTask: true }} onClick={event => {
       // The surrounding Recent Tasks row opens a dialog on click.
       event.stopPropagation();
       if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onNavigate?.();

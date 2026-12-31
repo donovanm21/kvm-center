@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useMatch } from 'react-router-dom';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useMatch, useNavigationType } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
 import { BrandLogo } from './Brand';
@@ -52,6 +52,15 @@ export function Layout({ children }: { children: ReactNode }) {
     setNavOpen(false);
   }, [loc.pathname]);
 
+  // The main landmark survives lazy page loads and the task dialog closing.
+  const main = useRef<HTMLElement>(null);
+  const navigation = useNavigationType();
+  useEffect(() => {
+    if (navigation === 'POP' || !loc.state?.fromTask) return;
+    main.current?.scrollTo(0, 0);
+    main.current?.focus();
+  }, [loc, navigation]);
+
   return (
     <div className="app-shell">
       <Topbar onToggleNav={() => setNavOpen((v) => !v)} />
@@ -91,7 +100,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </>
           )}
         </nav>
-        <main className="main">
+        <main className="main" ref={main} tabIndex={-1}>
           <Breadcrumb />
           {children}
         </main>
