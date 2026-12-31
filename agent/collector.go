@@ -550,7 +550,9 @@ func volumePath(ctx context.Context, disks []models.VMDisk, d virshDisk) string 
 		return strings.TrimSpace(string(out))
 	}
 	for _, last := range disks {
-		if last.Target == d.Target.Dev {
+		// A target can be reassigned while the same VM is stopped.
+		if last.Target == d.Target.Dev && d.Source.Pool != "" &&
+			last.SourcePool == d.Source.Pool && last.SourceVolume == d.Source.Volume {
 			return last.Path
 		}
 	}
@@ -683,11 +685,13 @@ func buildVM(name string) (models.VM, error) {
 				path = volumePath(ctx, last.AllDisks, d)
 			}
 			vd := models.VMDisk{
-				Target:   d.Target.Dev,
-				Device:   d.Device,
-				DiskType: d.Driver.Type,
-				Bus:      d.Target.Bus,
-				Path:     path,
+				SourcePool:   d.Source.Pool,
+				SourceVolume: d.Source.Volume,
+				Target:       d.Target.Dev,
+				Device:       d.Device,
+				DiskType:     d.Driver.Type,
+				Bus:          d.Target.Bus,
+				Path:         path,
 			}
 			if d.Device == "disk" && path != "" {
 				if asked {
