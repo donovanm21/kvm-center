@@ -726,6 +726,25 @@ func handleCommand(store *Store) http.HandlerFunc {
 			}
 		}
 
+		// A power cycle starts even a stopped VM. Snapshot revert can
+		// restore a running guest. Keep shutdown available for recovery.
+		switch action {
+		case "START", "POWER_CYCLE", "REVERT_SNAPSHOT":
+			if store.reportedOnAnotherHost(req, time.Now()) {
+				if replay {
+					// The original attempt may already have reached the agent.
+					auditOutcome, auditMessage = "pending", "command outcome pending"
+					writeJSON(w, http.StatusAccepted, map[string]string{
+						"request_id": req.RequestID, "status": "pending",
+						"message": "Command outcome is pending. Check task status before retrying.",
+					})
+					return
+				}
+				refuse("VM UUID conflict across multiple hosts. Check migration history and verify which copy to keep. Wait for inventory to refresh before retrying.")
+				return
+			}
+		}
+
 		// Do not reinterpret completed replays or overwrite an uncertain pending
 		// outcome when telemetry changes. New live requests must pass admission;
 		// the agent revalidates native state when execution actually begins.

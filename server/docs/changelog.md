@@ -39,6 +39,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Start, Power Cycle and snapshot revert are blocked when another host recently reported the same VM UUID. Check both hosts and migration history before retrying. Shutdown remains available.
 - Offline migration stops before copying disks if the source UUID changed after preflight. If it cannot remove the source VM definition after a successful move, it keeps the source disks, tries to disable source autostart and shows a warning in migration history.
 - Migration recovery now checks the VM UUID against fresh inventory from both hosts. A different VM with the same name can no longer make a transfer appear successful.
 - A cancellation request during migration cleanup now explains that the destination has taken over. The response no longer claims the source disks are already gone.

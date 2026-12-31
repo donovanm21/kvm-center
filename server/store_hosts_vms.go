@@ -309,6 +309,39 @@ func (s *Store) GetVMByUUID(uuid string) *models.VM {
 	return nil
 }
 
+// reportedOnAnotherHost checks the requested identity under one inventory
+// lock. A retained source can rank first even after a successful migration.
+// Ignore old reports left by host failure, as in vmRankLocked. This cannot
+// establish that an unreachable host is fenced.
+func (s *Store) reportedOnAnotherHost(req models.APICommandRequest, now time.Time) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	uuid := req.VMUUID
+	if uuid == "" && req.VMName != "" {
+		for _, vm := range s.vms[req.HostID] {
+			if vm != nil && vm.Name == req.VMName {
+				uuid = vm.UUID
+				break
+			}
+		}
+	}
+	if uuid == "" {
+		return false
+	}
+	for id, vms := range s.vms {
+		if h := s.hosts[id]; id == req.HostID || h == nil || now.Sub(h.LastSeen) > hostOfflineAfter {
+			continue
+		}
+		for _, vm := range vms {
+			if vm != nil && strings.EqualFold(vm.UUID, uuid) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // vmByUUIDLocked finds a VM, or returns nil. Two hosts can list the same VM:
 // during a migration, and when it was started elsewhere after its host failed,
 // because the last report of that host stays. The highest rank wins, then the
