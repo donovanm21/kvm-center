@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { apiGet, apiPost } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -8,7 +9,7 @@ import { InventoryStatus } from './InventoryStatus';
 import { PaginationBar, usePagination } from './Pagination';
 
 type Scope = { field: 'host_id' | 'vm_uuid'; target: string };
-type Episode = {
+export type Episode = {
   id: string;
   host_id?: string;
   vm_uuid?: string;
@@ -24,9 +25,9 @@ type Episode = {
   ended_at?: string;
   end_reason?: string;
 };
-type History = { entries: Episode[]; evaluated_at: string | null; evaluation_error?: string };
+export type History = { entries: Episode[]; evaluated_at: string | null; evaluation_error?: string };
 
-function when(at: string) {
+export function when(at: string) {
   return <time dateTime={at}>{new Date(at).toLocaleString()}</time>;
 }
 
@@ -59,6 +60,10 @@ export function ObjectAlarms(scope: Scope) {
 }
 
 function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
+  const [params, setParams] = useSearchParams();
+  const ids = params.getAll('occurrence');
+  const focused = ids.length > 0;
+  const client = useQueryClient();
   const [filter, setFilter] = useState('');
   const path = '/api/alarms/episodes?' + new URLSearchParams({ [field]: target });
   const history = useQuery({
@@ -68,13 +73,17 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
   });
   const ack = useMutation({
     mutationFn: (id: string) => apiPost<Episode>(path + '&acknowledge=' + encodeURIComponent(id)),
-    onSettled: async () => { await history.refetch(); },
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: qk.alarms(userID, 'scope', 'fleet') });
+      await history.refetch();
+    },
   });
   const rows = (history.data?.entries ?? []).filter(e => field === 'host_id'
     ? e.host_id === target : e.vm_uuid?.toLowerCase() === target.toLowerCase());
   const active = rows.filter(e => !e.ended_at);
   const pending = active.filter(e => !e.ack_at);
-  const matches = filter === 'active' ? active : filter === 'pending' ? pending :
+  const matches = focused ? rows.filter(e => ids.length === 1 && e.id === ids[0]) :
+    filter === 'active' ? active : filter === 'pending' ? pending :
     filter === 'ended' ? rows.filter(e => e.ended_at) : rows;
   const pg = usePagination(matches);
   const data = history.data;
@@ -83,13 +92,16 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
     <section className="panel" aria-label="Alarm history">
       <h2>Alarm history</h2>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-        <select aria-label="Alarm status" style={{ padding: '5px 8px' }} value={filter}
+        {focused ? <button type="button" className="btn-secondary-sm"
+          onClick={() => { setFilter(''); pg.setPage(1); setParams({}, { replace: true }); }}>
+          Show all alarms for this object
+        </button> : <select aria-label="Alarm status" style={{ padding: '5px 8px' }} value={filter}
           onChange={event => { setFilter(event.target.value); pg.setPage(1); }}>
           <option value="">All alarms</option>
           <option value="active">Active</option>
           <option value="pending">Needs acknowledgment</option>
           <option value="ended">Ended</option>
-        </select>
+        </select>}
         <button type="button" className="btn-secondary-sm" disabled={history.isFetching || ack.isPending}
           onClick={() => { ack.reset(); void history.refetch(); }}>Refresh</button>
         {data?.evaluated_at && !unavailable && <span>{active.length} active · {pending.length} awaiting acknowledgment</span>}
@@ -99,26 +111,13 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
       {data && !unavailable && !data.evaluated_at && <p role="status">Waiting for the next alarm evaluation.</p>}
       {ack.isError && <p role="alert">Acknowledgment failed. {ack.error.message}</p>}
       {data?.evaluated_at && !unavailable && !matches.length &&
-        <p>{rows.length ? 'No alarms match this filter.' : 'No recorded alarms for this object.'}</p>}
+        <p>{focused ? 'This occurrence is no longer available for this object.' : rows.length ? 'No alarms match this filter.' : 'No recorded alarms for this object.'}</p>}
       {matches.length > 0 && <>
-        <div className="data-table-scroll">
-          <table className="data-table" style={{ lineHeight: 1.6 }}>
-            <thead><tr><th>Alarm at trigger</th><th>Raised</th><th>Acknowledgment</th><th>Status</th></tr></thead>
-            <tbody>{pg.items.map(e => (
-              <tr key={e.id}>
-                <td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 180 }}>
-                  <strong>{e.name}</strong> · {e.severity}<br />{condition(e)}
-                </td>
-                <td>{when(e.fired_at)}</td>
-                <td>{e.ack_at ? <>{e.ack_by}<br />{when(e.ack_at)}</> : e.ended_at ? '—' :
-                  <button type="button" className="btn-secondary-sm"
-                    disabled={ack.isPending || unavailable || !data?.evaluated_at}
-                    onClick={() => ack.mutate(e.id)}>Acknowledge</button>}</td>
-                <td>{status(e)}{e.ended_at && <><br />{when(e.ended_at)}</>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <AlarmTable entries={pg.items} title={e => e.name} pending={e => (
+          <button type="button" className="btn-secondary-sm"
+            disabled={ack.isPending || unavailable || !data?.evaluated_at}
+            onClick={() => ack.mutate(e.id)}>Acknowledge</button>
+        )} />
         <PaginationBar pagination={pg} noun="alarms" />
       </>}
       <p style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>
@@ -127,5 +126,30 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
         History resets on restart or restore. The server retains the latest 500 ended alarms across all objects.
       </p>
     </section>
+  );
+}
+
+export function AlarmTable({ entries, title, pending }: {
+  entries: Episode[];
+  title: (entry: Episode) => ReactNode;
+  pending: (entry: Episode) => ReactNode;
+}) {
+  return (
+    <div className="data-table-scroll">
+      <table className="data-table" style={{ lineHeight: 1.6 }}>
+        <thead><tr><th>Alarm at trigger</th><th>Raised</th><th>Acknowledgment</th><th>Status</th></tr></thead>
+        <tbody>{entries.map(e => (
+          <tr key={e.id}>
+            <td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 180 }}>
+              <strong>{title(e)}</strong> · {e.severity}<br />{condition(e)}
+            </td>
+            <td>{when(e.fired_at)}</td>
+            <td>{e.ack_at ? <>{e.ack_by}<br />{when(e.ack_at)}</> : e.ended_at ? '—' :
+              pending(e)}</td>
+            <td>{status(e)}{e.ended_at && <><br />{when(e.ended_at)}</>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
   );
 }

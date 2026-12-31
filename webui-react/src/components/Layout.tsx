@@ -34,6 +34,7 @@ const NAV_MAIN: NavEntry[] = [
 
 const NAV_ADMIN: NavEntry[] = [
   { to: '/deployment', label: 'Deployment', icon: <DeployIcon />, hideMobile: true },
+  { to: '/alarms', label: 'Fleet Alarms', icon: <AlarmIcon />, requires: 'user.manage' },
   { to: '/system-health', label: 'System Health', icon: <PulseIcon />, requires: 'user.manage' },
   { to: '/settings', label: 'Settings', icon: <GearIcon />, requires: 'user.manage' },
 ];
@@ -279,6 +280,13 @@ function StorageIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
       <path d="M4.318 2.687C5.234 2.271 6.536 2 8 2s2.766.27 3.682.687C12.644 3.125 13 3.627 13 4c0 .374-.356.875-1.318 1.313C10.766 5.729 9.464 6 8 6s-2.766-.27-3.682-.687C3.356 4.875 3 4.373 3 4c0-.374.356-.875 1.318-1.313M13 5.698V7c0 .374-.356.875-1.318 1.313C10.766 8.729 9.464 9 8 9s-2.766-.27-3.682-.687C3.356 7.875 3 7.373 3 7V5.698c.271.202.58.378.904.525C4.978 6.711 6.427 7 8 7s3.022-.289 4.096-.777A5 5 0 0 0 13 5.698m0 3V10c0 .374-.356.875-1.318 1.313C10.766 11.729 9.464 12 8 12s-2.766-.27-3.682-.687C3.356 10.875 3 10.373 3 10V8.698c.271.202.58.378.904.525C4.978 9.711 6.427 10 8 10s3.022-.289 4.096-.777A5 5 0 0 0 13 8.698m0 3V13c0 .374-.356.875-1.318 1.313C10.766 14.729 9.464 15 8 15s-2.766-.27-3.682-.687C3.356 13.875 3 13.373 3 13v-1.302c.271.202.58.378.904.525C4.978 12.711 6.427 13 8 13s3.022-.289 4.096-.777q.325-.147.904-.525" />
+    </svg>
+  );
+}
+function AlarmIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden>
+      <path d="M8 1v2M3.5 7a4.5 4.5 0 0 1 9 0c0 2 .5 3 1.5 4.5H2C3 10 3.5 9 3.5 7ZM6 13a2 2 0 0 0 4 0" />
     </svg>
   );
 }

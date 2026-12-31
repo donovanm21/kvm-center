@@ -95,5 +95,89 @@ test('a viewer cannot request alarm history from an object or direct link', asyn
   await page.goto('/hosts/' + encodeURIComponent(host.id) + '/alarms');
   await expect(page.getByText('Alarm history requires user.manage permission.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Alarms', exact: true })).toHaveCount(0);
+  expect((await page.request.get('/api/alarms/episodes?scope=fleet')).status()).toBe(403);
+  await expect(page.getByRole('link', { name: 'Fleet Alarms' })).toHaveCount(0);
+  await page.goto('/alarms');
+  await expect(page.getByText('Fleet alarms require user.manage permission.')).toBeVisible();
   expect(calls).toEqual([]);
+});
+
+test('fleet links to one VM occurrence, keeps filters on Back and refuses expired links', async ({ page }) => {
+  await loginAsAdmin(page);
+  const [vm] = await (await page.request.get('/api/vms')).json();
+  const raised = { vm_uuid: vm.uuid, target: 'old-name', metric: 'vm.unexpectedly_stopped',
+    severity: 'critical', fired_at: '2026-05-01T10:00:00Z' };
+  const entries = Array.from({ length: 11 }, (_, i) => ({ ...raised, id: 'vm-' + i, name: 'Guest unavailable ' + i }));
+  const body = { entries, evaluated_at: raised.fired_at };
+  const fleet = await mockGet(page, '**/api/alarms/episodes?scope=fleet', { ...body, entries: [...entries,
+    { ...entries[0], id: 'paused', paused: true }, { ...entries[0], id: 'info', severity: 'info' },
+    { ...entries[0], id: 'missing', vm_uuid: 'removed', target: vm.name, name: 'Retired guest' }] });
+  const object = await mockGet(page, '**/api/alarms/episodes?vm_uuid=*', body);
+  await page.getByRole('link', { name: 'Fleet Alarms' }).click();
+  const panel = page.getByRole('region', { name: 'Fleet alarms' });
+  await expect(panel.getByText('Retired guest', { exact: false })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Retired guest' })).toHaveCount(0);
+  const status = panel.getByLabel('Alarm status');
+  const severity = panel.getByLabel('Severity');
+  const search = panel.getByRole('searchbox');
+  await status.selectOption('paused');
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await status.selectOption('active');
+  await severity.selectOption('critical');
+  await search.fill('OLD-name');
+  await panel.getByLabel('Rows').selectOption('10');
+  await panel.getByTitle('Next', { exact: true }).click();
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await expect(panel.locator('tbody')).toContainText(vm.name);
+  await panel.getByRole('link', { name: 'Guest unavailable 10' }).press('Enter');
+  expect(new URL(page.url()).pathname).toBe('/vms/' + vm.uuid + '/alarms');
+  expect(new URL(page.url()).searchParams.get('occurrence')).toBe('vm-10');
+  const detail = page.getByRole('region', { name: 'Alarm history' });
+  await expect(detail.locator('tbody tr')).toHaveCount(1);
+  await expect(detail.locator('tbody')).toContainText('Guest unavailable 10');
+  object.json = { ...body, entries: entries.slice(0, 10) };
+  await detail.getByRole('button', { name: 'Refresh' }).click();
+  await expect(detail).toContainText('This occurrence is no longer available');
+  await expect(detail.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+  await page.goBack();
+  await expect(status).toHaveValue('active');
+  await expect(severity).toHaveValue('critical');
+  await expect(search).toHaveValue('OLD-name');
+  await expect(panel.getByLabel('Rows')).toHaveValue('10');
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await expect(panel.locator('tbody')).toContainText('Guest unavailable 10');
+  await panel.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(search).toHaveValue('');
+  await expect(status).toHaveValue('');
+  await expect(severity).toHaveValue('');
+  await expect(panel.getByTitle('Previous', { exact: true })).toBeDisabled();
+  fleet.status = 503;
+  await panel.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel).toContainText('showing last known data; refresh failed.');
+  await expect(panel).not.toContainText('No recorded alarms');
+});
+
+test('fleet history opens the recovered host occurrence even after the rule fires again', async ({ page }) => {
+  await loginAsAdmin(page);
+  const [host] = await (await page.request.get('/api/hosts')).json();
+  const active = { id: 'new', host_id: host.id, target: host.id, metric: 'host.cpu_percent', name: 'CPU pressure',
+    message: host.id + ': host.cpu_percent 92%', severity: 'warning', fired_at: '2026-05-01T10:00:00Z' };
+  const ended = { ...active, id: 'first', fired_at: '2026-05-01T09:00:00Z', ack_by: 'On duty',
+    ack_at: '2026-05-01T09:30:00Z', ended_at: '2026-05-01T09:50:00Z', end_reason: 'recovered' };
+  const body = { entries: [active, ended], evaluated_at: active.fired_at };
+  await mockGet(page, '**/api/alarms/episodes?scope=fleet', body);
+  await mockGet(page, '**/api/alarms/episodes?host_id=*', body);
+  await page.goto('/alarms');
+  const panel = page.getByRole('region', { name: 'Fleet alarms' });
+  for (const filter of ['pending', 'acknowledged', 'ended']) {
+    await panel.getByLabel('Alarm status').selectOption(filter);
+    await expect(panel.locator('tbody tr')).toHaveCount(1);
+    await expect(panel.locator('tbody')).toContainText(filter === 'pending' ? 'Pending' : 'On duty');
+  }
+  await panel.getByRole('link', { name: 'CPU pressure' }).click();
+  const detail = page.getByRole('region', { name: 'Alarm history' });
+  await expect(detail.locator('tbody')).toContainText('Recovered');
+  await expect(detail.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+  await detail.getByRole('button', { name: 'Show all alarms for this object' }).click();
+  await expect(detail.locator('tbody tr')).toHaveCount(2);
 });

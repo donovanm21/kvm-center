@@ -30,6 +30,7 @@ const VMDetail = lazy(() => import('./pages/VMDetail').then((m) => ({ default: m
 const HostDetail = lazy(() => import('./pages/HostDetail').then((m) => ({ default: m.HostDetail })));
 const Deployment = lazy(() => import('./pages/Deployment').then((m) => ({ default: m.Deployment })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const FleetAlarms = lazy(() => import('./pages/FleetAlarms').then((m) => ({ default: m.FleetAlarms })));
 const SystemHealth = lazy(() => import('./pages/SystemHealth').then((m) => ({ default: m.SystemHealth })));
 const Docs = lazy(() => import('./pages/Docs').then((m) => ({ default: m.Docs })));
 
@@ -138,6 +139,7 @@ function Shell() {
             <Route path="/hosts/:id/:tab" element={<PerItem param="id" page={HostDetail} />} />
             <Route path="/storage" element={<Storage />} />
             <Route path="/snapshots/*" element={<Snapshots />} />
+            <Route path="/alarms" element={<FleetAlarms />} />
             <Route path="/migrations" element={<Migrations />} />
             <Route path="/kvm-tools" element={<KVMTools />} />
             <Route path="/deployment" element={<Deployment />} />
