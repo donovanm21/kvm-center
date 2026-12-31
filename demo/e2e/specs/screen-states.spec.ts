@@ -65,19 +65,29 @@ test('Escape closes only the topmost dialog, and folders can be opened with the 
   });
   await mockGet(page, '**/api/storage', [{ host_id: 'fixture-a', name: 'pool', path: '/pool', pool_type: 'dir', state: 'running', capacity_gb: 100, allocation_gb: 10, available_gb: 90 }]);
   await page.goto('/storage');
-  await page.getByRole('button', { name: /Browse/ }).first().click();
+  const browse = page.getByRole('button', { name: /Browse/ }).first();
+  await browse.press('Enter');
   const files = page.getByRole('dialog', { name: /^fixture-a — / });
   await files.getByRole('button', { name: /iso$/ }).focus();
   await page.keyboard.press('Enter');
   await expect(files.getByText('a.iso')).toBeVisible();
-  await files.getByRole('button', { name: 'Delete' }).click();
+  const remove = files.getByRole('button', { name: 'Delete' });
+  await remove.press('Enter');
   const confirm = page.getByRole('dialog', { name: 'Delete file?' });
   await expect(confirm).toBeVisible();
+  const submit = confirm.getByRole('button', { name: 'Delete' });
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(submit).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
   await expect(files).toBeVisible();
+  await expect(remove).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(files).toHaveCount(0);
+  await expect(browse).toBeFocused();
 });
 
 test('Recent Tasks stay when a refresh fails', async ({ page }) => {
@@ -184,6 +194,20 @@ test('no feature switch can be used before the switches are known', async ({ pag
   });
   await page.getByRole('checkbox', { name: 'Create VMs' }).evaluate((el: HTMLInputElement) => el.click());
   await expect.poll(() => sent).toEqual([{ disable_console: true, disable_vm_create: true }]);
+});
+
+test('the maintenance dialog restores focus on Cancel and can be reopened', async ({ page }) => {
+  await inventory(page);
+  await page.goto('/hosts/fixture-a');
+  const enter = page.getByRole('button', { name: 'Enter maintenance', exact: true });
+  for (const key of ['Enter', 'Escape']) {
+    await enter.press('Enter');
+    const dialog = page.getByRole('dialog', { name: /Enter maintenance/ });
+    await expect(dialog.getByRole('textbox', { name: 'Reason' })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Cancel' }).press(key);
+    await expect(dialog).toHaveCount(0);
+    await expect(enter).toBeFocused();
+  }
 });
 
 test('a host cannot be drained while VM migrations are turned off', async ({ page }) => {
