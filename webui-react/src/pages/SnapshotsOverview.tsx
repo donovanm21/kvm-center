@@ -11,6 +11,7 @@ import {
   useSnapshots,
 } from '@/hooks/useSnapshots';
 import { snapshotNameSchema } from '@/forms/schemas';
+import { useVMReports } from '@/hooks/useVMReports';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures } from '@/hooks/useInventory';
 import type { VM } from '@/types';
@@ -148,6 +149,8 @@ function TreeRow({ vm, active }: { vm: VM; active: boolean }) {
 }
 
 function SnapshotDetail({ vm }: { vm: VM }) {
+  const { reportsFor } = useVMReports();
+  const hasPeer = reportsFor(vm).length > 0;
   const snaps = useSnapshots(vm.host_id, vm.name);
   const { hasPerm } = useAuth();
   const features = useFeatures();
@@ -220,6 +223,7 @@ function SnapshotDetail({ vm }: { vm: VM }) {
         </div>
       </div>
 
+      {hasPeer && <p role="status" style={{ paddingInline: 18 }}>Revert is disabled because multiple hosts list this UUID. Open the VM view to compare their reports.</p>}
       {snaps.isLoading && <div style={{ padding: 18, fontSize: 12, color: 'var(--text-muted)' }}>Loading snapshots…</div>}
       {snaps.error && (
         <div style={{ padding: 18, fontSize: 12, color: '#F85149' }}>
@@ -258,7 +262,7 @@ function SnapshotDetail({ vm }: { vm: VM }) {
                 <td><span className={`state-pill ${s.state === 'running' ? 'running' : 'stopped'}`}>{s.state}</span></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
                 <td>
-                  <SnapshotActions vm={vm} snapshot={s} disabledReason={hasPermSnap ? undefined : 'Snapshots disabled or missing permission'} />
+                  <SnapshotActions vm={vm} snapshot={s} hasPeer={hasPeer} disabledReason={hasPermSnap ? undefined : 'Snapshots disabled or missing permission'} />
                 </td>
               </tr>
             ))}

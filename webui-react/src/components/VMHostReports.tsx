@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 
-import { hasOnlinePeer, type VMReport } from '@/hooks/useVMReports';
+import type { VMReport } from '@/hooks/useVMReports';
 import type { VM } from '@/types';
 import { StatePill } from './StatePill';
 import './VMHostReports.css';
@@ -24,7 +24,7 @@ export function VMHostReports({ vm, reports, refresh, refreshing, mobile }: Prop
         </button>
       </div>
       <p>
-        {hasOnlinePeer(vm, reports) && !mobile && 'Start and Resume are disabled while another online host reports this VM. '}
+        {!mobile && 'Start, Resume, Power Cycle and snapshot revert are disabled until only one host lists this UUID. '}
         Verify the disks and migration history before powering on a copy.
         {reports.some(r => r.host?.status !== 'online') && ' An unreachable host may still be running the VM.'}
         {!mobile && <> <Link to={`/migrations?vm_uuid=${encodeURIComponent(vm.uuid)}`}>Migration history</Link></>}

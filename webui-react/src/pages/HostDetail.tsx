@@ -1,4 +1,4 @@
-import { hasOnlinePeer, useVMReports, type VMReport } from '@/hooks/useVMReports';
+import { useVMReports, type VMReport } from '@/hooks/useVMReports';
 import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
 import { InventoryStatus } from '@/components/InventoryStatus';
@@ -773,7 +773,7 @@ function HostVMRow({
       </td>
       <td>
         <div style={{ display: 'flex', gap: 4 }}>
-          <IconAction title={paused ? 'Resume' : 'Start'} tone="primary" disabled={!(stopped || paused) || !canLife || hasOnlinePeer(vm, reports)} onClick={run('START')} icon="▶" />
+          <IconAction title={paused ? 'Resume' : 'Start'} tone="primary" disabled={!(stopped || paused) || !canLife || reports.length > 0} onClick={run('START')} icon="▶" />
           <IconAction title="Shutdown" tone="warn"    disabled={!running || !canLife} onClick={run('STOP')}    icon="■" />
           <IconAction title="Restart"  tone="ghost"   disabled={!running || !canLife} onClick={run('RESTART')} icon="↺" />
           <IconAction title="Take snapshot" tone="ghost" disabled={!canSnap || !running} onClick={() => setSnapOpen(true)} icon="📷" />

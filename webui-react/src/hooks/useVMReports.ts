@@ -43,9 +43,3 @@ export function useVMReports() {
 
   return { vms, hosts: visibleHosts, reportsFor, refresh, refreshing: vms.isFetching || (canViewHosts && hosts.isFetching) };
 }
-
-// Host status already incorporates the server's freshness window. The server
-// still checks at dispatch, including for callers without host visibility.
-export function hasOnlinePeer(vm: VM, reports: VMReport[]) {
-  return reports.some(r => r.vm.host_id !== vm.host_id && r.host?.status === 'online');
-}
