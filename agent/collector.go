@@ -130,9 +130,13 @@ func domStats(ctx context.Context, args ...string) (map[string]map[string]string
 	if err != nil {
 		return nil, err
 	}
+	return parseDomStats(string(out)), nil
+}
+
+func parseDomStats(out string) map[string]map[string]string {
 	all := make(map[string]map[string]string)
 	var vm map[string]string
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		if name, ok := strings.CutPrefix(line, "Domain: '"); ok {
 			vm = make(map[string]string)
 			all[strings.TrimSuffix(name, "'")] = vm
@@ -140,7 +144,7 @@ func domStats(ctx context.Context, args ...string) (map[string]map[string]string
 			vm[key] = value
 		}
 	}
-	return all, nil
+	return all
 }
 
 // ─── Host metrics ────────────────────────────────────────────────────────────
@@ -500,11 +504,9 @@ func listVMs() ([]models.VM, error) {
 	}
 	seen := make(map[string]struct{})
 	for _, vm := range vms {
-		seen[vm.Name] = struct{}{}
+		seen[vm.UUID] = struct{}{}
 	}
-	// Drop cpu.time baselines for VMs no longer present (deleted or
-	// renamed). Stop transitions are handled per-VM in buildVM; this
-	// catches the undefine path.
+	// Drop cpu.time baselines for deleted VMs. buildVM handles stops.
 	sweepVMCPU(seen)
 	lastVMs.Store(&vms)
 	return vms, nil
@@ -751,9 +753,9 @@ func buildVM(name string) (models.VM, error) {
 	// phantom load. forgetVMCPU drops any stale baseline so the
 	// next start compares cleanly.
 	if vm.State == models.VMRunning {
-		vm.CPUUsage = vmCPUUsage(ctx, ref, name, vm.CPUCount)
+		vm.CPUUsage = vmCPUUsage(ctx, vm.UUID, name, vm.CPUCount)
 	} else {
-		forgetVMCPU(name)
+		forgetVMCPU(vm.UUID)
 	}
 
 	if asked && ctx.Err() != nil {
@@ -987,27 +989,33 @@ func balloonUsedMB(stats map[string]uint64) (uint64, bool) {
 // vmCPUUsage calculates CPU % by comparing domstats cpu.time readings.
 // Callers must only invoke on running VMs — stopped domains leak a
 // stale prevVMCPU entry that would underflow on the next start.
-func vmCPUUsage(ctx context.Context, ref, name string, cpuCount int) float64 {
-	stats, err := domStats(ctx, "--cpu-total", "--nowait", ref)
+func vmCPUUsage(ctx context.Context, uuid, name string, cpuCount int) float64 {
+	if !commandUUIDPattern.MatchString(uuid) {
+		return 0
+	}
+	stats, err := domStats(ctx, "--cpu-total", "--nowait", uuid)
 	if err != nil {
 		return 0
 	}
-	return cpuPercent(name, stats[name]["cpu.time"], cpuCount)
+	return cpuPercent(uuid, stats[name]["cpu.time"], cpuCount)
 }
 
 // cpuPercent compares a cpu.time with the one before it.
-func cpuPercent(name, cpuTime string, cpuCount int) float64 {
-	cpuNs, _ := strconv.ParseUint(cpuTime, 10, 64)
+func cpuPercent(uuid, cpuTime string, cpuCount int) float64 {
+	cpuNs, err := strconv.ParseUint(cpuTime, 10, 64)
+	if err != nil {
+		return 0
+	}
 	now := time.Now()
 	prevVMCPUMu.Lock()
-	prev, hasPrev := prevVMCPU[name]
+	prev, hasPrev := prevVMCPU[uuid]
 	// Counter went backwards — VM was restarted and cpu.time reset.
 	// Drop the stale baseline; uint64 subtraction would wrap to a
 	// huge positive number and render as a bogus percentage.
 	if hasPrev && cpuNs < prev.cpuNs {
 		hasPrev = false
 	}
-	prevVMCPU[name] = struct {
+	prevVMCPU[uuid] = struct {
 		cpuNs uint64
 		ts    time.Time
 	}{cpuNs, now}
@@ -1029,20 +1037,20 @@ func cpuPercent(name, cpuTime string, cpuCount int) float64 {
 // forgetVMCPU drops the cached cpu.time baseline for a VM. Called
 // when a VM transitions away from running so the next start doesn't
 // compare against a stale counter.
-func forgetVMCPU(name string) {
+func forgetVMCPU(uuid string) {
 	prevVMCPUMu.Lock()
-	delete(prevVMCPU, name)
+	delete(prevVMCPU, uuid)
 	prevVMCPUMu.Unlock()
 }
 
-// sweepVMCPU evicts baselines for names no longer present in the
-// running-VM set. Called from the telemetry tick so dead/renamed
+// sweepVMCPU evicts baselines for UUIDs no longer present in the
+// running-VM set. Called from the telemetry tick so deleted
 // domains clean up without a dedicated goroutine.
 func sweepVMCPU(running map[string]struct{}) {
 	prevVMCPUMu.Lock()
-	for name := range prevVMCPU {
-		if _, ok := running[name]; !ok {
-			delete(prevVMCPU, name)
+	for uuid := range prevVMCPU {
+		if _, ok := running[uuid]; !ok {
+			delete(prevVMCPU, uuid)
 		}
 	}
 	prevVMCPUMu.Unlock()

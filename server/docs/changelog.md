@@ -42,6 +42,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Live CPU and memory charts skip readings when a VM name changes ownership. A replacement VM starts with a fresh CPU baseline.
 - Following a task link now shows a loading message and moves focus into the destination while the VM or host page loads.
 - Following a VM or host link from Recent Tasks or task history moves keyboard focus to the selected page. Press Tab to reach its first control.
 - Keyboard focus enters dialogs, stays inside the top dialog when tabbing and returns to the opening control on dismissal, including nested confirmations.
