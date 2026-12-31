@@ -103,6 +103,15 @@ func (s *Store) startMigration(rec *models.MigrationRecord) error {
 			return fmt.Errorf("a migration is already in progress %s (vm=%s, phase=%s) — wait for it to finish before starting another", where, m.VMName, m.Phase)
 		}
 	}
+	// Capture name-only requests before the source loses the VM.
+	if rec.VMUUID == "" && rec.VMName != "" {
+		for _, vm := range s.vms[rec.SourceHost] {
+			if vm != nil && vm.Name == rec.VMName {
+				rec.VMUUID = vm.UUID
+				break
+			}
+		}
+	}
 	s.addMigrationLocked(rec)
 	s.mu.Unlock()
 	s.hub.Publish(EventMigration, map[string]any{"id": rec.ID, "status": rec.Status})

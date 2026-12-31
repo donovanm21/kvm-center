@@ -1029,6 +1029,7 @@ var AllPermissions = []string{
 
 // MigrationRecord is one completed or failed migration, persisted in the server store.
 type MigrationRecord struct {
+	VMUUID      string `json:"vm_uuid,omitempty" bson:"vm_uuid,omitempty"`
 	ID          string `json:"id"`
 	VMName      string `json:"vm_name"`
 	SourceHost  string `json:"source_host"`

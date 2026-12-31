@@ -290,6 +290,7 @@ func drainOneVM(ctx context.Context, store *Store, sourceID string, vm *models.V
 	rec := &models.MigrationRecord{
 		ID:         fmt.Sprintf("drain-%s-%d", vm.Name, time.Now().UnixNano()),
 		VMName:     vm.Name,
+		VMUUID:     vm.UUID,
 		SourceHost: sourceID,
 		DestHost:   dest.ID,
 		Mode:       mode,

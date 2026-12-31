@@ -382,6 +382,7 @@ func (s *Store) load() {
 			s.hostOnlinePrev[id] = h.Status == models.HostOnline
 		}
 	}
+	s.inventoryReceived = nil
 	if d.VMs != nil {
 		s.vms = d.VMs
 		for _, vms := range s.vms {

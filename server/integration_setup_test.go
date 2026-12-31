@@ -90,6 +90,8 @@ func TestIntegration_SetupComplete_RequiresAdmin(t *testing.T) {
 func TestIntegration_Reconciler_MarksCompletedWhenVMOnDest(t *testing.T) {
 	h := newIntegrationHarness(t)
 
+	begun := time.Now()
+	h.Store.ApplyTelemetry(&models.TelemetryPayload{HostID: "hv01", Timestamp: time.Now()})
 	// VM currently running on the destination (what the source agent
 	// would have moved it to).
 	h.Store.ApplyTelemetry(&models.TelemetryPayload{
@@ -102,6 +104,7 @@ func TestIntegration_Reconciler_MarksCompletedWhenVMOnDest(t *testing.T) {
 
 	h.Store.AddMigration(&models.MigrationRecord{
 		ID:         "mig-stuck-1",
+		VMUUID:     "u-1",
 		VMName:     "migrated-vm",
 		SourceHost: "hv01",
 		DestHost:   "hv02",
@@ -112,7 +115,7 @@ func TestIntegration_Reconciler_MarksCompletedWhenVMOnDest(t *testing.T) {
 	// Skip the 60-s grace by calling the same finalization code the
 	// reconciler would reach once it sees the VM on the destination.
 	rec := h.Store.GetMigrations()[0]
-	if !vmHasArrived(h.Store, rec.VMName, rec.DestHost) {
+	if !h.Store.migrationArrived(rec, begun) {
 		t.Fatal("precondition: vm not reported on destination")
 	}
 	finalizeMigration(h.Store, rec, "complete", "reconciled in test")
