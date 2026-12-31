@@ -730,7 +730,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 		// restore a running guest. Keep shutdown available for recovery.
 		switch action {
 		case "START", "POWER_CYCLE", "REVERT_SNAPSHOT":
-			if store.reportedOnAnotherHost(req, time.Now()) {
+			if peer := store.peerVMReport(req, time.Now()); peer != peerAbsent {
 				if replay {
 					// The original attempt may already have reached the agent.
 					auditOutcome, auditMessage = "pending", "command outcome pending"
@@ -738,6 +738,10 @@ func handleCommand(store *Store) http.HandlerFunc {
 						"request_id": req.RequestID, "status": "pending",
 						"message": "Command outcome is pending. Check task status before retrying.",
 					})
+					return
+				}
+				if peer == peerUnconfirmed {
+					refuse("VM UUID conflict across multiple hosts. An offline host may still be running this VM. Verify ownership independently and restore reporting to confirm the duplicate is gone before retrying.")
 					return
 				}
 				refuse("VM UUID conflict across multiple hosts. Check migration history and verify which copy to keep. Wait for inventory to refresh before retrying.")
