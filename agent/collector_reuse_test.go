@@ -21,7 +21,7 @@ func TestBusyInventoryNameReuse(t *testing.T) {
 "domstats --cpu-total --nowait 22222222-2222-4222-8222-222222222222"|"domstats --cpu-total --nowait 11111111-1111-4111-8111-111111111111") printf "Domain: 'web'\n  cpu.time=123456\n" ;;
 `)
 	prior := lastVMs.Swap(&[]models.VM{{Name: "web", UUID: old, MemUsageMB: 96, AllDisks: []models.VMDisk{
-		{Target: "vda", Path: "/old.qcow2", CapacityGB: 80, AllocGB: 50},
+		{Target: "vda", SourcePool: "offline", SourceVolume: "web.qcow2", Path: "/old.qcow2", CapacityGB: 80, AllocGB: 50},
 		{Target: "vdb", Path: "/shared.qcow2", CapacityGB: 40, AllocGB: 10},
 	}}})
 	defer lastVMs.Store(prior)

@@ -462,6 +462,10 @@ type GuestFS struct {
 
 // VMDisk is one disk attached to a VM (from virsh dumpxml).
 type VMDisk struct {
+	// Agent-only identity for cached paths when a libvirt pool is offline.
+	SourcePool   string `json:"-" bson:"-"`
+	SourceVolume string `json:"-" bson:"-"`
+
 	Target     string  `json:"target"`    // "vda", "sda"
 	Device     string  `json:"device"`    // "disk", "cdrom"
 	DiskType   string  `json:"disk_type"` // "qcow2", "raw"
