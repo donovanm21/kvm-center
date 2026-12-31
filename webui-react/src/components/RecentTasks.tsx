@@ -94,6 +94,7 @@ export function RecentTasks() {
   const [collapsed, setCollapsed] = useState(true);
   const [openTask, setOpenTask] = useState<TaskEntry | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<TaskEntry | null>(null);
+  const headerRef = useRef<HTMLButtonElement>(null);
   const paneRef = useRef<HTMLElement | null>(null);
 
   const cancelMut = useMutation({
@@ -138,6 +139,7 @@ export function RecentTasks() {
   }, [collapsed, dialogOpen]);
 
   const entries = data?.entries ?? [];
+  const visibleEntries = entries.slice(0, 8);
   const inventory = useTaskInventory(!collapsed && entries.length > 0);
   const leavePane = () => {
     setOpenTask(null);
@@ -157,6 +159,7 @@ export function RecentTasks() {
       >
         <button
           type="button"
+          ref={headerRef}
           className="recent-tasks-header"
           onClick={() => setCollapsed((v) => !v)}
           aria-expanded={!collapsed}
@@ -169,7 +172,7 @@ export function RecentTasks() {
         </button>
         {!collapsed && (
           <ul className="recent-tasks-list">
-            {entries.slice(0, 8).map((e) => (
+            {visibleEntries.map((e) => (
               <li
                 key={e.request_id}
                 className={'recent-task-row ' + outcomeClass(e.outcome)}
@@ -257,7 +260,13 @@ export function RecentTasks() {
         </Modal>
       )}
       {shownTask && <TaskDetails shownTask={shownTask} inventory={inventory}
-        onNavigate={leavePane} onClose={() => setOpenTask(null)} />}
+        onNavigate={leavePane} onClose={() => {
+          setOpenTask(null);
+          // A poll can push the opener out of the eight visible rows.
+          if (!visibleEntries.some(e => e.request_id === shownTask.request_id)) {
+            headerRef.current?.focus();
+          }
+        }} />}
     </>
   );
 }

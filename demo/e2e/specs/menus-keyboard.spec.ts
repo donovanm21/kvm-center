@@ -69,3 +69,27 @@ test('a table can be sorted with the keyboard', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(name).toHaveAttribute('aria-sort', 'ascending');
 });
+
+test('Recent Tasks restores focus to its header when the opening task rolls off the list', async ({ page }) => {
+  await page.clock.install();
+  await loginAsAdmin(page);
+  const task = { request_id: 'first', action: 'START', host_id: 'host.fixture', submitted_at: '2026-01-02T03:04:05Z', outcome: 'success' };
+  const tasks = await mockGet(page, '**/api/tasks/recent?*', { entries: [task], count: 1 });
+  await page.goto('/');
+  const header = page.getByRole('button', { name: /^Recent Tasks/ });
+  await header.press('Enter');
+  const row = page.locator('.task-action').filter({ hasText: 'START' });
+  await row.press('Enter');
+  const details = page.getByRole('dialog', { name: 'Task first', exact: true });
+  await expect(details).toBeVisible();
+  const newer = Array.from({ length: 8 }, (_, i) => ({ ...task, request_id: 'next-' + i, action: 'STOP' }));
+  tasks.json = { entries: [...newer, task], count: 9 };
+  await page.clock.fastForward(6000);
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('.task-action')).toHaveCount(8);
+  await details.getByRole('button', { name: 'Close', exact: true }).press('Escape');
+  await expect(details).toHaveCount(0);
+  await expect(header).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.task-action').first()).toBeFocused();
+});
