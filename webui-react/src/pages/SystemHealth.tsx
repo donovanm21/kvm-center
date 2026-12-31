@@ -1,3 +1,4 @@
+import { AgentRevision } from '@/components/AgentRevision';
 import { useQuery } from '@tanstack/react-query';
 import type { CSSProperties } from 'react';
 import { apiGet } from '@/api/client';
@@ -26,6 +27,7 @@ interface HostBrief {
   id: string;
   status: string;
   agent_version?: string;
+  agent_revision?: string;
   cpu_pct: number;
   mem_pct: number;
   vm_count: number;
@@ -187,7 +189,7 @@ export function SystemHealth() {
               <tr>
                 <th>Host</th>
                 <th>Status</th>
-                <th>Agent</th>
+                <th>Last reported agent</th>
                 <th>CPU</th>
                 <th>Memory</th>
                 <th>Storage</th>
@@ -199,9 +201,12 @@ export function SystemHealth() {
                 <tr key={hb.id}>
                   <td data-label="Host">{hb.id}{hb.maintenance && <span style={{ marginLeft: 6, color: C.amber }}>⚑ maint</span>}</td>
                   <td data-label="Status"><StatusChip label={hb.status} ok={hb.status === 'online'} /></td>
-                  <td data-label="Agent">
+                  <td data-label="Last reported agent">
                     {hb.agent_version || <span style={{ color: 'var(--text-muted)' }}>—</span>}
                     {hb.outdated && <span style={{ marginLeft: 6, color: C.amber }}>⚠ outdated</span>}
+                    <div style={{ fontSize: 12, marginTop: 3 }}>
+                      <AgentRevision revision={hb.agent_revision} />
+                    </div>
                   </td>
                   <td data-label="CPU"><Bar pct={hb.cpu_pct} /></td>
                   <td data-label="Memory"><Bar pct={hb.mem_pct} /></td>

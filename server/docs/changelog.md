@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- Host details and System Health show the last reported agent version and source revision. Expand the short revision to compare full commits during a rolling upgrade. Older or unstamped agents show “Revision unavailable”.
 - VM details on desktop and mobile now show when several hosts report the same UUID. Compare names, states and last contact before acting. On desktop, open migration history for that exact UUID. Start, Resume, Power Cycle and snapshot revert stay disabled while multiple hosts list the VM, even if one goes offline.
 - Inventory reveals the selected VM under its host and keeps the current tab when you switch between VMs or between hosts.
 - Custom roles can view fleet alarms and acknowledge individual occurrences without user administration access. Check recovery compatibility before minting tokens with these new scopes.

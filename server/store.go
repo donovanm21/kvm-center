@@ -470,6 +470,8 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 	host.KernelVer = p.KernelVer
 	host.LibvirtVer = p.LibvirtVer
 	host.AgentVersion = p.AgentVersion
+	// A rollback to an older agent must clear the previous build's stamp.
+	host.AgentRevision = models.AgentBuildRevision(p.AgentRevision)
 	host.CPUUsage = p.CPUUsage
 	host.CPUCount = p.CPUCount
 	host.MemUsage = p.MemUsage

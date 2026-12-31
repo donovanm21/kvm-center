@@ -1,3 +1,4 @@
+import { AgentRevision } from '@/components/AgentRevision';
 import { useVMReports, type VMReport } from '@/hooks/useVMReports';
 import { ObjectAlarms } from '@/components/ObjectAlarms';
 import { ObjectTasks } from '@/components/ObjectTasks';
@@ -637,6 +638,10 @@ function SummaryTab({ host }: { host: Host }) {
           <Meta label="Uptime" value={host.uptime || '—'} />
           <Meta label="Agent port" value={`${host.agent_port || 8081}`} />
           <Meta label="Last seen" value={relTime(host.last_seen)} />
+        </div>
+        <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13 }}>
+          <span>Last reported agent <strong>{host.agent_version || 'Unknown'}</strong></span>
+          <AgentRevision revision={host.agent_revision} />
         </div>
         {host.status !== 'online' && hostVMs.length > 0 && (
           <div

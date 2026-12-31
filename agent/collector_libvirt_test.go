@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,5 +53,27 @@ func TestReportsWhenLibvirtDoesNotAnswer(t *testing.T) {
 				t.Errorf("reported %+v", p.VMs[0])
 			}
 		})
+	}
+}
+
+func TestTelemetryAgentRevisionWithoutLibvirt(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	original := GitSHA
+	t.Cleanup(func() { GitSHA = original })
+	rev := strings.Repeat("0123456789", 4)
+	for _, stamp := range []string{rev, "dev", rev + "-dirty"} {
+		GitSHA = stamp
+		body, err := json.Marshal(CollectTelemetry(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report map[string]any
+		if err := json.Unmarshal(body, &report); err != nil {
+			t.Fatal(err)
+		}
+		got, present := report["agent_revision"]
+		if present != (stamp == rev) || (present && got != rev) {
+			t.Errorf("build %q reported revision %v", stamp, got)
+		}
 	}
 }

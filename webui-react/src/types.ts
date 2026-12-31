@@ -28,6 +28,8 @@ export interface Host {
   os?: string;
   kernel_ver?: string;
   libvirt_ver?: string;
+  agent_version?: string;
+  agent_revision?: string;
   uptime?: string;
   cpu_model?: string;
   sockets?: number;
