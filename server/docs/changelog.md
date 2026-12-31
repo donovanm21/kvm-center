@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- Custom roles can view fleet alarms and acknowledge individual occurrences without user administration access. Check recovery compatibility before minting tokens with these new scopes.
 - Administrators can search Fleet Alarms, filter by status and severity, and open the exact occurrence on a host or VM. Back restores the filtered list.
 - Hosts and VMs now have an Alarms tab for administrators to acknowledge active alarms and review recent recoveries. A replacement VM with the same name starts its own alarm period.
 - Task details now show when progress was reported. Users with audit access can see events for the same request, including cancellations and manual resolutions.

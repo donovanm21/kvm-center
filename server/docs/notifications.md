@@ -19,10 +19,17 @@ that occurrence on the host or VM. Back restores the filters and page.
 Objects outside your visible inventory have no link. If the occurrence
 expires, the link cannot acknowledge a replacement.
 
-You can also open a host or VM and select **Alarms**. This requires `user.manage`, the same
-permission used to read alarm definitions. Host history includes storage pools.
+With `alarm.view`, you can read all fleet alarms, including target identities
+and operator names. To acknowledge an occurrence, you also need
+`alarm.acknowledge`. You can work directly in **Fleet Alarms** without inventory
+access. With the corresponding inventory permissions you can also open a
+host or VM and select **Alarms**. Host history includes storage pools.
 VM history follows the recorded UUID across hosts. A replacement VM starts a
 new alarm period even if it reuses the old name.
+
+Existing user managers retain access. Reading or changing alarm definitions
+still requires `user.manage`. See [Authentication](/docs/authentication) for
+token scope and rollback guidance.
 
 Choose **Needs acknowledgment** to see alarms awaiting attention.
 **Acknowledge** records who took responsibility for that occurrence and when.

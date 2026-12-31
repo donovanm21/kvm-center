@@ -141,6 +141,12 @@ func effectivePermissions(s *Store, u *models.User) map[string]bool {
 			}
 		}
 	}
+	// Existing user managers retain alarm access and can mint narrower
+	// alarm-only tokens without giving the token administrative rights.
+	if perms[models.PermUserManage] {
+		perms[models.PermAlarmView] = true
+		perms[models.PermAlarmAcknowledge] = true
+	}
 	return perms
 }
 

@@ -26,5 +26,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { id: 'storage.delete',  label: 'storage.delete' },
   { id: 'user.manage',     label: 'user.manage' },
   { id: 'tls.manage',      label: 'tls.manage' },
+  { id: 'alarm.view', label: 'alarm.view', hint: 'read fleet alarms, including targets and who acknowledged them' },
+  { id: 'alarm.acknowledge', label: 'alarm.acknowledge', hint: 'acknowledge one occurrence, requires alarm.view' },
   { id: 'audit.view',      label: 'audit.view' },
 ];

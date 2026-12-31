@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { PERMISSIONS } from '@/api/permissions';
 import { Modal } from '@/components/Modal';
 import { CheckList, ErrorBanner, Field, TextArea, TextInput } from '@/components/FormBits';
 import { useConfirm } from '@/hooks/useConfirm';
@@ -130,7 +131,7 @@ function RoleFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
   const permItems = (roles.data?.permissions ?? []).map((p) => ({
     id: p,
     label: p,
-    hint: p === 'admin' ? 'wildcard — grants everything' : undefined,
+    hint: PERMISSIONS.find(item => item.id === p)?.hint,
   }));
 
   return (

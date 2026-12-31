@@ -1012,6 +1012,9 @@ const (
 	PermUserManage    = "user.manage" // create/update/disable users, groups, roles
 	PermTLSManage     = "tls.manage"  // upload / regenerate / download server TLS cert
 	PermAuditView     = "audit.view"  // read the audit log
+
+	PermAlarmView        = "alarm.view"        // fleet and object alarm history
+	PermAlarmAcknowledge = "alarm.acknowledge" // also requires alarm.view
 )
 
 // AllPermissions is the full list used for UI dropdowns and role editing.
@@ -1021,7 +1024,7 @@ var AllPermissions = []string{
 	PermVMMigrate, PermVMSnapshot, PermVMConsole, PermVMEdit,
 	PermHostView, PermHostManage,
 	PermStorageView, PermStorageUpload, PermStorageDelete,
-	PermUserManage, PermTLSManage, PermAuditView,
+	PermUserManage, PermTLSManage, PermAuditView, PermAlarmView, PermAlarmAcknowledge,
 }
 
 // MigrationRecord is one completed or failed migration, persisted in the server store.

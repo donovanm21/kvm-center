@@ -1,14 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
-import { apiGet } from '@/api/client';
 import { InventoryStatus } from '@/components/InventoryStatus';
-import { AlarmTable, when, type Episode, type History } from '@/components/ObjectAlarms';
+import { AlarmTable, useAlarmHistory, when, type Episode } from '@/components/ObjectAlarms';
 import { PAGE_SIZE_OPTIONS, PaginationBar, usePagination, type PageSize } from '@/components/Pagination';
 import { useTaskInventory } from '@/components/TaskTarget';
 import { useAuth } from '@/hooks/useAuth';
-import { qk } from '@/queryKeys';
 
 type View = {
   userID: string;
@@ -22,7 +19,7 @@ type View = {
 export function FleetAlarms() {
   const { user, hasPerm } = useAuth();
   const { key } = useLocation();
-  if (!user || !hasPerm('user.manage')) return <p role="status">Fleet alarms require user.manage permission.</p>;
+  if (!user || !hasPerm('alarm.view')) return <p role="status">Fleet alarms require alarm.view permission.</p>;
   return <FleetHistory key={JSON.stringify([user.id, key])} entryKey={key} userID={user.id} />;
 }
 
@@ -47,11 +44,7 @@ function FleetHistory({ userID, entryKey }: { userID: string; entryKey: string }
   const [search, setSearch] = useState(saved?.search ?? '');
   const [status, setStatus] = useState(saved?.status ?? '');
   const [severity, setSeverity] = useState(saved?.severity ?? '');
-  const history = useQuery({
-    queryKey: qk.alarms(userID, 'scope', 'fleet'),
-    queryFn: () => apiGet<History>('/api/alarms/episodes?scope=fleet'),
-    refetchInterval: 10_000,
-  });
+  const { history, ack, pendingAction } = useAlarmHistory(userID, 'scope', 'fleet');
   const data = history.data;
   const entries = data?.entries ?? [];
   const inventory = useTaskInventory(entries.length > 0);
@@ -84,6 +77,7 @@ function FleetHistory({ userID, entryKey }: { userID: string; entryKey: string }
     </>;
   }
 
+  if (data?.denied) return <p role="alert">Fleet alarm access denied.</p>;
   const ready = data?.evaluated_at && !history.isError && !data.evaluation_error;
   const pending = entries.filter(e => matchesStatus(e, 'pending'));
   return (
@@ -115,21 +109,22 @@ function FleetHistory({ userID, entryKey }: { userID: string; entryKey: string }
         </select>
         {(search || status || severity) && <button type="button" className="btn-secondary-sm"
           onClick={() => { setSearch(''); setStatus(''); setSeverity(''); pg.setPage(1); }}>Clear filters</button>}
-        <button type="button" className="btn-secondary-sm" disabled={history.isFetching}
-          onClick={() => void history.refetch()}>Refresh</button>
+        <button type="button" className="btn-secondary-sm" disabled={history.isFetching || ack.isPending}
+          onClick={() => { ack.reset(); void history.refetch(); }}>Refresh</button>
       </div>
       <InventoryStatus label="Fleet alarms" query={history} />
+      {ack.isError && <p role="alert">Acknowledgment failed. {ack.error.message}</p>}
       {data?.evaluation_error && <p role="alert">Evaluation suspended. {data.evaluation_error}</p>}
       {data && !data.evaluated_at && !history.isError && !data.evaluation_error &&
         <p role="status">Waiting for the next alarm evaluation.</p>}
       {ready && !matches.length && <p>{entries.length ? 'No alarms match these filters.' : 'No recorded alarms.'}</p>}
       {matches.length > 0 && <>
-        <AlarmTable entries={pg.items} title={title} pending={() => 'Pending'} />
+        <AlarmTable entries={pg.items} title={title} pending={pendingAction} />
         <PaginationBar pagination={pg} noun="alarms" />
       </>}
       <p style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>
         {data?.evaluated_at && <>Last evaluation {when(data.evaluated_at)}. </>}
-        Open an alarm to review or acknowledge it on the affected object.<br />
+        Linked alarms open the affected object. Acknowledgment keeps notifications enabled.<br />
         History resets on restart or restore. The server retains the latest 500 ended alarms across all objects.
       </p>
     </section>

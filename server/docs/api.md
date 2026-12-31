@@ -344,6 +344,18 @@ hosts would stop accepting commands. `?force=1` rotates anyway.
 ### `GET /api/migrations/grant-pubkey`
 Public. Returns the Ed25519 signer's public key as hex.
 
+## Alarm history
+
+`GET /api/alarms/episodes?scope=fleet` returns the active and most recent
+ended occurrences. Use `host_id` or `vm_uuid` instead of `scope` to limit
+the response to one object. Reads require `alarm.view`.
+
+`POST /api/alarms/episodes?host_id=<id>&acknowledge=<occurrence-id>` records
+the caller on one active occurrence. For a VM replace `host_id` with
+`vm_uuid`. Requires both `alarm.view` and `alarm.acknowledge`. A stale or
+already acknowledged occurrence returns 409. A fleet POST is invalid.
+Existing user managers and their `user.manage` tokens retain access.
+
 ## Tokens
 
 ### `GET /api/tokens` / `POST /api/tokens`

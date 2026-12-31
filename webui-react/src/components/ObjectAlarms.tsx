@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { apiGet, apiPost } from '@/api/client';
+import { ApiError, UnauthorizedError, apiGet, apiPost } from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { qk } from '@/queryKeys';
 import { InventoryStatus } from './InventoryStatus';
@@ -25,7 +25,7 @@ export type Episode = {
   ended_at?: string;
   end_reason?: string;
 };
-export type History = { entries: Episode[]; evaluated_at: string | null; evaluation_error?: string };
+type History = { denied?: boolean; entries: Episode[]; evaluated_at: string | null; evaluation_error?: string };
 
 export function when(at: string) {
   return <time dateTime={at}>{new Date(at).toLocaleString()}</time>;
@@ -53,9 +53,53 @@ function status(e: Episode) {
   return <span className={'tone-pill ' + tone}>{e.paused ? 'Evaluation paused' : 'Active'}</span>;
 }
 
+export function useAlarmHistory(userID: string, field: Scope['field'] | 'scope', target: string) {
+  const { hasPerm, refresh } = useAuth();
+  const client = useQueryClient();
+  const history = useQuery({
+    queryKey: qk.alarms(userID, field, target),
+    queryFn: async (): Promise<History> => {
+      try {
+        return await apiGet<History>('/api/alarms/episodes?' + new URLSearchParams({ [field]: target }));
+      } catch (err) {
+        // A permission change must replace cached rows, unlike a temporary outage.
+        if (err instanceof UnauthorizedError || (err instanceof ApiError && err.status === 403)) {
+          void refresh();
+          return { entries: [], evaluated_at: null, denied: true };
+        }
+        throw err;
+      }
+    },
+    refetchInterval: 10_000,
+  });
+  const ack = useMutation({
+    mutationFn: (e: Episode) => {
+      const params = new URLSearchParams();
+      if (e.host_id) params.set('host_id', e.host_id);
+      if (e.vm_uuid) params.set('vm_uuid', e.vm_uuid);
+      params.set('acknowledge', e.id);
+      return apiPost<Episode>('/api/alarms/episodes?' + params);
+    },
+    onSettled: async (_, err) => {
+      if (err instanceof ApiError && err.status === 403) await refresh();
+      await client.invalidateQueries({ queryKey: ['alarms', userID] });
+    },
+  });
+  function pendingAction(e: Episode) {
+    if (!hasPerm('alarm.acknowledge') || !!e.host_id === !!e.vm_uuid) return 'Pending';
+    return <>
+      {field === 'scope' && <>Pending<br /></>}
+      <button type="button" className="btn-secondary-sm" aria-description={e.name + ' · ' + e.target}
+        disabled={ack.isPending || history.isError || !!history.data?.evaluation_error || !history.data?.evaluated_at}
+        onClick={() => ack.mutate(e)}>Acknowledge</button>
+    </>;
+  }
+  return { history, ack, pendingAction };
+}
+
 export function ObjectAlarms(scope: Scope) {
   const { hasPerm, user } = useAuth();
-  if (!user || !hasPerm('user.manage')) return <p role="status">Alarm history requires user.manage permission.</p>;
+  if (!user || !hasPerm('alarm.view')) return <p role="status">Alarm history requires alarm.view permission.</p>;
   return <AlarmHistory key={JSON.stringify([user.id, scope])} {...scope} userID={user.id} />;
 }
 
@@ -63,21 +107,8 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
   const [params, setParams] = useSearchParams();
   const ids = params.getAll('occurrence');
   const focused = ids.length > 0;
-  const client = useQueryClient();
   const [filter, setFilter] = useState('');
-  const path = '/api/alarms/episodes?' + new URLSearchParams({ [field]: target });
-  const history = useQuery({
-    queryKey: qk.alarms(userID, field, target),
-    queryFn: () => apiGet<History>(path),
-    refetchInterval: 10_000,
-  });
-  const ack = useMutation({
-    mutationFn: (id: string) => apiPost<Episode>(path + '&acknowledge=' + encodeURIComponent(id)),
-    onSettled: async () => {
-      await client.invalidateQueries({ queryKey: qk.alarms(userID, 'scope', 'fleet') });
-      await history.refetch();
-    },
-  });
+  const { history, ack, pendingAction } = useAlarmHistory(userID, field, target);
   const rows = (history.data?.entries ?? []).filter(e => field === 'host_id'
     ? e.host_id === target : e.vm_uuid?.toLowerCase() === target.toLowerCase());
   const active = rows.filter(e => !e.ended_at);
@@ -88,6 +119,7 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
   const pg = usePagination(matches);
   const data = history.data;
   const unavailable = history.isError || !!data?.evaluation_error;
+  if (data?.denied) return <p role="alert">Alarm history access denied.</p>;
   return (
     <section className="panel" aria-label="Alarm history">
       <h2>Alarm history</h2>
@@ -113,11 +145,7 @@ function AlarmHistory({ field, target, userID }: Scope & { userID: string }) {
       {data?.evaluated_at && !unavailable && !matches.length &&
         <p>{focused ? 'This occurrence is no longer available for this object.' : rows.length ? 'No alarms match this filter.' : 'No recorded alarms for this object.'}</p>}
       {matches.length > 0 && <>
-        <AlarmTable entries={pg.items} title={e => e.name} pending={e => (
-          <button type="button" className="btn-secondary-sm"
-            disabled={ack.isPending || unavailable || !data?.evaluated_at}
-            onClick={() => ack.mutate(e.id)}>Acknowledge</button>
-        )} />
+        <AlarmTable entries={pg.items} title={e => e.name} pending={pendingAction} />
         <PaginationBar pagination={pg} noun="alarms" />
       </>}
       <p style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>

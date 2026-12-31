@@ -514,7 +514,7 @@ function Tabs({ id }: { id: string }) {
   const base = '/hosts/' + encodeURIComponent(id);
   return (
     <div style={tabBar}>
-      {detailTabs.filter(t => t.to !== 'alarms' || hasPerm('user.manage')).map((t) => (
+      {detailTabs.filter(t => t.to !== 'alarms' || hasPerm('alarm.view')).map((t) => (
         <NavLink
           key={t.to}
           to={t.to ? base + '/' + t.to : base}

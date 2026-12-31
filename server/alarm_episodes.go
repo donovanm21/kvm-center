@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"kvm-center/internal/models"
 )
 
 // Episodes share the evaluator's lifetime. Acknowledging one occurrence
@@ -96,7 +98,7 @@ func (s *Store) acknowledgeAlarm(object alarmObject, id, actor string) (alarmEpi
 }
 
 func alarmEpisodesRoute(s *Store) http.Handler {
-	return requirePerm(s, "user.manage", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		writeHistory := func(entries []alarmEpisode, at *time.Time) {
 			writeJSON(w, 200, map[string]any{"entries": entries, "evaluated_at": at, "evaluation_error": s.resourceAlarmEvaluationError()})
@@ -130,5 +132,18 @@ func alarmEpisodesRoute(s *Store) http.Handler {
 		default:
 			writeError(w, 405, "GET or POST")
 		}
-	}))
+	})
+	read := requirePerm(s, models.PermAlarmView, handler)
+	write := requirePerm(s, models.PermAlarmView, requirePerm(s, models.PermAlarmAcknowledge, handler))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Keep existing user.manage tokens working only while both the
+		// owner and the token still grant that permission.
+		if requestAllows(s, r, models.PermUserManage) {
+			handler.ServeHTTP(w, r)
+		} else if r.Method == http.MethodPost {
+			write.ServeHTTP(w, r)
+		} else {
+			read.ServeHTTP(w, r)
+		}
+	})
 }

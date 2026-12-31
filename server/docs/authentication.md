@@ -149,7 +149,23 @@ enforced by the server — the SPA just uses them to grey out buttons.
 | `storage.delete` | Delete files from a pool through the UI. |
 | `user.manage` | Create / update / disable users, groups, and custom roles. |
 | `tls.manage` | Upload / regenerate / download the server TLS cert and the cluster CA material. |
+| `alarm.view` | Read fleet and object alarm history, including target identities and acknowledgment names. |
+| `alarm.acknowledge` | Acknowledge a specific alarm occurrence. Also requires `alarm.view`. |
 | `audit.view` | Read the audit log (Settings → Audit). |
+
+For a read-only duty desk, create a custom role with `alarm.view`. Add
+`alarm.acknowledge` for responders. Add `host.view` or `vm.view` only if
+the user also needs the corresponding inventory links. Alarm history covers
+the whole fleet even without inventory access. Existing `user.manage` access
+includes both alarm permissions. The built-in Operator and Viewer roles
+receive neither by default.
+
+An alarm-only API token for a responder needs both alarm scopes. Before
+minting tokens with either new scope, verify that the recovery server
+understands them. Older builds with strict scope validation reject stored
+tokens with unfamiliar scopes, even after revocation. Keep a verified
+pre-upgrade backup and use a compatible recovery build. Never strip scopes
+to make a token load, as an unscoped token inherits its owner's permissions.
 
 ### Built-in roles
 
