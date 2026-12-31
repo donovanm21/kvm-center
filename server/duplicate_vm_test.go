@@ -88,14 +88,14 @@ func TestDuplicateVMReportFreshness(t *testing.T) {
 	req := models.APICommandRequest{HostID: "source", VMName: "fixture-vm"}
 	s.vms["target"] = []*models.VM{{UUID: "other", Name: "fixture-vm"}, {UUID: "FIXTURE-UUID", Name: "renamed"}}
 	s.hosts["target"].LastSeen = now.Add(-hostOfflineAfter)
-	if s.peerVMReport(req, now) != peerRecent {
+	if uuid, peer := s.powerTarget(req, now); uuid != "fixture-uuid" || peer != peerRecent {
 		t.Fatal("missed peer at freshness boundary")
 	}
-	if s.peerVMReport(req, now.Add(time.Nanosecond)) != peerUnconfirmed {
+	if uuid, peer := s.powerTarget(req, now.Add(time.Nanosecond)); uuid != "fixture-uuid" || peer != peerUnconfirmed {
 		t.Fatal("expired peer must be classified as unconfirmed, not fresh or absent")
 	}
 	req.VMName = "unknown"
-	if s.peerVMReport(req, now) != peerAbsent {
+	if uuid, peer := s.powerTarget(req, now); uuid != "" || peer != peerAbsent {
 		t.Fatal("resolved a name outside the requested host")
 	}
 }

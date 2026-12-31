@@ -48,12 +48,20 @@ The unified command path. Body:
 }
 ```
 
-Actions: `START`, `STOP`, `RESTART`, `FORCESTOP`, `SNAPSHOT`,
+Actions: `START`, `STOP`, `RESTART`, `FORCESTOP`, `POWER_CYCLE`, `SNAPSHOT`,
 `REVERT_SNAPSHOT`, `DELETE_SNAPSHOT`, `MIGRATE`, `OFFLINE_MIGRATE`,
 `DELETE_VM`.
 
 `START` also continues a paused VM, for example one that libvirt paused
 because its storage was full.
+
+For `START`, `POWER_CYCLE` and `REVERT_SNAPSHOT`, send the verified
+`vm_uuid`. If you send only `vm_name`, the server must find a unique UUID
+for that name on the selected host. It sends both identifiers to the
+agent. If the name is unresolved or another host lists the same UUID,
+the server returns HTTP 409. Verify ownership and refresh inventory
+before submitting a new request with a new request ID. A retry of a
+pending name-only command returns HTTP 202 while its outcome is unknown.
 
 `DELETE_VM` retains all disk images and attached media. Omit `delete_disks`
 (or set it to `"false"`) to force off and undefine the domain, including NVRAM,
