@@ -271,3 +271,24 @@ func (s *OperationsStore) bindResolved(ctx context.Context, submitted, resolved 
 	}
 	return tx.Commit()
 }
+
+// Recovery must observe the guest selected before native dispatch. The
+// operations row deliberately retains the original request for replay.
+func (s *OperationsStore) recoveryTarget(ctx context.Context, op *Operation) (string, error) {
+	var uuid string
+	err := s.db.QueryRowContext(ctx, "SELECT resolved_uuid FROM command_admissions WHERE request_id=?", op.RequestID).Scan(&uuid)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Operations inserted outside command admission have no binding record.
+		if op.VMUUID != "" {
+			return op.VMUUID, nil
+		}
+		return op.VMName, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !commandUUIDPattern.MatchString(uuid) {
+		return "", errors.New("no verified VM UUID recorded")
+	}
+	return uuid, nil
+}
