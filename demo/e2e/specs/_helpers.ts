@@ -6,12 +6,17 @@ import type { Page } from '@playwright/test';
 export const ADMIN_USERNAME = 'admin';
 export const ADMIN_PASSWORD = 'demo-password';
 
-/** Sign in as the seeded admin and wait for the post-login chrome. */
-export async function loginAsAdmin(page: Page) {
-  await page.goto('/login');
+/** Submit the current login form without changing the route under test. */
+export async function submitAdminLogin(page: Page) {
   await page.locator('#login-username').fill(ADMIN_USERNAME);
   await page.locator('#login-password').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: /sign in|log in|login/i }).click();
+}
+
+/** Sign in as the seeded admin and wait for the post-login chrome. */
+export async function loginAsAdmin(page: Page) {
+  await page.goto('/login');
+  await submitAdminLogin(page);
   // Sidebar's Dashboard link only renders post-auth; URL alone is
   // unreliable because the SPA keeps /login visible while the auth
   // round-trip is in flight.
@@ -25,16 +30,9 @@ export async function gotoSidebar(page: Page, label: RegExp) {
   await page.waitForLoadState('domcontentloaded');
 }
 
-/**
- * Sign in for the mobile /m route tree (v5.46.0). The desktop Login
- * form is reused; after submit we land on /m thanks to the auto-
- * redirect, then the MobileShell renders (data-testid="mobile-shell"
- * is the canonical post-auth chrome marker on mobile).
- */
+/** Open the mobile shell directly for tests of its contents. */
 export async function loginAsAdminMobile(page: Page) {
   await page.goto('/m');
-  await page.locator('#login-username').fill(ADMIN_USERNAME);
-  await page.locator('#login-password').fill(ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /sign in|log in|login/i }).click();
+  await submitAdminLogin(page);
   await page.getByTestId('mobile-shell').waitFor({ state: 'visible' });
 }

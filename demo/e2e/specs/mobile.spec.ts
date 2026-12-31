@@ -1,6 +1,6 @@
 import { tagWorkflow } from './_tag_workflow';
 import { test, expect, devices } from '@playwright/test';
-import { loginAsAdminMobile } from './_helpers';
+import { loginAsAdminMobile, submitAdminLogin } from './_helpers';
 
 // Mobile /m route tree walkthrough (v5.46.0). Run as the `iphone`
 // project from playwright.config.ts. Confirms the shell renders,
@@ -12,7 +12,8 @@ test.use({ ...devices['iPhone 15'] });
 test.describe('mobile (/m)', () => {
   test('iPhone-shaped viewport auto-redirects from / to /m', async ({ page }) => {
     await page.goto('/');
-    await loginAsAdminMobile(page);
+    await expect(page).toHaveURL(/\/m$/);
+    await submitAdminLogin(page);
     // After login, MobileShell + bottom tab bar should be the chrome.
     await expect(page.getByTestId('mobile-shell')).toBeVisible();
     await expect(page.getByRole('navigation', { name: /primary navigation/i })).toBeVisible();
