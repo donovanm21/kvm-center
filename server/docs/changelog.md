@@ -22,6 +22,7 @@ history for per-commit detail.
 - Task details now show when progress was reported. Users with audit access can see events for the same request, including cancellations and manual resolutions.
 - Returning to a host or VM task tab with Back or Forward restores the search, outcome filter, page and row count for that visit.
 - Recent Tasks and task history now link to visible hosts and VMs. Details show the current VM name and host after a rename or move.
+- Completed offline moves with a retained source VM show **Check source**. Select the source warning count on Migrations to review those moves.
 - Active migrations and migration history can open the originating task when a request ID is recorded. Task access still depends on the signed-in user.
 - Host and VM breadcrumbs now show inventory names and link back to the current object, its host and sibling VMs when accessible.
 - Open Inventory in the sidebar to browse VMs under their hosts or search by name, address, VM UUID or tag. Requires both host and VM viewing permissions.

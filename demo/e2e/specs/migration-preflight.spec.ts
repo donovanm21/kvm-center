@@ -280,3 +280,18 @@ test('live storage guidance matches the requested copy and resets after closing'
   await submit.click();
   await expect.poll(() => copies).toEqual(['false', 'true']);
 });
+
+test('handoff with a retained source warns in the completed migration dialog', async ({ page }) => {
+  const detail = 'Source definition may remain. Do not start the source VM. Its disks were retained. Source autostart disabled.';
+  let records: unknown[] = [];
+  await page.route('**/api/command', async route => {
+    records = [{ id: 'new', vm_name: 'fixture-migration-vm', source_host: 'fixture-source', dest_host: 'fixture-target',
+      mode: 'offline', status: 'complete', phase: 'complete', progress: 100, detail, started_at: Math.floor(Date.now() / 1000) }];
+    await route.fulfill({ json: { success: true, message: 'ok' } });
+  });
+  const modal = await fixture(page, 'running', 'online', 0, () => records);
+  await modal.getByRole('button', { name: 'Shut Down & Migrate', exact: true }).click();
+  await expect(modal.getByRole('alert')).toHaveText(detail);
+  await expect(modal.getByText('Check source')).toBeVisible();
+  await expect(modal.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+});

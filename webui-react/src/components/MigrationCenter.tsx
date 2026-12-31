@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
+import { hasSourceWarning, MigrationStatus } from './MigrationStatus';
 import { MigrationTask, MigrationTaskButton } from './MigrationTask';
 import { Modal } from './Modal';
 import { apiPost } from '@/api/client';
@@ -116,7 +117,7 @@ export function MigrationProgressCard({ m, onOpen }: { m: MigrationRecord; onOpe
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {onOpen && <MigrationTaskButton migration={m} onOpen={onOpen} />}
-          <StatusPill status={alreadyCancelling ? 'cancelling' : m.status} />
+          <MigrationStatus migration={m} />
           {m.status === 'running' && (
             <button
               type="button"
@@ -145,19 +146,9 @@ export function MigrationProgressCard({ m, onOpen }: { m: MigrationRecord; onOpe
           }}
         />
       </div>
-      {m.error
-        ? <div role="alert" style={{ marginTop: 6, fontSize: 12, color: 'var(--text-body)', overflowWrap: 'anywhere' }}>{m.error}</div>
+      {m.error || hasSourceWarning(m)
+        ? <div role="alert" style={{ marginTop: 6, fontSize: 12, color: 'var(--text-body)', overflowWrap: 'anywhere' }}>{m.error || m.detail}</div>
         : m.detail && <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-faded)' }}>{m.detail}</div>}
     </div>
   );
-}
-
-function StatusPill({ status }: { status: string }) {
-  const tone =
-    status === 'running'    ? 'warn' :
-    status === 'cancelling' ? 'danger' :
-    status === 'complete'   ? 'ok' :
-    status === 'failed'     ? 'danger' :
-    'muted';
-  return <span className={`tone-pill ${tone}`}>{status}</span>;
 }
