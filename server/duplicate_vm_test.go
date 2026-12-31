@@ -35,10 +35,12 @@ func TestDuplicateVMAdmission(t *testing.T) {
 			s.vms["source"][0].State = models.VMStopped
 			s.vms["target"] = []*models.VM{{UUID: "fixture-uuid", Name: "renamed", HostID: "target", State: models.VMStopped}}
 			req := models.APICommandRequest{RequestID: "first", HostID: "source", VMUUID: tc.uuid, VMName: tc.name, Action: tc.action}
-			if w := migrationRequest(s, u, req); w.Code != http.StatusForbidden {
+			s.roles["migration-role"].Permissions = []string{models.PermVMLifecycle, models.PermVMSnapshot}
+			viewer := &models.User{ID: "viewer", Enabled: true}
+			s.users[viewer.ID] = viewer
+			if w := migrationRequest(s, viewer, req); w.Code != http.StatusForbidden {
 				t.Fatalf("permission check: %d %s", w.Code, w.Body)
 			}
-			s.roles["migration-role"].Permissions = []string{models.PermVMLifecycle, models.PermVMSnapshot}
 			w := migrationRequest(s, u, req)
 			if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "multiple hosts") || calls.Load() != 0 {
 				t.Fatalf("conflicting command: %d %s, %d calls", w.Code, w.Body, calls.Load())
