@@ -120,6 +120,22 @@ reached the agent, or the agent restarted, or the 35-minute window
 elapsed). The reconciler treats 404 as "no opinion, keep waiting"
 until its own deadline expires.
 
+### `GET /api/admin/command-log/evidence?request_id=<id>`
+
+Requires `user.manage`. Looks up one retained task and asks its recorded host
+for the same request ID. Returns `request_id`, `host_id`, `checked_at` (UTC
+lookup time), and the agent's `outcome` (running, success, failed or unknown).
+The server's task and reconciliation schedule stay unchanged. A missing task
+returns 404, a missing host 503 and an unavailable or mismatched reply 502.
+
+When available, `dispatch` reports whether the worker returned and whether
+cancellation was requested. The count of unresolved admissions and the
+closure and drain flags describe the target at lookup time. They can change
+after the task ends. An absent report gives no evidence of completion.
+Even a drained report covers only synchronous power commands on that agent.
+Verify the VM identity, native work and other writers independently before
+cleanup or retry.
+
 ### `GET /api/tasks/recent?limit=N` (v5.48.1+)
 
 Newest-first list of recent tasks. RBAC: admins see all rows;

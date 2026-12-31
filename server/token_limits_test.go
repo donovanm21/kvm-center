@@ -28,6 +28,7 @@ func scopedTokenClient(t *testing.T, scopes ...string) (*Store, func(method, pat
 	mux.Handle("/api/tokens/me", ownAccount(s, handleMyAPITokens(s)))
 	mux.Handle("/api/tokens/me/", ownAccount(s, handleMyAPIToken(s)))
 	mux.Handle("/api/auth/2fa/setup", ownAccount(s, handleTOTPSetup(s)))
+	mux.Handle("/api/admin/command-log/evidence", commandEvidenceRoute(s))
 	mux.HandleFunc("/api/tasks/recent", handleTasksRecent(s))
 	mux.HandleFunc("/api/tasks/", handleTaskByID(s))
 	handler := authMiddleware(s, mux)
