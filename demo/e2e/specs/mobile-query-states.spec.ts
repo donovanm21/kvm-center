@@ -22,8 +22,8 @@ for (const list of [
     const api = await mockGet(page, list.api, list.none);
     api.status = 503;
     await page.goto(list.path);
-    if (list.path === '/m/hosts') {
-      await expect(page.getByRole('alert')).toHaveText('Failed to load hosts.');
+    if (list.path !== '/m/activity') {
+      await expect(page.getByRole('alert')).toHaveText(list.path === '/m/hosts' ? 'Failed to load hosts.' : 'Failed to load VMs.');
       await expect(page.getByRole('button', { name: 'Retry' })).toBeEnabled();
     } else {
       await expect(page.getByText(/^Failed to load .* Refresh the page to retry\.$/)).toBeVisible();
@@ -34,7 +34,7 @@ for (const list of [
     api.status = 200;
     const release = holdAnswers(api);
     try {
-      if (list.path === '/m/hosts') await page.getByRole('button', { name: 'Retry' }).click();
+      if (list.path !== '/m/activity') await page.getByRole('button', { name: 'Retry' }).click();
       else await page.reload();
       await expect(page.getByText(/^Loading/).first()).toBeVisible();
       await expect(page.getByText(claims)).toHaveCount(0);

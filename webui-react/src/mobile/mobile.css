@@ -262,7 +262,7 @@ body.light-mode .m-tabbar { background: #FFFFFF; }
 }
 
 /* ── Search input ────────────────────────────────────────── */
-.m-host-refresh {
+.m-list-refresh {
   min-height: 44px;
   padding: 0 14px;
   background: var(--bg-input);
@@ -272,8 +272,8 @@ body.light-mode .m-tabbar { background: #FFFFFF; }
   font: inherit;
   cursor: pointer;
 }
-.m-host-refresh[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
-.m-host-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.m-list-refresh[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
+.m-list-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .m-search {
   width: 100%;

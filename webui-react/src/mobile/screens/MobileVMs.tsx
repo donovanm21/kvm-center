@@ -5,6 +5,7 @@ import { useDedupedVMs } from '@/hooks/useVMLocks';
 import { formatMemory } from '@/utils/memory';
 
 import { VMStatePill } from './MobileHostDetail';
+import { MobileListHeader } from './MobileListHeader';
 
 export function MobileVMs() {
   const vms = useDedupedVMs();
@@ -28,13 +29,11 @@ export function MobileVMs() {
 
   return (
     <div className="m-screen" data-testid="mobile-vms">
-      <div className="m-screen-h">
-        <h1 className="m-h1">VMs</h1>
-        <p className="m-sub">{vms.data ? `${vms.data.length} virtual machines` : vms.error ? 'Unavailable' : 'Loading…'}</p>
-      </div>
+      <MobileListHeader title="VMs" query={vms} countLabel="virtual machines" />
 
       <input
         className="m-search"
+        aria-label="Filter VMs by name, host, hostname or tag"
         placeholder="Filter by name, host, hostname"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
@@ -47,6 +46,7 @@ export function MobileVMs() {
           <button
             key={s}
             type="button"
+            aria-pressed={stateFilter === s}
             onClick={() => setStateFilter(s)}
             className={`m-pill ${stateFilter === s ? 'ok' : 'muted'}`}
             style={{ border: 'none', cursor: 'pointer', padding: '6px 12px', fontSize: 11 }}
@@ -55,7 +55,7 @@ export function MobileVMs() {
       </div>
 
       {vms.isLoading && <div className="m-placeholder">Loading VMs…</div>}
-      {vms.error && <div className="m-error">Failed to load VMs.{vms.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}
+      {vms.error && <div className="m-error" role="alert">Failed to load VMs.{vms.data ? ' Showing the last known list.' : ''}</div>}
       {vms.data && list.length === 0 && (
         <div className="m-placeholder">{vms.data.length === 0 ? 'No VMs yet.' : 'No VMs match.'}</div>
       )}
