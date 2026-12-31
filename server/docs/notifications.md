@@ -13,7 +13,13 @@ under **Settings → Notifications**; nothing is enabled by default.
 
 ## Review a resource alarm
 
-Open a host or VM and select **Alarms**. This requires `user.manage`, the same
+Open **Fleet Alarms** in the sidebar to search by alarm, target, VM UUID
+or operator. Filter by status and severity. Select an alarm name to inspect
+that occurrence on the host or VM. Back restores the filters and page.
+Objects outside your visible inventory have no link. If the occurrence
+expires, the link cannot acknowledge a replacement.
+
+You can also open a host or VM and select **Alarms**. This requires `user.manage`, the same
 permission used to read alarm definitions. Host history includes storage pools.
 VM history follows the recorded UUID across hosts. A replacement VM starts a
 new alarm period even if it reuses the old name.

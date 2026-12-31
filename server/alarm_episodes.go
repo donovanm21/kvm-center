@@ -52,26 +52,33 @@ func (s *Store) endAlarm(state *alarmState, now time.Time, reason string) {
 }
 
 func (s *Store) objectAlarms(object alarmObject) ([]alarmEpisode, *time.Time) {
+	return s.alarmHistory(&object)
+}
+
+// A nil scope is reserved for an explicit, read-only fleet request.
+func (s *Store) alarmHistory(scope *alarmObject) ([]alarmEpisode, *time.Time) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	entries := []alarmEpisode{}
 	for _, state := range s.alarmStates {
-		if e := state.episode; e != nil && e.alarmObject == object {
+		if e := state.episode; e != nil && (scope == nil || e.alarmObject == *scope) {
 			entries = append(entries, *e)
 		}
 	}
-	slices.SortFunc(entries, func(a, b alarmEpisode) int {
+	active := len(entries)
+	for i := len(s.endedAlarms) - 1; i >= 0; i-- {
+		if e := s.endedAlarms[i]; scope == nil || e.alarmObject == *scope {
+			entries = append(entries, e)
+		}
+	}
+	at := s.lastAlarmEvaluation
+	s.mu.RUnlock()
+	slices.SortFunc(entries[:active], func(a, b alarmEpisode) int {
 		if n := b.FiredAt.Compare(a.FiredAt); n != 0 {
 			return n
 		}
 		return cmp.Compare(a.ID, b.ID)
 	})
-	for i := len(s.endedAlarms) - 1; i >= 0; i-- {
-		if e := s.endedAlarms[i]; e.alarmObject == object {
-			entries = append(entries, e)
-		}
-	}
-	return entries, s.lastAlarmEvaluation
+	return entries, at
 }
 
 func (s *Store) acknowledgeAlarm(object alarmObject, id, actor string) (alarmEpisode, bool) {
@@ -91,6 +98,13 @@ func (s *Store) acknowledgeAlarm(object alarmObject, id, actor string) (alarmEpi
 func alarmEpisodesRoute(s *Store) http.Handler {
 	return requirePerm(s, "user.manage", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q, err := url.ParseQuery(r.URL.RawQuery)
+		writeHistory := func(entries []alarmEpisode, at *time.Time) {
+			writeJSON(w, 200, map[string]any{"entries": entries, "evaluated_at": at, "evaluation_error": s.resourceAlarmEvaluationError()})
+		}
+		if err == nil && r.Method == http.MethodGet && len(q) == 1 && len(q["scope"]) == 1 && q.Get("scope") == "fleet" {
+			writeHistory(s.alarmHistory(nil))
+			return
+		}
 		host, uuid := q.Get("host_id"), q.Get("vm_uuid")
 		id := q.Get("acknowledge")
 		if err != nil || len(q["host_id"])+len(q["vm_uuid"]) != 1 || strings.TrimSpace(host+uuid) == "" ||
@@ -102,8 +116,7 @@ func alarmEpisodesRoute(s *Store) http.Handler {
 		object := alarmObject{HostID: host, VMUUID: strings.ToLower(uuid)}
 		switch r.Method {
 		case http.MethodGet:
-			entries, at := s.objectAlarms(object)
-			writeJSON(w, 200, map[string]any{"entries": entries, "evaluated_at": at, "evaluation_error": s.resourceAlarmEvaluationError()})
+			writeHistory(s.objectAlarms(object))
 		case http.MethodPost:
 			e, ok := s.acknowledgeAlarm(object, id, userFromRequest(r).Username)
 			if !ok {

@@ -79,7 +79,19 @@ func TestAlarmEpisodeScopeAndRecovery(t *testing.T) {
 		len(entries) != 1 || entries[0].VMUUID != "fixture-uuid" || entries[0].ID == "" || !entries[0].FiredAt.Equal(now) {
 		t.Fatal(pool, entries)
 	}
+	const fleet = "scope=fleet"
+	call("GET", fleet, "", 401)
+	call("GET", fleet, "role_viewer", 403)
+	call("GET", fleet, "role_admin", 403, "vm.view")
+	for _, q := range []string{"scope=all", fleet + "&" + vm, fleet + "&" + fleet, fleet + "&acknowledge=foo", fleet + "&bad=%ZZ"} {
+		call("GET", q, "role_admin", 400)
+	}
+	if all := get(fleet); len(all) != 2 || all[0].ID >= all[1].ID ||
+		!(all[0].ID == entries[0].ID && all[1].ID == pool[0].ID || all[1].ID == entries[0].ID && all[0].ID == pool[0].ID) {
+		t.Fatal("missing or unordered fleet alarms", all)
+	}
 	ack := "&acknowledge=" + entries[0].ID
+	call("POST", fleet+ack, "role_admin", 400)
 	call("POST", vm, "role_admin", 400)
 	call("POST", vm+ack, "role_viewer", 403)
 	call("POST", vm+ack, "role_admin", 403, "vm.view")
@@ -108,6 +120,10 @@ func TestAlarmEpisodeScopeAndRecovery(t *testing.T) {
 	v.State = models.VMStopped
 	s.evaluateResourceAlarms(now.Add(61 * time.Second))
 	call("POST", vm+ack, "role_admin", 409)
+	if all := get(fleet); len(all) != 3 || all[0].EndedAt != nil || all[1].EndedAt != nil ||
+		all[2].ID != entries[0].ID || all[2].AckBy != "alice" || all[2].EndReason != "recovered" {
+		t.Fatal("lost fleet occurrence on recovery", all)
+	}
 	rows := get(vm)
 	if len(rows) != 2 || rows[0].AckAt != nil || rows[0].ID == rows[1].ID || rows[1].EndReason != "recovered" || rows[1].AckBy != "alice" {
 		t.Fatal(rows)
