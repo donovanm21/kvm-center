@@ -116,3 +116,46 @@ test('completed migration keeps the full source cleanup warning readable', async
   await expect(cell).toBeVisible();
   expect(await cell.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
 });
+
+test('source warnings are a filterable subset of completed offline moves', async ({ page }) => {
+  await loginAsAdmin(page);
+  const detail = 'Source definition may remain. Do not start the source VM. Its disks were retained. Source autostart disabled.';
+  const moved = { ...transfer, mode: 'offline', status: 'complete', progress: 100, detail };
+  await mockGet(page, '**/api/migrations', [
+    moved,
+    { ...moved, id: 'another', vm_name: 'archive', request_id: undefined,
+      detail: 'Source definition may remain. Do not start the source VM. Its disks were retained. Check source autostart before restarting the host.; the guest did not shut down within 60 seconds, so its power was cut' },
+    { ...moved, id: 'normal', detail: 'Migration completed successfully' },
+    { ...moved, id: 'older', detail: undefined },
+    { ...moved, id: 'live', mode: 'live' },
+    { ...moved, id: 'failed', status: 'failed', error: 'Storage unavailable' },
+    { ...transfer, id: 'running', vm_name: 'active-guest', mode: 'offline', detail },
+  ]);
+  await page.goto('/migrations');
+  const warnings = page.getByRole('button', { name: '2 source warnings' });
+  await expect(warnings).toBeVisible();
+  const successful = page.locator('.panel', { has: warnings });
+  await expect(successful.getByText('Successful', { exact: true })).toBeVisible();
+  await expect(successful.getByText('5', { exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /complete.*Check source/i })).toHaveCount(2);
+  await warnings.press('Enter');
+  const rows = page.locator('tbody tr');
+  await expect(rows).toHaveCount(2);
+  await expect(warnings).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.first()).toContainText('complete');
+  await expect(rows.getByRole('button', { name: 'View task' })).toHaveCount(1);
+  await expect(page.getByText('active-guest')).toBeVisible();
+  await page.getByRole('searchbox', { name: /Filter by VM/ }).fill('archive');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Check source autostart before restarting');
+  await expect(rows).toContainText('power was cut');
+  await page.getByRole('combobox', { name: 'Mode' }).selectOption('live');
+  await expect(page.getByText('No migrations match the current filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(rows).toHaveCount(6);
+  await expect(warnings).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('complete');
+  await expect(rows).toHaveCount(5);
+  await page.getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Source warning' });
+  await expect(rows).toHaveCount(2);
+});

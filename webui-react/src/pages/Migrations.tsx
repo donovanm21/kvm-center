@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 
+import { hasSourceWarning, MigrationStatus } from '@/components/MigrationStatus';
 import { MigrationTask, MigrationTaskButton } from '@/components/MigrationTask';
 import { Pagination } from '@/components/Pagination';
 import { useMigrations } from '@/hooks/useInventory';
 import type { MigrationRecord } from '@/types';
 
-type StatusFilter = 'all' | 'complete' | 'failed';
+type StatusFilter = 'all' | 'complete' | 'source-warning' | 'failed';
 type ModeFilter = 'all' | 'live' | 'offline';
 
 const HISTORY_PER_PAGE = 15;
@@ -18,12 +19,13 @@ export function Migrations() {
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
   const [page, setPage] = useState(1);
 
-  const { active, past, successful, failed } = useMemo(() => {
+  const { active, past, successful, failed, warnings } = useMemo(() => {
     const list = migrations.data ?? [];
     return {
       active: list.filter((m) => m.status === 'running'),
       past: list.filter((m) => m.status !== 'running'),
       successful: list.filter((m) => m.status === 'complete').length,
+      warnings: list.filter(hasSourceWarning).length,
       failed: list.filter((m) => m.status === 'failed').length,
     };
   }, [migrations.data]);
@@ -33,7 +35,9 @@ export function Migrations() {
   const filteredPast = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matches = past.filter((m) => {
-      if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (statusFilter === 'source-warning') {
+        if (!hasSourceWarning(m)) return false;
+      } else if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (modeFilter !== 'all' && m.mode !== modeFilter) return false;
       if (!q) return true;
       return (
@@ -71,6 +75,20 @@ export function Migrations() {
         <StatCard
           label="Successful"
           value={count(successful)}
+          sub={warnings > 0 && (
+            <button
+              type="button"
+              className="tone-pill warn"
+              style={{ cursor: 'pointer', textDecoration: 'underline', minHeight: 24 }}
+              aria-pressed={statusFilter === 'source-warning'}
+              onClick={() => {
+                setStatusFilter(statusFilter === 'source-warning' ? 'all' : 'source-warning');
+                setPage(1);
+              }}
+            >
+              {warnings} source {warnings === 1 ? 'warning' : 'warnings'}
+            </button>
+          )}
           accent="#3FB950"
         />
         <StatCard
@@ -121,6 +139,7 @@ export function Migrations() {
           options={[
             { value: 'all', label: 'All' },
             { value: 'complete', label: 'Successful' },
+            { value: 'source-warning', label: 'Source warning' },
             { value: 'failed', label: 'Failed' },
           ]}
         />
@@ -176,13 +195,13 @@ export function Migrations() {
                   <td style={{ color: 'var(--text-muted)' }}>{m.dest_host}</td>
                   <td><ModePill mode={m.mode} /></td>
                   <td><TransportPill transport={m.transport} /></td>
-                  <td><StatusPill status={m.status} /></td>
+                  <td><MigrationStatus migration={m} /></td>
                   <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{fmtTime(m.started_at)}</td>
                   <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{fmtDuration(m.elapsed_sec)}</td>
                   <td
                     style={{
-                      color: 'var(--text-muted)',
-                      fontSize: 11,
+                      color: hasSourceWarning(m) ? 'var(--text-strong)' : 'var(--text-muted)',
+                      fontSize: hasSourceWarning(m) ? 12 : 11,
                       maxWidth: 360,
                       whiteSpace: 'normal',
                       overflowWrap: 'anywhere',
@@ -254,7 +273,7 @@ const searchStyle: React.CSSProperties = {
   color: 'var(--text-body)', fontSize: 12,
 };
 
-function StatCard({ label, value, sub, accent }: { label: string; value: number | string; sub?: string; accent: string }) {
+function StatCard({ label, value, sub, accent }: { label: string; value: number | string; sub?: React.ReactNode; accent: string }) {
   return (
     <div
       className="panel"
@@ -282,7 +301,7 @@ function ActiveCard({ m, onOpen }: { m: MigrationRecord; onOpen: (m: MigrationRe
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MigrationTaskButton migration={m} onOpen={onOpen} />
-          <StatusPill status={m.status} />
+          <MigrationStatus migration={m} />
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -297,15 +316,6 @@ function ActiveCard({ m, onOpen }: { m: MigrationRecord; onOpen: (m: MigrationRe
       </div>
     </div>
   );
-}
-
-function StatusPill({ status }: { status: string }) {
-  const tone =
-    status === 'running'  ? 'warn' :
-    status === 'complete' ? 'ok' :
-    status === 'failed'   ? 'danger' :
-    'muted';
-  return <span className={`tone-pill ${tone}`}>{status}</span>;
 }
 
 const pillStyle: React.CSSProperties = {
