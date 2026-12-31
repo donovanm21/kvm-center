@@ -15,7 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
-- On mobile, refresh Hosts or retry a failed request without losing your filter or keyboard focus. A failed refresh keeps the last known list visible.
+- On mobile, refresh or retry the Hosts and VMs lists without losing your filters or keyboard focus. A failed refresh keeps the last known list visible.
 - Administrators can check the recorded agent from power task details. See its outcome, worker return, cancellation request and outstanding commands separately from the stored task result.
 - Host details and System Health show the last reported agent version and source revision. Expand the short revision to compare full commits during a rolling upgrade. Older or unstamped agents show “Revision unavailable”.
 - VM details on desktop and mobile now show when several hosts report the same UUID. Compare names, states and last contact before acting. On desktop, open migration history for that exact UUID. Start, Resume, Power Cycle and snapshot revert stay disabled while multiple hosts list the VM, even if one goes offline.

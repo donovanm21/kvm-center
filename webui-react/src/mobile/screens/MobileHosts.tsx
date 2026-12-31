@@ -6,6 +6,8 @@ import { apiGet } from '@/api/client';
 import { qk } from '@/queryKeys';
 import type { Host } from '@/types';
 
+import { MobileListHeader } from './MobileListHeader';
+
 export function MobileHosts() {
   const hosts = useQuery({ queryKey: qk.hosts(), queryFn: () => apiGet<Host[]>('/api/hosts') });
   const [filter, setFilter] = useState('');
@@ -22,23 +24,7 @@ export function MobileHosts() {
 
   return (
     <div className="m-screen" data-testid="mobile-hosts">
-      <div className="m-card-row">
-        <div className="m-screen-h">
-          <h1 className="m-h1">Hosts</h1>
-          <p className="m-sub" role="status">
-            {hosts.isFetching ? (hosts.data ? 'Refreshing…' : 'Loading…')
-              : hosts.data ? `${hosts.data.length} in cluster` : hosts.error ? 'Unavailable' : 'Waiting for connection…'}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="m-host-refresh"
-          aria-disabled={hosts.isFetching}
-          onClick={() => { if (!hosts.isFetching) void hosts.refetch(); }}
-        >
-          {hosts.error ? 'Retry' : 'Refresh'}
-        </button>
-      </div>
+      <MobileListHeader title="Hosts" query={hosts} countLabel="in cluster" />
 
       <input
         className="m-search"
