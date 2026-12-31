@@ -22,14 +22,20 @@ for (const list of [
     const api = await mockGet(page, list.api, list.none);
     api.status = 503;
     await page.goto(list.path);
-    await expect(page.getByText(/^Failed to load .* Refresh the page to retry\.$/)).toBeVisible();
+    if (list.path === '/m/hosts') {
+      await expect(page.getByRole('alert')).toHaveText('Failed to load hosts.');
+      await expect(page.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    } else {
+      await expect(page.getByText(/^Failed to load .* Refresh the page to retry\.$/)).toBeVisible();
+    }
     await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
     await expect(page.getByText(claims)).toHaveCount(0);
 
     api.status = 200;
     const release = holdAnswers(api);
     try {
-      await page.reload();
+      if (list.path === '/m/hosts') await page.getByRole('button', { name: 'Retry' }).click();
+      else await page.reload();
       await expect(page.getByText(/^Loading/).first()).toBeVisible();
       await expect(page.getByText(claims)).toHaveCount(0);
     } finally { release(); }
