@@ -50,7 +50,9 @@ func TestCommandEvidence(t *testing.T) {
 			}))
 			defer a.Close()
 			addr := strings.TrimPrefix(a.URL, "http://")
+			s.mu.Lock()
 			s.hosts["owner"] = &models.Host{ID: "owner", IP: strings.Split(addr, ":")[0], AgentPort: intFromAddr(addr), LastSeen: time.Now()}
+			s.mu.Unlock()
 			s.commandLog.Record(&models.CommandLogEntry{RequestID: id, ActorID: "u1", Action: "START", HostID: "owner", Outcome: "failed", SubmittedAt: time.Now()})
 			before := s.commandLog.List(1)
 			w := do(tc.method, tc.path+"&host_id=other", "")
