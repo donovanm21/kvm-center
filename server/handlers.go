@@ -794,6 +794,7 @@ func handleCommand(store *Store) http.HandlerFunc {
 				RequestID:  req.RequestID,
 				ID:         fmt.Sprintf("%s-%d", req.VMName, time.Now().UnixNano()),
 				VMName:     req.VMName,
+				VMUUID:     req.VMUUID,
 				SourceHost: req.HostID,
 				DestHost:   destHost,
 				Mode:       mode,

@@ -44,15 +44,21 @@ func TestStrandedMigrationIsFollowedToItsEnd(t *testing.T) {
 			onTarget := func(state models.VMState) {
 				s.mu.Lock()
 				defer s.mu.Unlock()
+				now := time.Now()
+				s.inventoryReceived = map[string]time.Time{"source": now, "target": now}
+				s.vms["source"] = nil
 				s.vms["target"] = nil
 				if state != "" {
-					s.vms["target"] = []*models.VM{{Name: "one", HostID: "target", State: state}}
+					s.vms["target"] = []*models.VM{{Name: "one", UUID: "uuid-1", HostID: "target", State: state}}
 				}
 			}
 			var polls atomic.Int32
 			const during = 20
 			agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				n := polls.Add(1)
+				if n == 1 {
+					onTarget(c.copyMeantime)
+				}
 				if n < during {
 					_, _ = w.Write([]byte(c.first))
 					return
@@ -66,7 +72,11 @@ func TestStrandedMigrationIsFollowedToItsEnd(t *testing.T) {
 			_, port, _ := net.SplitHostPort(strings.TrimPrefix(agent.URL, "http://"))
 			s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
 			onTarget(c.copyMeantime)
-			s.AddMigration(&models.MigrationRecord{ID: "this", VMName: "one", SourceHost: "source", DestHost: "target", Status: "running", StartedAt: time.Now().Unix()})
+			mode := "offline"
+			if strings.HasPrefix(name, "live,") {
+				mode = "live"
+			}
+			s.AddMigration(&models.MigrationRecord{ID: "this", VMName: "one", VMUUID: "uuid-1", Mode: mode, SourceHost: "source", DestHost: "target", Status: "running", StartedAt: time.Now().Unix()})
 
 			done := make(chan struct{})
 			go func() { reconcileStrandedMigrations(s); close(done) }()
@@ -106,12 +116,16 @@ func TestStrandedMigrationWithoutItsAgent(t *testing.T) {
 			_, port, _ := net.SplitHostPort(strings.TrimPrefix(agent.URL, "http://"))
 			agent.Close()
 			s.hosts["source"].AgentPort, _ = strconv.Atoi(port)
+			begun := time.Now().Add(-c.asked)
+			now := time.Now()
+			s.inventoryReceived = map[string]time.Time{"source": now, "target": now}
+			s.vms["source"] = nil
 			if c.copy != "" {
-				s.vms["target"] = []*models.VM{{Name: "one", HostID: "target", State: c.copy}}
+				s.vms["target"] = []*models.VM{{Name: "one", UUID: "uuid-1", HostID: "target", State: c.copy}}
 			}
-			rec := &models.MigrationRecord{ID: "this", VMName: "one", SourceHost: "source", DestHost: "target", Status: "running", StartedAt: time.Now().Add(-c.started).Unix()}
+			rec := &models.MigrationRecord{ID: "this", VMName: "one", VMUUID: "uuid-1", Mode: "live", SourceHost: "source", DestHost: "target", Status: "running", StartedAt: time.Now().Add(-c.started).Unix()}
 			s.AddMigration(rec)
-			if got := settleStrandedMigration(s, rec, time.Now().Add(-c.asked), map[string]time.Time{}); got != c.settled || theMigration(t, s).Status != c.status {
+			if got := settleStrandedMigration(s, rec, begun, map[string]time.Time{}); got != c.settled || theMigration(t, s).Status != c.status {
 				t.Errorf("settled %v, record is %s", got, theMigration(t, s).Status)
 			}
 		})

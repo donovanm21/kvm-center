@@ -217,6 +217,8 @@ type Store struct {
 	// notification trigger code can detect transitions
 	// (e.g. running→crashed) instead of firing on every telemetry tick.
 	vmStatePrev map[string]models.VMState
+	// Time the server last received a complete VM list. Never restored from disk.
+	inventoryReceived map[string]time.Time
 	// refusedReports holds, per host, why its last report was refused although
 	// the host may send it. System Health shows it: the host looks offline.
 	refusedReports map[string]refusedReport
@@ -557,6 +559,10 @@ func (s *Store) ApplyTelemetry(p *models.TelemetryPayload) error {
 	}
 	if p.LibvirtError == "" {
 		s.vms[p.HostID] = vms
+		if s.inventoryReceived == nil {
+			s.inventoryReceived = make(map[string]time.Time)
+		}
+		s.inventoryReceived[p.HostID] = observedAt
 		host.VMCount = len(vms)
 	}
 

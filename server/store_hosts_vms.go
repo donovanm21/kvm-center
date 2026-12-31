@@ -64,6 +64,7 @@ func (s *Store) DeleteHost(id string) bool {
 		removed = true
 	}
 	delete(s.vms, id)
+	delete(s.inventoryReceived, id)
 	delete(s.storage, id)
 	delete(s.hostMetrics, id)
 	delete(s.telemetryIdentity, id)
@@ -468,6 +469,7 @@ func (s *Store) PrunePhantomHosts() {
 		if h.LastSeen.Before(cutoff) {
 			delete(s.hosts, id)
 			delete(s.vms, id)
+			delete(s.inventoryReceived, id)
 			delete(s.storage, id)
 			delete(s.hostOnlinePrev, id)
 			delete(s.hostMetrics, id)

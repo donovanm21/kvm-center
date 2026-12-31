@@ -76,6 +76,9 @@ func TestRefusedOfflineMigrationEndsAtOnce(t *testing.T) {
 							t.Fatal("the drain still waits for a migration that was refused")
 						}
 					}
+					if got := theMigration(t, s).VMUUID; got != affinityRequest("").VMUUID {
+						t.Errorf("lost VM identity: %q", got)
+					}
 					if m := theMigration(t, s); m.Status != "failed" || m.Error != c.want {
 						t.Errorf("record is %s, %q", m.Status, m.Error)
 					}

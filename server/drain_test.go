@@ -145,12 +145,26 @@ func TestLiveMigrationIsFollowedWhenTheAnswerIsLost(t *testing.T) {
 				if polls++; polls < 5 {
 					return `{"active":true,"migration_id":"` + id + `","vm_name":"a","phase":"live-migrate"}`
 				}
+				// The destination sees the VM one poll before the source
+				// reports its departure. Neither event alone is sufficient.
+				now := time.Now()
+				s.inventoryReceived = map[string]time.Time{"source": now, "target": now}
+				if polls >= 6 {
+					s.vms["source"] = nil
+				}
 				s.vms["target"] = []*models.VM{{UUID: "uuid-a", Name: "a", HostID: "target", State: models.VMRunning}}
 				return `{"active":false}`
 			})
 			s.mu.Lock()
 			s.vms["source"] = s.vms["source"][:1]
 			s.mu.Unlock()
+			defer func() {
+				s.mu.RLock()
+				defer s.mu.RUnlock()
+				if polls < 6 {
+					t.Error("confirmed migration while the source still reported the VM")
+				}
+			}()
 			if way == "drain" {
 				if got := runDrain(t, t.Context(), s, s.beginDrain("source")); got != "a complete" {
 					t.Errorf("records: %s", got)

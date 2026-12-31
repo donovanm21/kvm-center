@@ -7,6 +7,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"kvm-center/internal/models"
 )
@@ -99,8 +100,15 @@ func TestStore_RetiringAHostLeavesItsNamesakesAlone(t *testing.T) {
 			t.Errorf("retiring %s takes the certificates of %v", retired, got)
 		}
 		s.hosts["it"] = &models.Host{ID: others[0]}
-		s.vms[others[0]] = []*models.VM{{Name: "web", State: models.VMRunning}}
-		if vmHasArrived(s, "web", retired) {
+		s.vms[others[0]] = []*models.VM{{Name: "web", UUID: "id", State: models.VMRunning}}
+		now := time.Now()
+		s.inventoryReceived = map[string]time.Time{"src": now, retired: now, others[0]: now}
+		rec := &models.MigrationRecord{VMName: "web", VMUUID: "id", SourceHost: "src", DestHost: others[0]}
+		if !s.migrationArrived(rec, now) {
+			t.Fatal("VM missing on its actual host")
+		}
+		rec.DestHost = retired
+		if s.migrationArrived(rec, now) {
 			t.Errorf("a VM on %s counts as one on %s", others[0], retired)
 		}
 	}

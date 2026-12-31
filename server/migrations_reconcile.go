@@ -73,7 +73,7 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun ti
 	}
 	s, err := readMigrationStatus(store, rec.SourceHost)
 	if err != nil {
-		if vmHasArrived(store, rec.VMName, rec.DestHost) {
+		if store.migrationArrived(rec, begun) {
 			return end("complete", arrivedDetail)
 		}
 		// Right after a start the hosts have not reported their VMs yet, also
@@ -83,9 +83,14 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun ti
 		}
 		return false
 	}
-	// Agents that do not know the ID are matched by the VM's name.
-	if s.ID == rec.ID || s.ID == "" && s.VMName == rec.VMName {
-		if s.Active {
+	// An old agent can tell us to wait, but its last terminal report
+	// might be for a previous move of the same VM.
+	if s.ID == "" && *s.Active && (s.VMName == rec.VMName || s.VMName == rec.VMUUID) {
+		delete(idleSince, rec.ID)
+		return false
+	}
+	if s.ID != "" && s.ID == rec.ID {
+		if *s.Active {
 			delete(idleSince, rec.ID)
 			if s.Detail != "" { // live migrations report no progress here
 				store.UpdateMigrationProgress(rec, s.Phase, s.Progress, s.Detail)
@@ -101,7 +106,7 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun ti
 	}
 	// The agent is done with it but no longer knows the outcome: it forgets a
 	// live migration at its end, and every migration when it restarts.
-	if vmHasArrived(store, rec.VMName, rec.DestHost) {
+	if store.migrationArrived(rec, begun) {
 		return end("complete", arrivedDetail)
 	}
 	if idleSince[rec.ID].IsZero() {
@@ -110,11 +115,11 @@ func settleStrandedMigration(store *Store, rec *models.MigrationRecord, begun ti
 	if time.Since(idleSince[rec.ID]) < strandedArrivalGrace {
 		return false
 	}
-	return end("failed", "Source agent reports no active migration and the VM is not on the destination — the transfer failed or was interrupted. Disk/record cleanup may be needed.")
+	return end("failed", "Could not confirm migration. The VM might still be on the source and not on the destination. Check both hosts before retrying.")
 }
 
 type agentMigration struct {
-	Active   bool   `json:"active"`
+	Active   *bool  `json:"active"`
 	ID       string `json:"migration_id"`
 	VMName   string `json:"vm_name"`
 	Phase    string `json:"phase"`
@@ -137,27 +142,53 @@ func readMigrationStatus(store *Store, hostID string) (s agentMigration, err err
 	if resp.StatusCode != http.StatusOK {
 		return s, fmt.Errorf("agent returned %d", resp.StatusCode)
 	}
-	return s, json.NewDecoder(resp.Body).Decode(&s)
+	if err := json.NewDecoder(resp.Body).Decode(&s); err != nil {
+		return s, err
+	}
+	if s.Active == nil {
+		return s, errors.New("agent omitted migration activity")
+	}
+	return s, nil
 }
 
-// vmHasArrived checks the in-memory telemetry cache for the given VM on
-// the given host. A paused one does not count: that is how the destination
-// reports a VM whose live transfer is still running. Name compare is case-insensitive and tolerant of
-// FQDN vs short host IDs.
-func vmHasArrived(store *Store, vmName, hostID string) bool {
-	if vmName == "" || hostID == "" {
+// Older manual moves may have a UUID only on the originating command.
+func (s *Store) recoveryUUID(rec *models.MigrationRecord) string {
+	l := s.commandLog
+	if rec.VMUUID != "" || l == nil || rec.RequestID == "" {
+		return rec.VMUUID
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.entries[rec.RequestID]
+	if e == nil || e.HostID != rec.SourceHost || e.VMName != rec.VMName || (e.Action != "MIGRATE" && e.Action != "OFFLINE_MIGRATE") {
+		return ""
+	}
+	return e.VMUUID
+}
+
+// A paused copy and a VM still visible on the source are both normal
+// during a transfer. Compare both inventories under the same lock.
+func (s *Store) migrationArrived(rec *models.MigrationRecord, begun time.Time) bool {
+	uuid := s.recoveryUUID(rec)
+	if uuid == "" || rec.SourceHost == "" || rec.DestHost == "" {
 		return false
 	}
-	wantVM := strings.ToLower(vmName)
-
-	for _, h := range store.GetHosts() {
-		if h == nil || !maySameHost(h.ID, hostID) {
-			continue
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, host := range []string{rec.SourceHost, rec.DestHost} {
+		at := s.inventoryReceived[host]
+		if at.Before(begun) || time.Since(at) > 2*time.Minute || s.libvirtErrors[host] != "" {
+			return false
 		}
-		for _, vm := range store.GetVMs(h.ID) {
-			if vm != nil && strings.ToLower(vm.Name) == wantVM && vm.State != models.VMPaused {
-				return true
-			}
+	}
+	for _, vm := range s.vms[rec.SourceHost] {
+		if vm != nil && strings.EqualFold(vm.UUID, uuid) {
+			return false
+		}
+	}
+	for _, vm := range s.vms[rec.DestHost] {
+		if vm != nil && strings.EqualFold(vm.UUID, uuid) {
+			return vm.State == models.VMRunning || vm.State == models.VMStopped && rec.Mode == "offline"
 		}
 	}
 	return false
