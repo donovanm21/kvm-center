@@ -534,8 +534,8 @@ func lastReported(name string) models.VM {
 }
 
 // lastDiskSize is what the last report said about a disk of a VM.
-func lastDiskSize(name, path string) (capacityGB, allocationGB float64) {
-	for _, d := range lastReported(name).AllDisks {
+func lastDiskSize(disks []models.VMDisk, path string) (capacityGB, allocationGB float64) {
+	for _, d := range disks {
 		if d.Path == path {
 			return d.CapacityGB, d.AllocGB
 		}
@@ -545,11 +545,11 @@ func lastDiskSize(name, path string) (capacityGB, allocationGB float64) {
 
 // volumePath is the path of a disk that is defined as a volume of a pool. If
 // libvirt does not answer, or the pool is stopped, the last report still knows it.
-func volumePath(ctx context.Context, name string, d virshDisk) string {
+func volumePath(ctx context.Context, disks []models.VMDisk, d virshDisk) string {
 	if out, err := virshRead(ctx, "vol-path", "--pool", d.Source.Pool, d.Source.Volume); err == nil {
 		return strings.TrimSpace(string(out))
 	}
-	for _, last := range lastReported(name).AllDisks {
+	for _, last := range disks {
 		if last.Target == d.Target.Dev {
 			return last.Path
 		}
@@ -594,6 +594,17 @@ func buildVM(name string) (models.VM, error) {
 	if xmlErr != nil {
 		return vm, xmlErr
 	}
+	// Use the final inventory identity for all fallbacks. The name can
+	// change hands between dominfo and dumpxml.
+	var domXML virshDomainXML
+	parsed := xml.Unmarshal(xmlData, &domXML) == nil
+	if parsed && domXML.UUID != "" {
+		vm.UUID = domXML.UUID
+	}
+	last := lastReported(name)
+	if !commandUUIDPattern.MatchString(vm.UUID) || !strings.EqualFold(vm.UUID, last.UUID) {
+		last = models.VM{}
+	}
 	vm.SnapshotCount = countSnapshots(ctx, ref)
 	asked := answers(ctx, ref, vm)
 
@@ -611,7 +622,7 @@ func buildVM(name string) (models.VM, error) {
 		if ok {
 			vm.MemUsageMB = usedMB
 		} else if !asked || ctx.Err() != nil {
-			vm.MemUsageMB = lastReported(name).MemUsageMB
+			vm.MemUsageMB = last.MemUsageMB
 		} else {
 			// Fallback for running VMs without virtio-balloon guest
 			// driver: dommemstat isn't available, fall back to
@@ -624,126 +635,119 @@ func buildVM(name string) (models.VM, error) {
 	}
 
 	// Parse domain XML for hardware config, disks, network interfaces, PCI passthrough, etc.
-	if xmlErr == nil {
-		var domXML virshDomainXML
-		if err := xml.Unmarshal(xmlData, &domXML); err == nil {
-			if domXML.UUID != "" {
-				vm.UUID = domXML.UUID
-			}
+	if parsed {
+		// Machine type and CPU.
+		vm.MachineType = domXML.OS.Type.Machine
+		vm.CPUMode = domXML.CPU.Mode
+		vm.BootDev = domXML.OS.Boot.first()
 
-			// Machine type and CPU.
-			vm.MachineType = domXML.OS.Type.Machine
-			vm.CPUMode = domXML.CPU.Mode
-			vm.BootDev = domXML.OS.Boot.first()
-
-			// Firmware: BIOS, EFI, or EFI+SecureBoot.
-			if domXML.OS.Loader.Path != "" {
-				if domXML.OS.Loader.Secure == "yes" || (domXML.Features.SMM != nil && domXML.Features.SMM.State == "on") {
-					vm.Firmware = "efi+secureboot"
-				} else {
-					vm.Firmware = "efi"
-				}
+		// Firmware: BIOS, EFI, or EFI+SecureBoot.
+		if domXML.OS.Loader.Path != "" {
+			if domXML.OS.Loader.Secure == "yes" || (domXML.Features.SMM != nil && domXML.Features.SMM.State == "on") {
+				vm.Firmware = "efi+secureboot"
 			} else {
-				vm.Firmware = "bios"
+				vm.Firmware = "efi"
 			}
+		} else {
+			vm.Firmware = "bios"
+		}
 
-			// Internal snapshot pre-flight: libvirt refuses
-			// `virsh snapshot-create` on a pflash-firmware VM unless
-			// the nvram is qcow2. The UI reads this reason to disable
-			// the Take Snapshot button with a clear tooltip instead of
-			// letting the operator hit a cryptic libvirt error.
-			if domXML.OS.Loader.Type == "pflash" {
-				fmtAttr := strings.ToLower(domXML.OS.NVRAM.Format)
-				if fmtAttr != "qcow2" {
-					vm.SnapshotsBlockedReason = "UEFI pflash nvram is raw format — libvirt requires qcow2 nvram for internal snapshots. Convert with `qemu-img convert -O qcow2 <nvram>.fd <nvram>.qcow2`, then edit the domain XML so the <nvram> element uses format=\"qcow2\" and points at the new file."
-				}
+		// Internal snapshot pre-flight: libvirt refuses
+		// `virsh snapshot-create` on a pflash-firmware VM unless
+		// the nvram is qcow2. The UI reads this reason to disable
+		// the Take Snapshot button with a clear tooltip instead of
+		// letting the operator hit a cryptic libvirt error.
+		if domXML.OS.Loader.Type == "pflash" {
+			fmtAttr := strings.ToLower(domXML.OS.NVRAM.Format)
+			if fmtAttr != "qcow2" {
+				vm.SnapshotsBlockedReason = "UEFI pflash nvram is raw format — libvirt requires qcow2 nvram for internal snapshots. Convert with `qemu-img convert -O qcow2 <nvram>.fd <nvram>.qcow2`, then edit the domain XML so the <nvram> element uses format=\"qcow2\" and points at the new file."
 			}
+		}
 
-			// TPM.
-			if len(domXML.TPMs) > 0 {
-				vm.HasTPM = true
-				vm.TPMVersion = domXML.TPMs[0].Backend.Version
-			}
+		// TPM.
+		if len(domXML.TPMs) > 0 {
+			vm.HasTPM = true
+			vm.TPMVersion = domXML.TPMs[0].Backend.Version
+		}
 
-			// Video model.
-			if len(domXML.Videos) > 0 {
-				vm.VideoModel = domXML.Videos[0].Model.Type
-			}
+		// Video model.
+		if len(domXML.Videos) > 0 {
+			vm.VideoModel = domXML.Videos[0].Model.Type
+		}
 
-			// All disks (including cdrom).
-			primarySet := false
-			for _, d := range domXML.Disks {
-				path := cmp.Or(d.Source.File, d.Source.Dev)
-				if path == "" && d.Source.Volume != "" {
-					path = volumePath(ctx, name, d)
+		// All disks (including cdrom).
+		primarySet := false
+		for _, d := range domXML.Disks {
+			path := cmp.Or(d.Source.File, d.Source.Dev)
+			if path == "" && d.Source.Volume != "" {
+				path = volumePath(ctx, last.AllDisks, d)
+			}
+			vd := models.VMDisk{
+				Target:   d.Target.Dev,
+				Device:   d.Device,
+				DiskType: d.Driver.Type,
+				Bus:      d.Target.Bus,
+				Path:     path,
+			}
+			if d.Device == "disk" && path != "" {
+				if asked {
+					vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d)
 				}
-				vd := models.VMDisk{
-					Target:   d.Target.Dev,
-					Device:   d.Device,
-					DiskType: d.Driver.Type,
-					Bus:      d.Target.Bus,
-					Path:     path,
-				}
-				if d.Device == "disk" && path != "" {
-					if asked {
-						vd.CapacityGB, vd.AllocGB = domBlkInfoGB(ctx, ref, d)
-					}
-					if !asked || ctx.Err() != nil {
-						vd.CapacityGB, vd.AllocGB = lastDiskSize(name, path)
-					}
-				}
-				vm.AllDisks = append(vm.AllDisks, vd)
-				// Primary disk for summary fields.
-				if !primarySet && d.Device == "disk" && path != "" {
-					vm.DiskPath = path
-					vm.DiskType = d.Driver.Type
-					vm.DiskTotalGB = vd.CapacityGB
-					vm.DiskUsageGB = vd.AllocGB
-					primarySet = true
+				if !asked || ctx.Err() != nil {
+					vd.CapacityGB, vd.AllocGB = lastDiskSize(last.AllDisks, path)
 				}
 			}
+			vm.AllDisks = append(vm.AllDisks, vd)
+			// Primary disk for summary fields.
+			if !primarySet && d.Device == "disk" && path != "" {
+				vm.DiskPath = path
+				vm.DiskType = d.Driver.Type
+				vm.DiskTotalGB = vd.CapacityGB
+				vm.DiskUsageGB = vd.AllocGB
+				primarySet = true
+			}
+		}
 
-			// PCI passthrough devices.
-			for _, hd := range domXML.Hostdevs {
-				if hd.Type != "pci" {
-					continue
-				}
-				addr := fmt.Sprintf("%s:%s:%s.%s",
-					strings.TrimPrefix(hd.Source.Address.Domain, "0x"),
-					strings.TrimPrefix(hd.Source.Address.Bus, "0x"),
-					strings.TrimPrefix(hd.Source.Address.Slot, "0x"),
-					strings.TrimPrefix(hd.Source.Address.Function, "0x"))
-				desc := lspciDesc(addr)
-				vm.PCIDevices = append(vm.PCIDevices, models.VMPCIDevice{
-					SourceAddr: addr,
-					HostDesc:   desc,
-				})
+		// PCI passthrough devices.
+		for _, hd := range domXML.Hostdevs {
+			if hd.Type != "pci" {
+				continue
 			}
+			addr := fmt.Sprintf("%s:%s:%s.%s",
+				strings.TrimPrefix(hd.Source.Address.Domain, "0x"),
+				strings.TrimPrefix(hd.Source.Address.Bus, "0x"),
+				strings.TrimPrefix(hd.Source.Address.Slot, "0x"),
+				strings.TrimPrefix(hd.Source.Address.Function, "0x"))
+			desc := lspciDesc(addr)
+			vm.PCIDevices = append(vm.PCIDevices, models.VMPCIDevice{
+				SourceAddr: addr,
+				HostDesc:   desc,
+			})
+		}
 
-			// Network interfaces.
-			for _, iface := range domXML.Ifaces {
-				net := models.VMNetwork{
-					MAC:    iface.MAC.Address,
-					Bridge: iface.Source.Bridge,
-				}
-				if net.Bridge == "" {
-					net.Bridge = iface.Source.Network
-				}
-				if iface.Target.Dev != "" {
-					net.Interface = iface.Target.Dev
-					// Only read ifstats on running VMs. domifstat
-					// against a stopped domain either errors or
-					// returns the last-observed counters, which
-					// then diff against the fresh baseline on the
-					// next start and surface as phantom traffic.
-					if vm.State == models.VMRunning {
-						stats := virshIfStat(ctx, ref, iface.Target.Dev)
-						net.RxBytes = stats[0]
-						net.TxBytes = stats[1]
-					}
-				}
-				vm.Networks = append(vm.Networks, net)
+		// Network interfaces.
+		for _, iface := range domXML.Ifaces {
+			net := models.VMNetwork{
+				MAC:    iface.MAC.Address,
+				Bridge: iface.Source.Bridge,
 			}
+			if net.Bridge == "" {
+				net.Bridge = iface.Source.Network
+			}
+			if iface.Target.Dev != "" {
+				net.Interface = iface.Target.Dev
+				// Only read ifstats on running VMs. domifstat
+				// against a stopped domain either errors or
+				// returns the last-observed counters, which
+				// then diff against the fresh baseline on the
+				// next start and surface as phantom traffic.
+				if vm.State == models.VMRunning {
+					stats := virshIfStat(ctx, ref, iface.Target.Dev)
+					net.RxBytes = stats[0]
+					net.TxBytes = stats[1]
+				}
+			}
+			vm.Networks = append(vm.Networks, net)
 		}
 	}
 
