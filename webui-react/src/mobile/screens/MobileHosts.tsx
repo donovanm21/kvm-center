@@ -22,13 +22,27 @@ export function MobileHosts() {
 
   return (
     <div className="m-screen" data-testid="mobile-hosts">
-      <div className="m-screen-h">
-        <h1 className="m-h1">Hosts</h1>
-        <p className="m-sub">{hosts.data ? `${hosts.data.length} in cluster` : hosts.error ? 'Unavailable' : 'Loading…'}</p>
+      <div className="m-card-row">
+        <div className="m-screen-h">
+          <h1 className="m-h1">Hosts</h1>
+          <p className="m-sub" role="status">
+            {hosts.isFetching ? (hosts.data ? 'Refreshing…' : 'Loading…')
+              : hosts.data ? `${hosts.data.length} in cluster` : hosts.error ? 'Unavailable' : 'Waiting for connection…'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="m-host-refresh"
+          aria-disabled={hosts.isFetching}
+          onClick={() => { if (!hosts.isFetching) void hosts.refetch(); }}
+        >
+          {hosts.error ? 'Retry' : 'Refresh'}
+        </button>
       </div>
 
       <input
         className="m-search"
+        aria-label="Filter hosts by ID or IP"
         placeholder="Filter by id or IP"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
@@ -37,7 +51,7 @@ export function MobileHosts() {
       />
 
       {hosts.isLoading && <div className="m-placeholder">Loading hosts…</div>}
-      {hosts.error && <div className="m-error">Failed to load hosts.{hosts.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}
+      {hosts.error && <div className="m-error" role="alert">Failed to load hosts.{hosts.data ? ' Showing the last known list.' : ''}</div>}
       {hosts.data && list.length === 0 && (
         <div className="m-placeholder">{hosts.data.length === 0 ? 'No hosts yet.' : 'No hosts match.'}</div>
       )}
