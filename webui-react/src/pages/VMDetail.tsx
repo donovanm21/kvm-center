@@ -17,6 +17,7 @@ import { Modal } from '@/components/Modal';
 import { SnapshotActions } from '@/components/SnapshotActions';
 import { PaginationBar, usePagination } from '@/components/Pagination';
 import { apiPost } from '@/api/client';
+import { vmTabs as detailTabs, visibleTabs } from '@/components/detailTabs';
 import { ObjectBreadcrumb } from '@/components/ObjectBreadcrumb';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useHosts, useKVMToolsLatest, useMigrations, useVMs } from '@/hooks/useInventory';
@@ -34,16 +35,6 @@ import { qk } from '@/queryKeys';
 import { copyText } from '@/utils/clipboard';
 
 type ModalKind = null | 'snapshot' | 'delete' | 'migrate';
-
-const detailTabs = [
-  { to: '', label: 'Summary' },
-  { to: 'monitor', label: 'Monitor' },
-  { to: 'hardware', label: 'Hardware' },
-  { to: 'networks', label: 'Networks' },
-  { to: 'snapshots', label: 'Snapshots' },
-  { to: 'tasks', label: 'Tasks' },
-  { to: 'alarms', label: 'Alarms' },
-];
 
 export function VMDetail() {
   const { uuid } = useParams<{ uuid: string }>();
@@ -177,7 +168,7 @@ function Tabs({ uuid }: { uuid: string }) {
   const base = '/vms/' + encodeURIComponent(uuid);
   return (
     <div style={tabBarStyle}>
-      {detailTabs.filter(t => t.to !== 'alarms' || hasPerm('alarm.view')).map((t) => (
+      {visibleTabs(detailTabs, hasPerm).map((t) => (
         <NavLink
           key={t.to}
           to={t.to ? base + '/' + t.to : base}

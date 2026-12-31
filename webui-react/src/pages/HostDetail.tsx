@@ -10,6 +10,7 @@ import { HostMetricsGraphs } from '@/components/HostMetricsGraphs';
 import { KVMToolsPill } from '@/components/KVMToolsPill';
 import { Modal } from '@/components/Modal';
 import { PaginationBar, usePagination } from '@/components/Pagination';
+import { hostTabs as detailTabs, visibleTabs } from '@/components/detailTabs';
 import { ObjectBreadcrumb } from '@/components/ObjectBreadcrumb';
 import { useAuth } from '@/hooks/useAuth';
 import { useFeatures, useHosts, useKVMToolsLatest, useStorage, useVMs } from '@/hooks/useInventory';
@@ -469,15 +470,6 @@ function DeleteHostButton({ host }: { host: Host }) {
   );
 }
 
-const detailTabs = [
-  { to: '', label: 'Summary' },
-  { to: 'vms', label: 'VMs' },
-  { to: 'storage', label: 'Storage' },
-  { to: 'hardware', label: 'Hardware' },
-  { to: 'tasks', label: 'Tasks' },
-  { to: 'alarms', label: 'Alarms' },
-];
-
 export function HostDetail() {
   const { id } = useParams<{ id: string }>();
   const hosts = useHosts();
@@ -514,7 +506,7 @@ function Tabs({ id }: { id: string }) {
   const base = '/hosts/' + encodeURIComponent(id);
   return (
     <div style={tabBar}>
-      {detailTabs.filter(t => t.to !== 'alarms' || hasPerm('alarm.view')).map((t) => (
+      {visibleTabs(detailTabs, hasPerm).map((t) => (
         <NavLink
           key={t.to}
           to={t.to ? base + '/' + t.to : base}

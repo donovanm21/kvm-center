@@ -56,3 +56,70 @@ for (const permission of ['host.view', 'vm.view']) {
     await expect(page.locator('nav.sidebar a[href="/' + (permission === 'host.view' ? 'hosts' : 'vms') + '"]')).toBeVisible();
   });
 }
+
+test('inventory reveals the selected VM and switches task scope without carrying filters', async ({ page }) => {
+  await loginAsAdmin(page);
+  const [vm] = await (await page.request.get('/api/vms')).json();
+  const selected = { ...vm, name: 'Zebra' };
+  const peer = { ...vm, uuid: 'peer-vm', name: 'Comparison VM' };
+  const others = Array.from({ length: 40 }, (_, i) => ({ ...vm, uuid: 'extra-' + i, name: 'Build ' + i }));
+  await page.route('**/api/vms', route => route.fulfill({ json: [selected, ...others, peer] }));
+  await page.route('**/api/migrations', route => route.fulfill({ json: [] }));
+  const start = '/vms/' + encodeURIComponent(vm.uuid) + '/tasks';
+  await page.goto(start);
+  const panel = page.getByRole('region', { name: 'Task history' });
+  await panel.getByRole('searchbox').fill('original-filter');
+  const nav = page.getByRole('region', { name: 'Inventory' });
+  await nav.getByRole('button', { name: 'Inventory', exact: true }).click();
+  const parent = nav.getByRole('button', { name: 'VMs on ' + vm.host_id, exact: true });
+  await expect(parent).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.locator('a[aria-current]')).toHaveAttribute('href', start);
+  await expect(nav.locator('a[aria-current]')).toBeInViewport();
+  await parent.click();
+  await expect(parent).toHaveAttribute('aria-expanded', 'false');
+  await parent.click();
+  const next = nav.getByRole('link', { name: /Comparison VM/ });
+  await expect(next).toHaveAttribute('href', '/vms/peer-vm/tasks');
+  const details = page.waitForResponse(r => new URL(r.url()).pathname === '/api/tasks/recent'
+    && new URL(r.url()).searchParams.get('vm_uuid') === peer.uuid);
+  await next.press('Enter');
+  expect((await details).status()).toBe(200);
+  await expect(panel.getByRole('searchbox')).toHaveValue('');
+  await expect(nav.locator('a[aria-current]')).toHaveText(peer.name);
+  await expect(nav.locator('a[href^="/hosts/"]').filter({ hasText: vm.host_id })).toHaveAttribute(
+    'href', '/hosts/' + encodeURIComponent(vm.host_id));
+  await page.goBack();
+  await expect(panel.getByRole('searchbox')).toHaveValue('original-filter');
+  await expect(nav.locator('a[aria-current]')).toHaveAttribute('href', start);
+});
+
+test('inventory keeps host tabs, drops alarm selection and ignores unavailable tabs', async ({ page }) => {
+  await loginAsAdmin(page);
+  const [host] = await (await page.request.get('/api/hosts')).json();
+  const peer = { ...host, id: 'second node' };
+  await page.route('**/api/hosts', route => route.fulfill({ json: [host, peer] }));
+  const nav = page.getByRole('region', { name: 'Inventory' });
+  const open = nav.getByRole('button', { name: 'Inventory', exact: true });
+  const link = nav.getByRole('link', { name: /second node/ });
+  const base = '/hosts/' + encodeURIComponent(host.id);
+  await page.goto(base + '/alarms?occurrence=first');
+  await open.click();
+  await expect(link).toHaveAttribute('href', '/hosts/second%20node/alarms');
+  await link.click();
+  await expect(page).toHaveURL(url => url.pathname === '/hosts/second%20node/alarms' && !url.search);
+  await expect(page.getByRole('region', { name: 'Alarm history' })).toBeVisible();
+  await page.goto(base + '/storage');
+  await open.click();
+  await expect(link).toHaveAttribute('href', '/hosts/second%20node/storage');
+  await page.goto(base + '/unknown');
+  await open.click();
+  await expect(link).toHaveAttribute('href', '/hosts/second%20node');
+  await page.route('**/api/auth/me', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), permissions: ['host.view', 'vm.view'] } });
+  });
+  await page.goto(base + '/alarms');
+  await open.click();
+  await expect(page.getByText('Alarm history requires alarm.view permission.')).toBeVisible();
+  await expect(link).toHaveAttribute('href', '/hosts/second%20node');
+});
