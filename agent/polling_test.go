@@ -44,7 +44,11 @@ Domain: 'it's off'
 
 X
 ;;
-"domstats --list-running --cpu-total --balloon --nowait") cat <<'X'
+"list --uuid --name; echo STATS; domstats --list-running --cpu-total --balloon --nowait; echo AFTER; list --uuid --name") cat <<'X'
+11111111-1111-4111-8111-111111111111 web 1
+22222222-2222-4222-8222-222222222222 no driver
+
+STATS
 Domain: 'web 1'
   cpu.time=5000000000
   cpu.user=1
@@ -63,6 +67,9 @@ Domain: 'no driver'
 Domain: 'new'
   cpu.time=1
 
+AFTER
+11111111-1111-4111-8111-111111111111 web 1
+22222222-2222-4222-8222-222222222222 no driver
 X
 ;;`, fresh))
 
@@ -80,13 +87,13 @@ X
 	}
 	commands()
 	lastVMs.Store(&[]models.VM{
-		{Name: "web 1", UUID: "u-web", CPUCount: 2, MemUsageMB: 1},
+		{Name: "web 1", UUID: "11111111-1111-4111-8111-111111111111", CPUCount: 2, MemUsageMB: 1},
 		{Name: "it's off", UUID: "u-off", CPUCount: 1},
-		{Name: "no driver", UUID: "u-nodriver", CPUCount: 1, MemUsageMB: 2048},
+		{Name: "no driver", UUID: "22222222-2222-4222-8222-222222222222", CPUCount: 1, MemUsageMB: 2048},
 	})
 	t.Cleanup(func() { lastVMs.Store(nil) })
 	prevVMCPUMu.Lock()
-	prevVMCPU["web 1"] = struct {
+	prevVMCPU["11111111-1111-4111-8111-111111111111"] = struct {
 		cpuNs uint64
 		ts    time.Time
 	}{4_000_000_000, time.Now().Add(-time.Second)}
@@ -98,10 +105,10 @@ X
 		t.Fatalf("samples %v", got)
 	}
 	// One of two CPUs busy for a second; 4 GB less 1 GB free and 1 GB cache.
-	if s := got[0]; s.VmUuid != "u-web" || s.HostId != "host" || s.CpuUsage < 40 || s.CpuUsage > 50 || s.MemUsageMb != 2048 {
+	if s := got[0]; s.VmUuid != "11111111-1111-4111-8111-111111111111" || s.HostId != "host" || s.CpuUsage < 40 || s.CpuUsage > 50 || s.MemUsageMb != 2048 {
 		t.Errorf("web 1: %v", s)
 	}
-	if s := got[1]; s.VmUuid != "u-nodriver" || s.MemUsageMb != 2048 {
+	if s := got[1]; s.VmUuid != "22222222-2222-4222-8222-222222222222" || s.MemUsageMb != 2048 {
 		t.Errorf("without a balloon driver: %v", s)
 	}
 	if got := commands(); len(got) != 1 {
@@ -129,5 +136,38 @@ func TestBootReconcileDoesNotWaitForeverForLibvirt(t *testing.T) {
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("took %s", took)
+	}
+}
+
+func TestLiveSamplesNameReuse(t *testing.T) {
+	const oldID = "11111111-1111-4111-8111-111111111111"
+	const newID = "22222222-2222-4222-8222-222222222222"
+	virshAnswers(t, `
+"domstats --list-running --cpu-total --balloon --nowait") printf "Domain: 'web'\n  cpu.time=$CPU\n" ;;
+"list --uuid --name; echo STATS; domstats --list-running --cpu-total --balloon --nowait; echo AFTER; list --uuid --name")
+ printf "%s web\n\nSTATS\nDomain: 'web'\n  cpu.time=$CPU\n\nAFTER\n%s web\n" "$BEFORE" "$AFTER" ;;
+`)
+	prior := lastVMs.Swap(&[]models.VM{{Name: "web", UUID: oldID, CPUCount: 1, State: models.VMRunning}})
+	defer lastVMs.Store(prior)
+	defer sweepVMCPU(nil)
+	t.Setenv("BEFORE", oldID)
+	t.Setenv("AFTER", oldID)
+	t.Setenv("CPU", "1")
+	if got := liveSamples("host"); len(got) != 1 || got[0].VmUuid != oldID {
+		t.Fatalf("initial sample: %v", got)
+	}
+	t.Setenv("CPU", "5000000000")
+	for _, ids := range [][2]string{{newID, newID}, {oldID, newID}, {newID, oldID}} {
+		t.Setenv("BEFORE", ids[0])
+		t.Setenv("AFTER", ids[1])
+		if got := liveSamples("host"); len(got) != 0 {
+			t.Errorf("stale or changing identity %v produced %v", ids, got)
+		}
+	}
+	t.Setenv("BEFORE", newID)
+	t.Setenv("AFTER", newID)
+	lastVMs.Store(&[]models.VM{{Name: "web", UUID: newID, CPUCount: 1, State: models.VMRunning}})
+	if got := liveSamples("host"); len(got) != 1 || got[0].VmUuid != newID || got[0].CpuUsage != 0 {
+		t.Fatalf("replacement's first sample: %v", got)
 	}
 }

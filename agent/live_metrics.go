@@ -118,6 +118,25 @@ func sendLiveMetricsFrame(stream agentpb.AgentService_StreamVMMetricsClient, hos
 	return nil
 }
 
+// virsh domstats labels readings only by name. Check the running identities
+// on both sides of the read, in one process with one shared timeout.
+const livePoll = "list --uuid --name; echo STATS; domstats --list-running --cpu-total --balloon --nowait; echo AFTER; list --uuid --name"
+
+func liveIDs(list string) map[string]string {
+	ids := make(map[string]string)
+	for _, line := range strings.Split(list, "\n") {
+		id, name, ok := strings.Cut(line, " ")
+		if !ok || !commandUUIDPattern.MatchString(id) {
+			continue
+		}
+		if _, duplicate := ids[name]; duplicate {
+			id = ""
+		}
+		ids[name] = id
+	}
+	return ids
+}
+
 // liveSamples reads the CPU and memory use of all running VMs with one
 // command. What does not change so fast comes from the last full report; a VM
 // that is not in it yet follows with the next one.
@@ -129,15 +148,25 @@ func liveSamples(hostID string) []*agentpb.VMMetricSample {
 	ctx, cancel := context.WithTimeout(context.Background(), virshTimeout)
 	defer cancel()
 	// --nowait: a VM that is busy, as during a migration, must not hold up the others.
-	stats, err := domStats(ctx, "--list-running", "--cpu-total", "--balloon", "--nowait")
+	out, err := virshRead(ctx, livePoll)
 	if err != nil {
 		return nil // the report by HTTP says that libvirt does not answer
 	}
+	first, rest, ok := strings.Cut(string(out), "\nSTATS\n")
+	if !ok {
+		return nil
+	}
+	readings, last, ok := strings.Cut(rest, "\nAFTER\n")
+	if !ok {
+		return nil
+	}
+	before, after := liveIDs(first), liveIDs(last)
+	stats := parseDomStats(readings)
 	now := time.Now().Unix()
 	var samples []*agentpb.VMMetricSample
 	for _, vm := range *known {
 		values, running := stats[vm.Name]
-		if !running || vm.UUID == "" {
+		if !running || vm.UUID == "" || before[vm.Name] != vm.UUID || after[vm.Name] != vm.UUID {
 			continue
 		}
 		balloon := make(map[string]uint64)
@@ -154,7 +183,7 @@ func liveSamples(hostID string) []*agentpb.VMMetricSample {
 		samples = append(samples, &agentpb.VMMetricSample{
 			VmUuid:     vm.UUID,
 			HostId:     hostID,
-			CpuUsage:   cpuPercent(vm.Name, values["cpu.time"], vm.CPUCount),
+			CpuUsage:   cpuPercent(vm.UUID, values["cpu.time"], vm.CPUCount),
 			MemUsageMb: int64(used),
 			ReportedAt: now,
 		})
