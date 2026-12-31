@@ -435,11 +435,9 @@ function HostPicker({
         aria-controls={open ? listID : undefined}
         aria-activedescendant={open && filtered[active] ? `${listID}-${active}` : undefined}
         onFocus={() => show()}
-        onBlur={() => {
-          // Defer so an onMouseDown on the option below has a chance
-          // to fire before the popover unmounts.
-          setTimeout(() => setOpen(false), 120);
-        }}
+        // Options select on mouse down, before blur. A delayed close can
+        // dismiss a newly reopened list after the dialog focuses Host.
+        onBlur={() => setOpen(false)}
         onChange={(e) => {
           // While the list is closed the field shows the selected host, so
           // only the new character counts.
