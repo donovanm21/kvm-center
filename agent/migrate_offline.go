@@ -620,9 +620,14 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 	if err != nil {
 		return fmt.Errorf("dumpxml: %w", err)
 	}
-	_, disks, err := offlineDomain(definition)
+	sourceUUID, disks, err := offlineDomain(definition)
 	if err != nil {
 		return err
+	}
+	if !strings.EqualFold(sourceUUID, uuid) {
+		// Rollback must not restart a different guest under the old name.
+		running = false
+		return vmLeftOff{fmt.Errorf("the source UUID changed for %s after preflight. Check VM %s on the source host before restarting it", m.vmName, uuid)}
 	}
 
 	// What is copied must be what is removed at the end.
@@ -743,8 +748,21 @@ func (m offlineMove) run(ctx context.Context) (err error) {
 
 	// The destination has the VM now: from here on nothing is rolled back.
 	setMigStatus("cleanup", 98, "Cleaning up source host")
-	if _, err := undefineVM(m.vmName); err != nil {
-		m.log("warning: undefine on the source failed: " + err.Error() + ", clean up manually")
+	// Address the original domain even if its name was reused. Returning a
+	// migration error here would roll back an already verified destination.
+	if _, err := undefineVM(uuid); err != nil {
+		m.log("warning: undefine on the source failed: " + err.Error())
+		warning := "Source definition may remain. Do not start the source VM. Its disks were retained."
+		if _, disableErr := localVirsh("autostart", uuid, "--disable"); disableErr != nil {
+			m.log("warning: cannot disable source autostart: " + disableErr.Error())
+			warning += " Check source autostart before restarting the host."
+		} else {
+			warning += " Source autostart disabled."
+		}
+		migStatusMu.Lock()
+		migStatus.cleanupWarning = warning
+		migStatusMu.Unlock()
+		return nil
 	}
 	for _, d := range disks {
 		if err := os.Remove(d.Path); err != nil {

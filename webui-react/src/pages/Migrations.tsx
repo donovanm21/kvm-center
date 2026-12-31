@@ -184,9 +184,9 @@ export function Migrations() {
                       color: 'var(--text-muted)',
                       fontSize: 11,
                       maxWidth: 360,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                      lineHeight: 1.5,
                     }}
                     title={m.error || m.detail || ''}
                   >

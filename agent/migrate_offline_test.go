@@ -24,7 +24,7 @@ if [ "$1" = -c ]; then case $2 in qemu+*) host=dst ;; esac; shift 2; fi
 echo "$host $*" >>"$FAKE/log"
 vms=$FAKE/$host/vms; cmd=$1; shift
 [ -e "$FAKE/hook" ] && . "$FAKE/hook"
-case $cmd in destroy|undefine|dominfo|dumpxml) eval "id=\${$#}"; for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; [ $cmd = dumpxml ] && [ "$(cat "$v/uuid" 2>/dev/null)" = "$id" ] && { set -- "$(basename "$v")"; break; }; done ;; esac
+case $cmd in destroy|undefine|dominfo|dumpxml|autostart) eval "id=\${$#}"; for v in "$vms"/*; do [ "$(cat "$v/uuid" 2>/dev/null)" = "$1" ] && { shift; set -- "$(basename "$v")" "$@"; break; }; [ $cmd = dumpxml ] && [ "$(cat "$v/uuid" 2>/dev/null)" = "$id" ] && { set -- "$(basename "$v")"; break; }; done ;; esac
 last() { for a; do :; done; echo "$a"; }
 known() { [ -d "$vms/$1" ] || { echo "error: failed to get domain '$1'" >&2; exit 1; }; }
 case $cmd in
@@ -59,7 +59,13 @@ undefine)
   [ ! -e "$vms/$1/checkpoints" ] || case "$*" in *--checkpoints-metadata*) ;; *) echo "error: Requested operation is not valid: cannot delete inactive domain with 1 checkpoints" >&2; exit 1 ;; esac
   rm -r "$vms/$1" ;;
 dominfo) known "$1"; echo "Name:           $1"; echo "Autostart:      $([ -e "$vms/$1/autostart" ] && echo enable || echo disable)"; echo "Autostart Once: enable"; echo "Managed save:   $([ -e "$vms/$1/saved" ] && echo yes || echo no)" ;;
-autostart) known "$1"; : >"$vms/$1/autostart" ;;
+autostart)
+  known "$1"
+  case "$2" in
+    --disable) rm -f "$vms/$1/autostart" ;;
+    "") : >"$vms/$1/autostart" ;;
+    *) exit 1 ;;
+  esac ;;
 snapshot-list) n=$(last "$@"); known "$n"; cat "$vms/$n/snapshots" 2>/dev/null; echo ;;
 list) for v in "$vms"/*; do
     [ -d "$v" ] || continue
