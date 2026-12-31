@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,6 +20,7 @@ import (
 func TestProbeRepeatedCleanup(t *testing.T) {
 	for _, scenario := range []string{"success", "failure", "redirect", "timeout", "body-timeout", "oversize"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			var mu sync.Mutex
 			connections := map[net.Conn]bool{}
 			var handled atomic.Int32
@@ -34,6 +36,9 @@ func TestProbeRepeatedCleanup(t *testing.T) {
 					w.WriteHeader(302)
 				case "timeout":
 					<-r.Context().Done()
+					// Returning normally would let the server send an implicit
+					// 200 while the client is processing cancellation.
+					panic(http.ErrAbortHandler)
 				case "body-timeout":
 					w.Header().Set("Content-Length", "1")
 					w.WriteHeader(200)
@@ -55,11 +60,9 @@ func TestProbeRepeatedCleanup(t *testing.T) {
 			server.StartTLS()
 			defer server.Close()
 			for i := 0; i < 10; i++ {
-				timeout := 2 * time.Second
-				if scenario == "timeout" || scenario == "body-timeout" {
-					timeout = 100 * time.Millisecond
-				}
-				err := probe(context.Background(), server.URL+"/health", timeout)
+				// Allow time for loopback TLS even on a busy runner. Check the
+				// short overall deadline separately from the response phase.
+				err := probe(context.Background(), server.URL+"/health", 2*time.Second)
 				if (err == nil) != (scenario == "success") {
 					t.Fatalf("probe %d error=%v", i, err)
 				}
@@ -79,6 +82,12 @@ func TestProbeRepeatedCleanup(t *testing.T) {
 				case "timeout", "body-timeout":
 					if !errors.Is(err, context.DeadlineExceeded) {
 						t.Fatalf("wrong timeout: %v", err)
+					}
+					// Client.Do wraps failures before headers in *url.Error.
+					// Once it returns a response, the timeout must come from Read.
+					var requestErr *url.Error
+					if errors.As(err, &requestErr) != (scenario == "timeout") {
+						t.Fatalf("probe %d timed out in the wrong phase: %T: %v", i, err, err)
 					}
 				}
 			}
@@ -101,6 +110,24 @@ func TestProbeRepeatedCleanup(t *testing.T) {
 		})
 	}
 }
+
+func TestProbeShortDeadlineDuringTLS(t *testing.T) {
+	// Never accept the connection, so the TLS handshake cannot finish.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	const timeout = 100 * time.Millisecond
+	start := time.Now()
+	err = probe(ctx, "https://"+listener.Addr().String()+"/health", timeout)
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || time.Since(start) < timeout {
+		t.Fatalf("expected the probe's own deadline, got %v after %v (parent: %v)", err, time.Since(start), ctx.Err())
+	}
+}
+
 func TestProbeRejectsNonlocalAndUnboundedTargets(t *testing.T) {
 	for _, target := range []string{"http://127.0.0.1/health", "https://example.invalid/health", "https://192.0.2.1/health", "https://localhost/health", "https://user:password@127.0.0.1/health", "https://127.0.0.1/other", "https://127.0.0.1/health?x=y", "https://127.0.0.1/health#fragment"} {
 		if err := probe(context.Background(), target, time.Second); err == nil {
