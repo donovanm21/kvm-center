@@ -8,6 +8,8 @@ import { qk } from '@/queryKeys';
 import type { Host, MigrationRecord } from '@/types';
 import { notRunning } from '@/utils/vmStates';
 
+import { MobileListHeader } from './MobileListHeader';
+
 // Read-only overview: stat tiles + most-recent activity. The same
 // queries the desktop Dashboard uses, so the React Query cache is
 // shared if the operator flips between mobile and desktop.
@@ -17,6 +19,9 @@ export function MobileDashboard() {
   const vms = useDedupedVMs();
   const migrations = useQuery({ queryKey: qk.migrations(), queryFn: () => apiGet<MigrationRecord[]>('/api/migrations') });
 
+  const sources = [hosts, vms, migrations];
+  const hasData = sources.some((source) => source.data !== undefined);
+  const isError = sources.some((source) => source.isError);
   const hostList = hosts.data ?? [];
   const vmList = vms.data ?? [];
   const migList = migrations.data ?? [];
@@ -30,10 +35,15 @@ export function MobileDashboard() {
 
   return (
     <div className="m-screen" data-testid="mobile-dashboard">
-      <div className="m-screen-h">
-        <h1 className="m-h1">Overview</h1>
-        <p className="m-sub">Read-only fleet snapshot.</p>
-      </div>
+      <MobileListHeader
+        title="Overview"
+        query={{
+          isFetching: sources.some((source) => source.isFetching),
+          isError,
+          refetch: () => Promise.all(sources.map((source) => source.refetch())),
+        }}
+        summary={hasData ? (isError ? 'Some fleet data is unavailable.' : 'Read-only fleet snapshot.') : undefined}
+      />
 
       <div className="m-stats">
         <Stat label="Hosts online" value={hosts.data ? `${onlineHosts}/${hostList.length}` : '—'} foot={foot(hosts, `${hostList.length - onlineHosts} offline`)} />
@@ -48,7 +58,7 @@ export function MobileDashboard() {
           {recentMigs.length > 0 && hasPerm('audit.view') && <Link to="/m/activity">All activity</Link>}
         </div>
         {migrations.isLoading && <div className="m-placeholder">Loading…</div>}
-        {migrations.error && <div className="m-error">Failed to load migrations.{migrations.data ? ' Showing the last known list.' : ' Refresh the page to retry.'}</div>}
+        {migrations.error && <div className="m-error">Failed to load migrations.{migrations.data ? ' Showing the last known list.' : ''}</div>}
         {migrations.data && recentMigs.length === 0 && (
           <div className="m-placeholder">No migrations yet.</div>
         )}
