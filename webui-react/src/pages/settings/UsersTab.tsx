@@ -43,7 +43,7 @@ export function UsersTab() {
                 <th>Username</th>
                 <th>Email</th>
                 <th>Roles</th>
-                <th>Groups</th>
+                <th>Local groups</th>
                 <th>Status</th>
                 <th style={{ width: 160 }} />
               </tr>
@@ -223,7 +223,12 @@ function UserFormModal({ form, onClose }: { form: FormMode; onClose: () => void 
           empty={emptyChoices(roles, 'roles', 'No roles defined yet.')}
         />
       </Field>
-      <Field label="Groups">
+      <Field
+        label="Local groups"
+        hint={existing?.external_ids?.length
+          ? 'Directory groups are not synced. Changes here affect only this account in KVM Center.'
+          : undefined}
+      >
         <CheckList
           items={(groups.data ?? []).map((g) => ({ id: g.id, label: g.name }))}
           selected={groupIDs}
