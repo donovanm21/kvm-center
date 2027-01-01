@@ -52,6 +52,19 @@ account, the user's sessions end. API tokens keep working after a new
 password; revoke them in Settings → API Tokens if they may be known to
 someone else.
 
+## LDAP sign-in and local groups
+
+The provider's **User filter** controls who can sign in through LDAP.
+For example, a filter that requires membership in a directory group
+does not grant that group's members any KVM Center roles. Assign roles
+to the user or add them to local groups after their first sign-in.
+
+Removing someone from the required directory group blocks their next
+LDAP sign-in once the directory reflects the change. It leaves active sessions
+and local grants in place. To end sessions immediately, disable the user
+in KVM Center. Review their direct roles and local group memberships
+before restoring access.
+
 ## API tokens
 
 For scripting (`kvmctl`, CI, Ansible, etc.) mint a bearer token.

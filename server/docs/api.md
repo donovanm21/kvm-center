@@ -430,8 +430,15 @@ Delete a user. The last enabled admin cannot be deleted: `403`.
 ## Group + role management
 
 ### `GET/POST /api/groups`, `PUT/DELETE /api/groups/<id>`
-Groups bundle role IDs and a member list. Used by LDAP auth to
-map directory groups onto kvm-center roles.
+Members inherit the roles assigned to a local group. LDAP sign-in
+does not import directory groups or update local membership.
+
+### `GET/PUT /api/groups/<id>/members`
+`GET` lists the current users. `PUT` replaces the **entire** membership
+with the user IDs in `user_ids`. To add one user, read the current list
+and include the IDs of everyone who should remain. Sending
+`{"user_ids":[]}` removes every member. The response lists the IDs
+added and removed.
 
 ### `GET/POST /api/roles`, `PUT/DELETE /api/roles/<id>`
 A role is a name + a list of permission strings (`vm.console`,
