@@ -34,7 +34,7 @@ export interface AdminRole {
   id: string;
   name: string;
   description?: string;
-  permissions: string[];
+  permissions: string[] | null;
   built_in: boolean;
   created_at?: string;
 }
