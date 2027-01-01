@@ -144,6 +144,7 @@ export function useCreateUser() {
     onSuccess: () => {
       toast('success', 'User created');
       qc.invalidateQueries({ queryKey: qk.users() });
+      qc.invalidateQueries({ queryKey: qk.groups() });
     },
     onError: (err) => toast('error', 'Create failed: ' + (err instanceof Error ? err.message : String(err))),
   });
@@ -158,6 +159,7 @@ export function useUpdateUser() {
     onSuccess: () => {
       toast('success', 'User updated');
       qc.invalidateQueries({ queryKey: qk.users() });
+      qc.invalidateQueries({ queryKey: qk.groups() });
     },
     onError: (err) => toast('error', 'Update failed: ' + (err instanceof Error ? err.message : String(err))),
   });
@@ -171,6 +173,7 @@ export function useDeleteUser() {
     onSuccess: () => {
       toast('success', 'User deleted');
       qc.invalidateQueries({ queryKey: qk.users() });
+      qc.invalidateQueries({ queryKey: qk.groups() });
     },
     onError: (err) => toast('error', 'Delete failed: ' + (err instanceof Error ? err.message : String(err))),
   });
