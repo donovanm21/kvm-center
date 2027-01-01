@@ -1,43 +1,63 @@
 import { test, expect } from '@playwright/test';
 import { loginAsAdminMobile } from './_helpers';
-import { refreshQueries } from './_queries';
+import { holdAnswers, mockGet, refreshQueries } from './_queries';
 
-test('VM actions stay closed after inventory access returns', async ({ page, request }) => {
-  await page.clock.install();
-  await loginAsAdminMobile(page);
-  const suffix = Date.now();
-  const name = 'Snapshot operator ' + suffix;
-  const permissions = ['host.view', 'vm.view', 'vm.snapshot'];
-  const role = await page.request.post('/api/roles', { data: { name, permissions } });
-  expect(role.ok()).toBe(true);
-  const { id } = await role.json();
-  const user = { username: 'snapshot-' + suffix, password: 'synthetic-password' };
-  expect((await page.request.post('/api/users', { data: { ...user, role_ids: [id], enabled: true } })).ok()).toBe(true);
-  // Change the role from an independent administrator session.
-  expect((await request.post('/api/auth/login', { data: { username: 'admin', password: 'demo-password' } })).ok()).toBe(true);
-  await page.request.post('/api/auth/logout');
-  expect((await page.request.post('/api/auth/login', { data: user })).ok()).toBe(true);
-  const [vm] = await (await page.request.get('/api/vms')).json();
-  await page.goto('/vms/' + encodeURIComponent(vm.uuid));
-  const dialog = page.getByRole('dialog');
-  const openSnapshot = async () => {
-    await page.getByRole('button', { name: /Actions/ }).click();
-    await page.getByRole('menuitem', { name: /Snapshot/ }).click();
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator(':focus')).toHaveCount(1);
-  };
-  const update = async (grants: string[]) => {
-    expect((await request.put('/api/roles/' + id, { data: { name, permissions: grants } })).ok()).toBe(true);
-    await refreshQueries(page);
-  };
-  await openSnapshot();
-  await update(['host.view']);
-  await expect(page.getByText('VM inventory unavailable. Retry by refreshing the page.')).toBeVisible();
-  await expect(dialog).toHaveCount(0);
-  await update(permissions);
-  await expect(page.locator('.object-path [aria-current]')).toHaveText(vm.name);
-  await expect(dialog).toHaveCount(0);
-  await openSnapshot();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-});
+for (const [action, permission] of [
+  ['Snapshot', 'vm.view'],
+  ['Snapshot', 'vm.snapshot'],
+  ['Migrate', 'vm.migrate'],
+  ['Delete VM', 'vm.delete'],
+]) {
+  test(`${action} stays closed after ${permission} returns`, async ({ page, request }) => {
+    await page.clock.install();
+    await loginAsAdminMobile(page);
+    const suffix = Date.now();
+    const name = 'VM operator ' + suffix;
+    const permissions = ['host.view', 'vm.view', permission === 'vm.view' ? 'vm.snapshot' : permission];
+    const role = await page.request.post('/api/roles', { data: { name, permissions } });
+    expect(role.ok()).toBe(true);
+    const { id } = await role.json();
+    const user = { username: 'operator-' + suffix, password: 'synthetic-password' };
+    expect((await page.request.post('/api/users', { data: { ...user, role_ids: [id], enabled: true } })).ok()).toBe(true);
+    // Change the role from an independent administrator session.
+    expect((await request.post('/api/auth/login', { data: { username: 'admin', password: 'demo-password' } })).ok()).toBe(true);
+    await page.request.post('/api/auth/logout');
+    expect((await page.request.post('/api/auth/login', { data: user })).ok()).toBe(true);
+    const [vm] = await (await page.request.get('/api/vms')).json();
+    // Refuse each stream connection on demand to trigger a real session refresh.
+    const stream = permission === 'vm.view' ? null : await mockGet(page, '**/api/events', {});
+    if (stream) stream.status = 403;
+    let release = stream && holdAnswers(stream);
+    await page.goto('/vms/' + encodeURIComponent(vm.uuid));
+    const dialog = page.getByRole('dialog');
+    const openAction = async () => {
+      await page.getByRole('button', { name: /Actions/ }).click();
+      await page.getByRole('menuitem', { name: new RegExp(action) }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator(':focus')).toHaveCount(1);
+    };
+    const update = async (grants: string[]) => {
+      expect((await request.put('/api/roles/' + id, { data: { name, permissions: grants } })).ok()).toBe(true);
+      if (!stream || !release) return refreshQueries(page);
+      const refreshed = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
+      release();
+      release = holdAnswers(stream);
+      const me = await (await refreshed).json();
+      expect(me.permissions).toContain('vm.view');
+      expect(me.permissions.includes(permission)).toBe(grants.includes(permission));
+      // Let the stream reconnect before the administrator restores the role.
+      if (!grants.includes(permission)) await page.clock.fastForward(6000);
+    };
+    await openAction();
+    await update(stream ? ['host.view', 'vm.view'] : ['host.view']);
+    if (stream) await expect(page.locator('.object-path [aria-current]')).toHaveText(vm.name);
+    else await expect(page.getByText('VM inventory unavailable. Retry by refreshing the page.')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await update(permissions);
+    await expect(page.locator('.object-path [aria-current]')).toHaveText(vm.name);
+    await expect(dialog).toHaveCount(0);
+    await openAction();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
+}

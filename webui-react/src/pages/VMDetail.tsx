@@ -36,7 +36,12 @@ import { NumberInput } from '@/components/FormBits';
 import { qk } from '@/queryKeys';
 import { copyText } from '@/utils/clipboard';
 
-type ModalKind = null | 'snapshot' | 'delete' | 'migrate';
+const modalPermission = {
+  snapshot: 'vm.snapshot',
+  delete: 'vm.delete',
+  migrate: 'vm.migrate',
+} as const;
+type ModalKind = null | keyof typeof modalPermission;
 
 export function VMDetail() {
   const { uuid } = useParams<{ uuid: string }>();
@@ -44,11 +49,13 @@ export function VMDetail() {
 
   const vm = useMemo(() => (vms.data ?? []).find((v) => v.uuid === uuid), [vms.data, uuid]);
   const host = useMemo(() => hosts?.find((h) => h.id === vm?.host_id), [hosts, vm]);
-  const [modal, setModal] = useState<ModalKind>(null);
-  // A recovered inventory must not reopen an action the operator lost sight of.
+  const [selection, setSelection] = useState<ModalKind>(null);
+  const { hasPerm } = useAuth();
+  const modal = vm && selection && hasPerm(modalPermission[selection]) ? selection : null;
+  // Hide immediately and forget the selection so restored access cannot reopen it.
   useEffect(() => {
-    if (!vm) setModal(null);
-  }, [vm]);
+    if (selection && !modal) setSelection(null);
+  }, [selection, modal]);
 
   const path = <ObjectBreadcrumb kind="vm" vm={vm} host={host} tabs={detailTabs} />;
 
@@ -73,17 +80,17 @@ export function VMDetail() {
     <>
       {path}
       <InventoryStatus label="VM inventory" query={vms} />
-      <DetailHeader vm={vm} openModal={setModal} hasPeer={reports.length > 0} />
+      <DetailHeader vm={vm} openModal={setSelection} hasPeer={reports.length > 0} />
       <VMHostReports vm={vm} reports={reports} refresh={refresh} refreshing={refreshing} />
       <Tabs uuid={vm.uuid} />
       <TabBody vm={vm} host={host} />
-      <CreateSnapshotModal vm={vm} open={modal === 'snapshot'} onClose={() => setModal(null)} />
-      <DeleteVMModal vm={vm} open={modal === 'delete'} onClose={() => setModal(null)} />
+      <CreateSnapshotModal vm={vm} open={modal === 'snapshot'} onClose={() => setSelection(null)} />
+      <DeleteVMModal vm={vm} open={modal === 'delete'} onClose={() => setSelection(null)} />
       <MigrateModal
         vm={vm}
         hosts={hosts ?? []}
         open={modal === 'migrate'}
-        onClose={() => setModal(null)}
+        onClose={() => setSelection(null)}
       />
     </>
   );
@@ -119,9 +126,9 @@ function DetailHeader({ vm, openModal, hasPeer }: { vm: VM; hasPeer: boolean; op
     return { ok: true };
   };
   const life = gate('vm.lifecycle');
-  const snap = gate('vm.snapshot', 'disable_snapshots');
-  const mig = gate('vm.migrate', 'disable_migrations');
-  const del = gate('vm.delete', 'disable_vm_delete');
+  const snap = gate(modalPermission.snapshot, 'disable_snapshots');
+  const mig = gate(modalPermission.migrate, 'disable_migrations');
+  const del = gate(modalPermission.delete, 'disable_vm_delete');
 
   const running = vm.state === 'running';
   const stopped = vm.state === 'stopped';
