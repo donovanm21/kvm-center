@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- Refresh mobile Overview in place. If a source fails, retry without losing the other counts or recent migrations.
 - Refresh mobile Activity or retry a temporary outage without leaving the feed. The last known events stay visible while you reconnect.
 - On mobile, refresh or retry the Hosts and VMs lists without losing your filters or keyboard focus. A failed refresh keeps the last known list visible.
 - Administrators can check the recorded agent from power task details. See its outcome, worker return, cancellation request and outstanding commands separately from the stored task result.
