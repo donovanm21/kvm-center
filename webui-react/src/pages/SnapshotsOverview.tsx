@@ -262,7 +262,7 @@ function SnapshotDetail({ vm }: { vm: VM }) {
                 <td><span className={`state-pill ${s.state === 'running' ? 'running' : 'stopped'}`}>{s.state}</span></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
                 <td>
-                  <SnapshotActions vm={vm} snapshot={s} hasPeer={hasPeer} disabledReason={hasPermSnap ? undefined : 'Snapshots disabled or missing permission'} />
+                  <SnapshotActions key={JSON.stringify([vm.host_id, vm.uuid])} vm={vm} snapshot={s} hasPeer={hasPeer} disabledReason={hasPermSnap ? undefined : 'Snapshots disabled or missing permission'} />
                 </td>
               </tr>
             ))}

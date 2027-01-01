@@ -45,6 +45,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Snapshot Revert and Delete confirmations close when refreshed permissions disable the action. Restoring access requires a new confirmation.
 - VM details dismiss Snapshot, Migrate and Delete VM dialogs when a session refresh removes the required permission.
 - VM action dialogs stay closed when a missing or inaccessible VM returns to inventory.
 - Inventory tiles and recent migrations now follow changes to the reader’s role on refresh.
