@@ -99,7 +99,7 @@ function Pills({ values, label }: { values: string[]; label: (id: string) => str
   if (!values.length) return <span style={{ color: 'var(--text-faded)', fontSize: 11 }}>none</span>;
   return (
     <>
-      {values.map((v) => (
+      {[...new Set(values)].map((v) => (
         <span key={v} style={pillStyle}>{label(v)}</span>
       ))}
     </>
