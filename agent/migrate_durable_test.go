@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,18 +220,19 @@ func TestSyncOnDestinationWaitsForTheAgent(t *testing.T) {
 	poll, retry := migrationPoll, destinationSyncRetry
 	migrationPoll, destinationSyncRetry = time.Millisecond, 5*time.Second
 	t.Cleanup(func() { migrationPoll, destinationSyncRetry = poll, retry })
-	asked := 0
+	var asked atomic.Int32
 	dest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if asked++; asked < 3 {
+		if asked.Add(1) < 3 {
 			panic(http.ErrAbortHandler)
 		}
 		_ = json.NewEncoder(w).Encode(grantAnswer{BootID: "b"})
 	}))
 	address := strings.TrimPrefix(dest.URL, "http://")
-	if err := syncOnDestination(context.Background(), address, "g", "b"); err != nil || asked != 3 {
-		t.Errorf("asked %d times: %v", asked, err)
-	}
+	err := syncOnDestination(context.Background(), address, "g", "b")
 	dest.Close()
+	if got := asked.Load(); err != nil || got != 3 {
+		t.Errorf("asked %d times: %v", got, err)
+	}
 	destinationSyncRetry = 0
 	if err := syncOnDestination(context.Background(), address, "g", "b"); err == nil {
 		t.Error("no error without an agent")
