@@ -46,6 +46,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- Settings → Groups refreshes member counts after you create, edit or delete a user (#792).
 - Corrected the API guide’s description of LDAP groups and explained how directory membership changes affect active sessions.
 - Host maintenance now explains how to check remaining VMs and find drain skips that never appear in Migrations.
 - Connected pages pick up permission changes on the next live update heartbeat (normally within 20 seconds) without extending the idle session.
