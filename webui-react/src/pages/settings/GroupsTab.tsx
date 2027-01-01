@@ -53,7 +53,7 @@ export function GroupsTab() {
                     {(g.role_ids ?? []).length === 0 ? (
                       <span style={{ color: 'var(--text-faded)', fontSize: 11 }}>none</span>
                     ) : (
-                      (g.role_ids ?? []).map((rid) => (
+                      [...new Set(g.role_ids)].map((rid) => (
                         <span key={rid} style={pillStyle}>{roleName(rid)}</span>
                       ))
                     )}
