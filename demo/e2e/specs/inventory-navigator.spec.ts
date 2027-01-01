@@ -146,3 +146,31 @@ test('Tab skips the closed drawer and reaches Inventory when navigation is visib
   await expect(inventory).toBeFocused();
   await expect(inventory).toBeInViewport();
 });
+
+for (const kind of ['hosts', 'vms']) {
+  test(`keyboard can skip from selected ${kind} row to main content`, async ({ page }) => {
+    await page.clock.install();
+    await loginAsAdmin(page);
+    const inventory = page.getByRole('region', { name: 'Inventory' });
+    await inventory.getByRole('button', { name: 'Inventory', exact: true }).press('Enter');
+    if (kind === 'vms') await inventory.getByRole('button', { name: /^VMs on / }).first().press('Space');
+    const row = inventory.locator(`a[href^="/${kind}/"]`).first();
+    await row.press('Enter');
+    await expect(row).toHaveAttribute('aria-current', 'page');
+    await expect(row).toBeFocused();
+    await page.keyboard.press('Tab');
+    const skip = inventory.getByRole('button', { name: 'Skip to selected object' });
+    await expect(skip).toBeFocused();
+    await Promise.all([page.waitForResponse(`**/api/${kind}`), page.clock.fastForward(61_000)]);
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport({ ratio: 0.95 });
+    await page.keyboard.press('Shift+Tab');
+    await expect(row).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Summary', exact: true })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('main :focus')).toBeVisible();
+  });
+}

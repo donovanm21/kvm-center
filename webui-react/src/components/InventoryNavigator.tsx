@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { NavLink, useMatch } from 'react-router-dom';
 
 import { useAuth } from '@/hooks/useAuth';
@@ -9,7 +9,9 @@ import { hostTabs, visibleTabs, vmTabs } from './detailTabs';
 import { LockBadge } from './StatePill';
 import './InventoryNavigator.css';
 
-export function InventoryNavigator() {
+type InventoryProps = { onSkip: () => void };
+
+export function InventoryNavigator({ onSkip }: InventoryProps) {
   const [open, setOpen] = useState(false);
   return (
     <section className="inventory-nav" aria-label="Inventory">
@@ -23,7 +25,7 @@ export function InventoryNavigator() {
         Inventory
         <span className="inventory-caret" aria-hidden>›</span>
       </button>
-      {open && <InventoryList />}
+      {open && <InventoryList onSkip={onSkip} />}
     </section>
   );
 }
@@ -34,7 +36,7 @@ function revealSelection(row: HTMLElement | null) {
   row?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function InventoryList() {
+function InventoryList({ onSkip }: InventoryProps) {
   const hosts = useHosts();
   const vms = useDedupedVMs();
   const { lockOf, isLoading: loadingLocks } = useVMLocks();
@@ -82,6 +84,7 @@ function InventoryList() {
   if (hosts.error || vms.error) return <p role="alert">Inventory unavailable</p>;
   if (hosts.isLoading || vms.isLoading || loadingLocks) return <p role="status">Loading inventory…</p>;
 
+  const skip = <button type="button" className="inventory-skip" onClick={onSkip}>Skip to selected object</button>;
   return (
     <div className="inventory-list">
       <input type="search" aria-label="Search inventory" placeholder="Find a host or VM"
@@ -111,6 +114,7 @@ function InventoryList() {
                 <span className="inventory-count">{guests.length}</span>
               </NavLink>
             </div>
+            {hostRoute?.params.id === host.id && skip}
             {show && guests.map(vm => {
               const lock = lockOf(vm);
               const reveal = !query && selectedVM === vm.uuid ? revealSelection : undefined;
@@ -120,12 +124,15 @@ function InventoryList() {
                   {name}<LockBadge reason={lock} />
                 </span>
               ) : (
-                <NavLink ref={reveal} className="inventory-guest" key={vm.uuid}
-                  to={`/vms/${encodeURIComponent(vm.uuid)}` + (vmTab ? '/' + vmTab.to : '')}
-                  title={`${vm.name} · ${vm.state}`}>
-                  <span className={`inventory-state ${vm.state}`} role="img" aria-label={vm.state} />
-                  {name}
-                </NavLink>
+                <Fragment key={vm.uuid}>
+                  <NavLink ref={reveal} className="inventory-guest"
+                    to={`/vms/${encodeURIComponent(vm.uuid)}` + (vmTab ? '/' + vmTab.to : '')}
+                    title={`${vm.name} · ${vm.state}`}>
+                    <span className={`inventory-state ${vm.state}`} role="img" aria-label={vm.state} />
+                    {name}
+                  </NavLink>
+                  {selectedVM === vm.uuid && skip}
+                </Fragment>
               );
             })}
           </div>
