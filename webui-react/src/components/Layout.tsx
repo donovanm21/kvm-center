@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link, NavLink, useLocation, useMatch, useNavigationType } from 'react-router-dom';
 
 import { apiGet } from '@/api/client';
@@ -74,11 +74,13 @@ export function Layout({ children }: { children: ReactNode }) {
   // The main landmark survives lazy page loads and the task dialog closing.
   const main = useRef<HTMLElement>(null);
   const navigation = useNavigationType();
-  useEffect(() => {
-    if (navigation === 'POP' || !loc.state?.fromTask) return;
+  const focusMain = useCallback(() => {
     main.current?.scrollTo(0, 0);
     main.current?.focus();
-  }, [loc, navigation]);
+  }, []);
+  useEffect(() => {
+    if (navigation !== 'POP' && loc.state?.fromTask) focusMain();
+  }, [loc, navigation, focusMain]);
 
   return (
     <div className="app-shell">
@@ -86,7 +88,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <div className={'nav-backdrop' + (navOpen ? ' open' : '')} onClick={dismissDrawer} />
       <div className="app-body">
         <nav ref={drawer} id="sidebar" className={'sidebar' + (navOpen ? ' open' : '')}>
-          {hasPerm('host.view') && hasPerm('vm.view') && <InventoryNavigator />}
+          {hasPerm('host.view') && hasPerm('vm.view') && <InventoryNavigator onSkip={focusMain} />}
           <div className="sidebar-section-title">Overview</div>
           {NAV_MAIN.filter((e) => !e.requires || hasPerm(e.requires)).map((e) => (
             <NavLink

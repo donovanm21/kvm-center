@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- In desktop Inventory, press Tab after selecting a host or VM, then Enter to skip directly to its details.
 - Settings → Users now labels local groups and explains that directory groups do not sync when you edit a federated account.
 - Refresh mobile Overview in place. If a source fails, retry without losing the other counts or recent migrations.
 - Refresh mobile Activity or retry a temporary outage without leaving the feed. The last known events stay visible while you reconnect.

@@ -28,3 +28,10 @@ body.light-mode .inventory-list a[aria-current] { color: var(--accent-dim); }
 .inventory-list :is(button, a) { scroll-margin-top: 40px; }
 .inventory-state.stopped, .inventory-state.offline { border-radius: 1px; }
 .inventory-state.paused { border-radius: 0; background: transparent; border-width: 0 2px; }
+
+.inventory-skip { display: block; width: 100%; padding: 8px; font: inherit; }
+.inventory-skip:not(:focus) { height: 0; padding: 0; overflow: hidden; }
+@media (max-width: 1024px) {
+  /* The drawer traps focus until it closes. */
+  .inventory-skip { display: none; }
+}
