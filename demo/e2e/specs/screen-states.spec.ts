@@ -459,3 +459,50 @@ test('the name in a list opens the page once, or only a new tab', async ({ page,
     await expect(link).toBeVisible();
   }
 });
+
+for (const audit of [true, false]) {
+  test(`maintenance drain distinguishes skipped and submitted VMs (audit ${audit})`, async ({ page }) => {
+    await inventory(page, vm(), vm({ name: 'moving-vm', uuid: gone }));
+    if (!audit) {
+      await page.route('**/api/auth/me', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(),
+          permissions: ['host.view', 'host.manage', 'vm.view', 'vm.migrate'] } });
+      });
+    }
+    await mockGet(page, '**/api/settings', { disable_migrations: false });
+    const hosts = await mockGet(page, '**/api/hosts', [{ id: 'fixture-a', status: 'online', maintenance_mode: false }]);
+    await page.route('**/api/hosts/fixture-a/maintenance/enter', async route => {
+      expect(route.request().postDataJSON()).toMatchObject({ drain: true, mode: 'live' });
+      hosts.json = [{ id: 'fixture-a', status: 'online', maintenance_mode: true }];
+      await route.fulfill({ json: { status: 'ok' } });
+    });
+    await mockGet(page, '**/api/migrations', [{ id: 'move', vm_name: 'moving-vm', source_host: 'fixture-a',
+      dest_host: 'fixture-b', mode: 'live', status: 'running', started_at: 1735689600, progress: 21 }]);
+    await page.goto('/hosts/fixture-a');
+    await page.getByRole('button', { name: 'Enter maintenance' }).click();
+    const dialog = page.getByRole('dialog', { name: /Enter maintenance/ });
+    await dialog.getByRole('checkbox', { name: /Drain VMs/ }).check();
+    await expect(dialog).toContainText('Skipped VMs');
+    await expect(dialog).toContainText(audit ? 'Audit Log' : 'ask an administrator');
+    await dialog.getByRole('button', { name: 'Enter & drain' }).click();
+    await expect(page.getByText(/Drain requested/)).toBeVisible();
+    const notice = page.getByRole('note', { name: 'Maintenance checks' });
+    await expect(notice.getByRole('link', { name: 'Audit Log' })).toHaveCount(audit ? 1 : 0);
+    if (audit) {
+      await mockGet(page, '**/api/audit?*', { total: 1, offset: 0, limit: 50, events: [{
+        id: 'skip', at: new Date().toISOString(), action: 'migration.start', resource: 'vm/' + uuid,
+        success: false, error: 'Required separation excludes the only peer', detail: { reason: 'drain', source: 'fixture-a' },
+      }] });
+      await notice.getByRole('link', { name: 'Audit Log' }).click();
+      await expect(page.getByRole('row').filter({ hasText: uuid })).toContainText('Required separation');
+      await page.goBack();
+    }
+    await notice.getByRole('link', { name: 'Check remaining VMs' }).click();
+    await expect(page.getByText('fixture-vm', { exact: true }).first()).toBeVisible();
+    await page.goBack();
+    await notice.getByRole('link', { name: 'Migrations' }).click();
+    await expect(page.getByText('moving-vm', { exact: true })).toBeVisible();
+    await expect(page.getByText('fixture-vm', { exact: true })).toHaveCount(0);
+  });
+}

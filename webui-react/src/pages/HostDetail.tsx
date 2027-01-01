@@ -58,7 +58,7 @@ function MaintenanceToggle({ host }: { host: Host }) {
         on
           ? 'Host back in service'
           : drain
-            ? `Host entered maintenance — draining VMs (${mode})`
+            ? `Drain requested (${mode}). Check remaining VMs before taking the host offline.`
             : 'Host entered maintenance mode',
       );
       qc.invalidateQueries({ queryKey: qk.hosts() });
@@ -129,9 +129,13 @@ function MaintenanceToggle({ host }: { host: Host }) {
             </div>
           )}
           {drain && (
-            <div className="tone-pill" style={{ fontSize: 11, alignSelf: 'flex-start' }}>
-              Migrations run sequentially in the background — watch progress in Migrations.
-            </div>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+              Drain runs one VM at a time after maintenance starts. Check remaining VMs before taking this host offline.
+              {' '}Submitted moves appear in Migrations. Skipped VMs do not appear there.
+              {' '}{hasPerm('audit.view')
+                ? 'Check Settings → Audit Log for failed migration.start events.'
+                : 'For skip reasons, ask an administrator to check the audit log.'}
+            </p>
           )}
         </div>
       </Modal>
@@ -542,6 +546,7 @@ function TabBody({ host }: { host: Host }) {
 
 /* ── Summary ─────────────────────────────────────────────── */
 function SummaryTab({ host }: { host: Host }) {
+  const { hasPerm } = useAuth();
   const eta = realTime(host.expected_return_at);
   const vms = useVMs();
   const storage = useStorage();
@@ -655,6 +660,20 @@ function SummaryTab({ host }: { host: Host }) {
         )}
       </div>
 
+      {host.maintenance_mode && (
+        <div className="panel" role="note" aria-label="Maintenance checks" style={{ padding: 16, lineHeight: 1.5 }}>
+          Maintenance mode does not guarantee evacuation.{' '}
+          {hasPerm('vm.view') ? (
+            <>
+              <Link to={`/hosts/${encodeURIComponent(host.id)}/vms`}>Check remaining VMs</Link> before taking this host offline.
+              {' '}Track submitted moves in <Link to="/migrations">Migrations</Link>.
+            </>
+          ) : 'Ask an administrator to verify remaining VMs before taking this host offline.'}
+          {' '}For skipped moves, {hasPerm('audit.view')
+            ? <>check <Link to="/settings/audit">Audit Log</Link> for failed migration.start events.</>
+            : 'ask an administrator to check the audit log.'}
+        </div>
+      )}
       <InventoryStatus label="VM inventory" query={vms} />
       <InventoryStatus label="Storage inventory" query={storage} />
       {/* Four-up stat row */}
