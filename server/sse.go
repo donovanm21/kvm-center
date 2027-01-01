@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -203,6 +204,7 @@ func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 		// The stream can outlive the session or token it was opened with, and
 		// the permissions of its user. An open stream is no activity, so this
 		// must not extend the session.
+		var sentPermissions map[string]bool
 		opened := r
 		stillAllowed := func() bool {
 			current, _, refusal := authenticate(store, opened, store.GetSession)
@@ -220,6 +222,21 @@ func handleSSEEvents(store *Store, hub *SSEHub) http.HandlerFunc {
 			case <-heartbeat.C:
 				if !stillAllowed() {
 					return
+				}
+				// Send the first snapshot after each connection and changes since.
+				// A separate /auth/me request would renew the idle session.
+				if tokenIDFromRequest(r) == "" {
+					perms := effectivePermissions(store, userFromRequest(r))
+					if sentPermissions == nil || !maps.Equal(sentPermissions, perms) {
+						data, err := json.Marshal(map[string]any{"user_id": user, "permissions": permListFromMap(perms)})
+						if err != nil {
+							return
+						}
+						if _, err := fmt.Fprintf(w, "event: permissions\ndata: %s\n\n", data); err != nil {
+							return
+						}
+						sentPermissions = perms
+					}
 				}
 				// Comment lines are ignored by EventSource but keep
 				// intermediaries from timing the socket out.

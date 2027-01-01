@@ -16,6 +16,7 @@ interface AuthState {
   register: (username: string, password: string, email?: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  updatePermissions: (permissions: string[]) => void;
 }
 
 export type LoginResult =
@@ -129,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthState>(
-    () => ({ user, permissions, loading, firstRun, hasPerm, login, register, logout, refresh }),
+    () => ({ user, permissions, updatePermissions: setPermissions, loading, firstRun, hasPerm, login, register, logout, refresh }),
     [user, permissions, loading, firstRun, hasPerm, login, register, logout, refresh],
   );
 

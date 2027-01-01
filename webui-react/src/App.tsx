@@ -68,7 +68,7 @@ function useMobileAutoRedirect() {
 }
 
 function Shell() {
-  const { user, loading, hasPerm, refresh } = useAuth();
+  const { user, loading, hasPerm, refresh, updatePermissions } = useAuth();
   const qc = useQueryClient();
   const location = useLocation();
   useMobileAutoRedirect();
@@ -88,8 +88,11 @@ function Shell() {
   useEffect(() => {
     if (!userID) return;
     // An ended session leads back to the login page.
-    return subscribeToServerEvents(qc, () => void refresh());
-  }, [userID, qc, refresh]);
+    return subscribeToServerEvents(qc, () => void refresh(), (id, permissions) => {
+      if (id === userID) updatePermissions(permissions);
+      else void refresh();
+    });
+  }, [userID, qc, refresh, updatePermissions]);
 
   // First-boot wizard gate. Runs after login so it has user context.
   // Only admins see the wizard; non-admins skip it entirely because
