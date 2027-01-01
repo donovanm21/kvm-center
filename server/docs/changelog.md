@@ -47,6 +47,7 @@ history for per-commit detail.
 
 ### Fixed
 - Settings → Groups refreshes member counts after you create, edit or delete a user (#792).
+- Groups counts each member once even when an account lists the same group more than once (#795).
 - Corrected the API guide’s description of LDAP groups and explained how directory membership changes affect active sessions.
 - Host maintenance now explains how to check remaining VMs and find drain skips that never appear in Migrations.
 - Connected pages pick up permission changes on the next live update heartbeat (normally within 20 seconds) without extending the idle session.
