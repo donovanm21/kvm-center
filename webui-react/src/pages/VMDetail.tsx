@@ -1558,7 +1558,7 @@ function SnapshotsTab({ vm }: { vm: VM }) {
                 </td>
                 <td><StatePill state={s.state === 'running' ? 'running' : 'stopped'} label={s.state} /></td>
                 <td style={{ color: 'var(--text-faded)', fontSize: 11 }}>{s.parent || '—'}</td>
-                <td><SnapshotActions vm={vm} snapshot={s} hasPeer={hasPeer} disabledReason={canSnap ? undefined : 'Snapshots disabled or missing permission'} /></td>
+                <td><SnapshotActions key={JSON.stringify([vm.host_id, vm.uuid])} vm={vm} snapshot={s} hasPeer={hasPeer} disabledReason={canSnap ? undefined : 'Snapshots disabled or missing permission'} /></td>
               </tr>
             ))}
           </tbody>

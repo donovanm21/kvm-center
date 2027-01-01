@@ -5,6 +5,8 @@ import { holdAnswers, mockGet, refreshQueries } from './_queries';
 for (const [action, permission] of [
   ['Snapshot', 'vm.view'],
   ['Snapshot', 'vm.snapshot'],
+  ['Revert', 'vm.snapshot'],
+  ['Delete', 'vm.snapshot'],
   ['Migrate', 'vm.migrate'],
   ['Delete VM', 'vm.delete'],
 ]) {
@@ -28,11 +30,20 @@ for (const [action, permission] of [
     const stream = permission === 'vm.view' ? null : await mockGet(page, '**/api/events', {});
     if (stream) stream.status = 403;
     let release = stream && holdAnswers(stream);
-    await page.goto('/vms/' + encodeURIComponent(vm.uuid));
+    const snapshotRow = action === 'Revert' || action === 'Delete';
+    if (snapshotRow) {
+      await mockGet(page, '**/api/vms/snapshots?*', { snapshots: [{ name: 'clean', state: 'running' }] });
+    }
+    await page.goto('/vms/' + encodeURIComponent(vm.uuid) + (snapshotRow ? '/snapshots' : ''));
+    const rowButton = page.getByRole('row').filter({ hasText: 'clean' }).getByRole('button', { name: action, exact: true });
     const dialog = page.getByRole('dialog');
     const openAction = async () => {
-      await page.getByRole('button', { name: /Actions/ }).click();
-      await page.getByRole('menuitem', { name: new RegExp(action) }).click();
+      if (snapshotRow) {
+        await rowButton.click();
+      } else {
+        await page.getByRole('button', { name: /Actions/ }).click();
+        await page.getByRole('menuitem', { name: new RegExp(action) }).click();
+      }
       await expect(dialog).toBeVisible();
       await expect(dialog.locator(':focus')).toHaveCount(1);
     };
@@ -50,11 +61,13 @@ for (const [action, permission] of [
     };
     await openAction();
     await update(stream ? ['host.view', 'vm.view'] : ['host.view']);
-    if (stream) await expect(page.locator('.object-path [aria-current]')).toHaveText(vm.name);
+    if (stream) await expect(page.locator('.object-path [aria-current]')).toHaveText(snapshotRow ? 'Snapshots' : vm.name);
     else await expect(page.getByText('VM inventory unavailable. Retry by refreshing the page.')).toBeVisible();
     await expect(dialog).toHaveCount(0);
+    if (snapshotRow) await expect(rowButton).toBeDisabled();
     await update(permissions);
-    await expect(page.locator('.object-path [aria-current]')).toHaveText(vm.name);
+    if (snapshotRow) await expect(rowButton).toBeEnabled();
+    await expect(page.locator('.object-path [aria-current]')).toHaveText(snapshotRow ? 'Snapshots' : vm.name);
     await expect(dialog).toHaveCount(0);
     await openAction();
     await page.keyboard.press('Escape');

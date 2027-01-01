@@ -52,34 +52,36 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     setPending(null);
   };
 
-  const destructive = pending?.destructive ?? true;
-
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      {pending && (
-        <Modal
-          open
-          title={pending.title}
-          onClose={() => close(false)}
-          width={460}
-          footer={
-            <>
-              <button onClick={() => close(false)}>{pending.cancelLabel ?? 'Cancel'}</button>
-              <button
-                className={destructive ? 'btn-danger' : 'btn-primary-sm'}
-                onClick={() => close(true)}
-                autoFocus
-              >
-                {pending.confirmLabel}
-              </button>
-            </>
-          }
-        >
-          {pending.body && <div style={{ fontSize: 14, color: 'var(--text-body)' }}>{pending.body}</div>}
-        </Modal>
-      )}
+      {pending && <ConfirmDialog {...pending} resolve={close} />}
     </ConfirmContext.Provider>
+  );
+}
+
+export function ConfirmDialog({ resolve: close, destructive = true, ...pending }: PendingConfirm) {
+  return (
+    <Modal
+      open
+      title={pending.title}
+      onClose={() => close(false)}
+      width={460}
+      footer={
+        <>
+          <button onClick={() => close(false)}>{pending.cancelLabel ?? 'Cancel'}</button>
+          <button
+            className={destructive ? 'btn-danger' : 'btn-primary-sm'}
+            onClick={() => close(true)}
+            autoFocus
+          >
+            {pending.confirmLabel}
+          </button>
+        </>
+      }
+    >
+      {pending.body && <div style={{ fontSize: 14, color: 'var(--text-body)' }}>{pending.body}</div>}
+    </Modal>
   );
 }
 

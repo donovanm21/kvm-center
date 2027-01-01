@@ -1,4 +1,5 @@
-import { useConfirm } from '@/hooks/useConfirm';
+import { useState } from 'react';
+import { ConfirmDialog } from '@/hooks/useConfirm';
 import { useDeleteSnapshot, useRevertSnapshot } from '@/hooks/useSnapshots';
 import type { Snapshot, VM } from '@/types';
 
@@ -10,40 +11,43 @@ import type { Snapshot, VM } from '@/types';
 export function SnapshotActions({ vm, snapshot, hasPeer, disabledReason }: { vm: VM; snapshot: Snapshot; hasPeer: boolean; disabledReason?: string }) {
   const revert = useRevertSnapshot();
   const del = useDeleteSnapshot();
-  const confirm = useConfirm();
+  const [action, setAction] = useState<'Revert' | 'Delete' | null>(null);
   const target = { host_id: vm.host_id, vm_uuid: vm.uuid, vm_name: vm.name, name: snapshot.name };
   const disabled = !!disabledReason || revert.isPending || del.isPending;
 
-  const onRevert = async () => {
-    if (await confirm({
-      title: 'Revert to snapshot?',
-      body: (
-        <>
-          Revert <strong>{vm.name}</strong> to <code>{snapshot.name}</code>? Everything the VM has
-          written since then is permanently lost.
-          {snapshot.state !== 'running' && vm.state === 'running' && ' The VM was not running then, so it will be off afterwards.'}
-        </>
-      ),
-      confirmLabel: 'Revert',
-    })) revert.mutate(target);
-  };
-  const onDelete = async () => {
-    if (await confirm({
-      title: 'Delete snapshot?',
-      body: <>Delete <code>{snapshot.name}</code> from <strong>{vm.name}</strong>? You can no longer go back to it. The VM itself does not change.</>,
-      confirmLabel: 'Delete',
-    })) del.mutate(target);
+  // A confirmation belongs to this row and only while its action is available.
+  if (action && (disabled || (action === 'Revert' && hasPeer))) setAction(null);
+
+  const resolve = (ok: boolean) => {
+    setAction(null);
+    if (ok && action) (action === 'Revert' ? revert : del).mutate(target);
   };
 
   return (
     <div style={{ display: 'flex', gap: 6 }}>
-      <button type="button" className="btn-secondary-sm" disabled={disabled || hasPeer} onClick={onRevert}
+      <button type="button" className="btn-secondary-sm" disabled={disabled || hasPeer} onClick={() => setAction('Revert')}
         title={disabledReason ?? (hasPeer ? 'Multiple hosts list this VM UUID' : 'Revert the VM to this snapshot')}>
         <RevertIcon /> Revert
       </button>
-      <button type="button" className="btn-danger-sm" disabled={disabled} onClick={onDelete} title={disabledReason}>
+      <button type="button" className="btn-danger-sm" disabled={disabled} onClick={() => setAction('Delete')} title={disabledReason}>
         <TrashIcon /> Delete
       </button>
+      {action && (
+        <ConfirmDialog
+          title={action === 'Revert' ? 'Revert to snapshot?' : 'Delete snapshot?'}
+          confirmLabel={action}
+          resolve={resolve}
+          body={action === 'Revert' ? (
+            <>
+              Revert <strong>{vm.name}</strong> to <code>{snapshot.name}</code>? Everything the VM has
+              written since then is permanently lost.
+              {snapshot.state !== 'running' && vm.state === 'running' && ' The VM was not running then, so it will be off afterwards.'}
+            </>
+          ) : (
+            <>Delete <code>{snapshot.name}</code> from <strong>{vm.name}</strong>? You can no longer go back to it. The VM itself does not change.</>
+          )}
+        />
+      )}
     </div>
   );
 }
