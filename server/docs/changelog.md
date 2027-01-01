@@ -45,6 +45,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- VM action dialogs stay closed when a missing or inaccessible VM returns to inventory.
 - Inventory tiles and recent migrations now follow changes to the reader’s role on refresh.
 - Opening a saved mobile Activity link without audit access now explains the permission requirement and links back to Overview.
 - Keyboard navigation skips the closed sidebar on tablets and narrow windows. Open the navigation menu to reach Inventory and the other sidebar links.

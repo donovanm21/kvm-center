@@ -45,6 +45,10 @@ export function VMDetail() {
   const vm = useMemo(() => (vms.data ?? []).find((v) => v.uuid === uuid), [vms.data, uuid]);
   const host = useMemo(() => hosts?.find((h) => h.id === vm?.host_id), [hosts, vm]);
   const [modal, setModal] = useState<ModalKind>(null);
+  // A recovered inventory must not reopen an action the operator lost sight of.
+  useEffect(() => {
+    if (!vm) setModal(null);
+  }, [vm]);
 
   const path = <ObjectBreadcrumb kind="vm" vm={vm} host={host} tabs={detailTabs} />;
 
