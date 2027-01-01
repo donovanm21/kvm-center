@@ -24,7 +24,7 @@ export function MobileHosts() {
 
   return (
     <div className="m-screen" data-testid="mobile-hosts">
-      <MobileListHeader title="Hosts" query={hosts} countLabel="in cluster" />
+      <MobileListHeader title="Hosts" query={hosts} summary={hosts.data && `${hosts.data.length} in cluster`} />
 
       <input
         className="m-search"

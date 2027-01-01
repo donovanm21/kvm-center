@@ -29,7 +29,7 @@ export function MobileVMs() {
 
   return (
     <div className="m-screen" data-testid="mobile-vms">
-      <MobileListHeader title="VMs" query={vms} countLabel="virtual machines" />
+      <MobileListHeader title="VMs" query={vms} summary={vms.data && `${vms.data.length} virtual machines`} />
 
       <input
         className="m-search"

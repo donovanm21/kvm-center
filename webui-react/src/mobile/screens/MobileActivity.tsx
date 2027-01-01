@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiError, apiGet } from '@/api/client';
 
+import { MobileListHeader } from './MobileListHeader';
+
 interface AuditEvent {
   id: string;
   at: string;
@@ -44,13 +46,14 @@ export function MobileActivity() {
 
   return (
     <div className="m-screen" data-testid="mobile-activity">
-      <div className="m-screen-h">
-        <h1 className="m-h1">Activity</h1>
-        <p className="m-sub">{q.data ? `Most recent ${events.length} of ${q.data.total} events.` : q.error ? 'Unavailable' : 'Loading…'}</p>
-      </div>
+      <MobileListHeader
+        title="Activity"
+        query={q}
+        summary={q.data && `Most recent ${events.length} of ${q.data.total} events.`}
+      />
 
       {q.isLoading && <div className="m-placeholder">Loading…</div>}
-      {q.error && <div className="m-error">Failed to load audit log.{q.data ? ' Showing the last known events.' : ' Refresh the page to retry.'}</div>}
+      {q.error && <div className="m-error" role="alert">Failed to load audit log.{q.data ? ' Showing the last known events.' : ''}</div>}
       {q.data && events.length === 0 && (
         <div className="m-placeholder">No audit events yet.</div>
       )}

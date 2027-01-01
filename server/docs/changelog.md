@@ -15,6 +15,7 @@ history for per-commit detail.
 ## v5.61
 
 ### Added
+- Refresh mobile Activity or retry a temporary outage without leaving the feed. The last known events stay visible while you reconnect.
 - On mobile, refresh or retry the Hosts and VMs lists without losing your filters or keyboard focus. A failed refresh keeps the last known list visible.
 - Administrators can check the recorded agent from power task details. See its outcome, worker return, cancellation request and outstanding commands separately from the stored task result.
 - Host details and System Health show the last reported agent version and source revision. Expand the short revision to compare full commits during a rolling upgrade. Older or unstamped agents show “Revision unavailable”.

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { loginAsAdmin } from './_helpers';
+import { loginAsAdmin, loginAsAdminMobile } from './_helpers';
 import { holdAnswers, mockGet, refreshQueries } from './_queries';
 
 // The phone lists may say "none" only after a successful answer (issue #138).
@@ -18,24 +18,20 @@ for (const list of [
   const claims = /^(No (hosts|VMs|audit events) (yet|match)\.|Most recent 0 of 0 events\.)$/;
 
   test(`${list.path}: failed, slow and empty lists differ`, async ({ page }) => {
-    await loginAsAdmin(page);
+    await loginAsAdminMobile(page);
     const api = await mockGet(page, list.api, list.none);
     api.status = 503;
     await page.goto(list.path);
-    if (list.path !== '/m/activity') {
-      await expect(page.getByRole('alert')).toHaveText(list.path === '/m/hosts' ? 'Failed to load hosts.' : 'Failed to load VMs.');
-      await expect(page.getByRole('button', { name: 'Retry' })).toBeEnabled();
-    } else {
-      await expect(page.getByText(/^Failed to load .* Refresh the page to retry\.$/)).toBeVisible();
-    }
+    const resource = list.path === '/m/activity' ? 'audit log' : list.path === '/m/hosts' ? 'hosts' : 'VMs';
+    await expect(page.getByRole('alert')).toHaveText(`Failed to load ${resource}.`);
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeEnabled();
     await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
     await expect(page.getByText(claims)).toHaveCount(0);
 
     api.status = 200;
     const release = holdAnswers(api);
     try {
-      if (list.path !== '/m/activity') await page.getByRole('button', { name: 'Retry' }).click();
-      else await page.reload();
+      await page.getByRole('button', { name: 'Retry' }).click();
       await expect(page.getByText(/^Loading/).first()).toBeVisible();
       await expect(page.getByText(claims)).toHaveCount(0);
     } finally { release(); }
@@ -44,7 +40,7 @@ for (const list of [
 
   test(`${list.path}: a failed refresh keeps the last known list`, async ({ page }) => {
     await page.clock.install();
-    await loginAsAdmin(page);
+    await loginAsAdminMobile(page);
     const api = await mockGet(page, list.api, list.full);
     await page.goto(list.path);
     await expect(page.getByText(list.entry, { exact: true })).toBeVisible();
@@ -136,7 +132,7 @@ test('/m: a Viewer gets only the tabs they may open', async ({ page, browser }) 
 
 test('/m/activity: a permission refusal replaces the cached feed', async ({ page }) => {
   await page.clock.install();
-  await loginAsAdmin(page);
+  await loginAsAdminMobile(page);
   const api = await mockGet(page, /\/api\/audit\?/, { events: [event], total: 1 });
   await page.goto('/m/activity');
   await expect(page.getByText(event.action, { exact: true })).toBeVisible();
@@ -144,5 +140,6 @@ test('/m/activity: a permission refusal replaces the cached feed', async ({ page
   await refreshQueries(page);
   await expect(page.getByRole('alert')).toHaveText('You do not have permission to view Activity.');
   await expect(page.getByText(event.action, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Refresh|Retry/ })).toHaveCount(0);
   await expect(page.getByText(/Showing the last known/)).toHaveCount(0);
 });
