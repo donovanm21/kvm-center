@@ -48,7 +48,7 @@ export function RolesTab() {
                   </td>
                   <td style={{ color: 'var(--text-muted)' }}>{r.description || '—'}</td>
                   <td>
-                    {r.permissions.length === 0 ? (
+                    {!r.permissions?.length ? (
                       <span style={{ color: 'var(--text-faded)', fontSize: 11 }}>none</span>
                     ) : (
                       r.permissions.map((p) => (
