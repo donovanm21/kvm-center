@@ -235,7 +235,13 @@ func (s *Store) GroupMemberCounts() map[string]int {
 		counts[gid] = 0
 	}
 	for _, u := range s.users {
+		// Match GroupMembers even when a record repeats a group ID.
+		seen := make(map[string]struct{}, len(u.GroupIDs))
 		for _, gid := range u.GroupIDs {
+			if _, duplicate := seen[gid]; duplicate {
+				continue
+			}
+			seen[gid] = struct{}{}
 			counts[gid]++
 		}
 	}
