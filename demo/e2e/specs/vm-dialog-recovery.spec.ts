@@ -2,16 +2,18 @@ import { test, expect } from '@playwright/test';
 import { loginAsAdminMobile } from './_helpers';
 import { holdAnswers, mockGet, refreshQueries } from './_queries';
 
-for (const [action, permission] of [
+for (const [action, permission, connected] of [
   ['Snapshot', 'vm.view'],
   ['Snapshot', 'vm.snapshot'],
   ['Revert', 'vm.snapshot'],
   ['Delete', 'vm.snapshot'],
+  ['Delete', 'vm.snapshot', 'connected'],
   ['Migrate', 'vm.migrate'],
   ['Delete VM', 'vm.delete'],
 ]) {
-  test(`${action} stays closed after ${permission} returns`, async ({ page, request }) => {
-    await page.clock.install();
+  test(`${action} stays closed after ${permission} returns${connected ? " on a live stream" : ""}`, async ({ page, request }) => {
+    if (connected) test.setTimeout(75_000);
+    else await page.clock.install();
     await loginAsAdminMobile(page);
     const suffix = Date.now();
     const name = 'VM operator ' + suffix;
@@ -27,7 +29,7 @@ for (const [action, permission] of [
     expect((await page.request.post('/api/auth/login', { data: user })).ok()).toBe(true);
     const [vm] = await (await page.request.get('/api/vms')).json();
     // Refuse each stream connection on demand to trigger a real session refresh.
-    const stream = permission === 'vm.view' ? null : await mockGet(page, '**/api/events', {});
+    const stream = connected || permission === 'vm.view' ? null : await mockGet(page, '**/api/events', {});
     if (stream) stream.status = 403;
     let release = stream && holdAnswers(stream);
     const snapshotRow = action === 'Revert' || action === 'Delete';
@@ -49,6 +51,7 @@ for (const [action, permission] of [
     };
     const update = async (grants: string[]) => {
       expect((await request.put('/api/roles/' + id, { data: { name, permissions: grants } })).ok()).toBe(true);
+      if (connected) return;
       if (!stream || !release) return refreshQueries(page);
       const refreshed = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
       release();
@@ -60,13 +63,17 @@ for (const [action, permission] of [
       if (!grants.includes(permission)) await page.clock.fastForward(6000);
     };
     await openAction();
-    await update(stream ? ['host.view', 'vm.view'] : ['host.view']);
-    if (stream) await expect(page.locator('.object-path [aria-current]')).toHaveText(snapshotRow ? 'Snapshots' : vm.name);
+    let sessionReads = 0;
+    page.on('request', r => { if (r.url().endsWith('/api/auth/me')) sessionReads++; });
+    await update(stream || connected ? ['host.view', 'vm.view'] : ['host.view']);
+    if (connected) await expect(rowButton).toBeDisabled({ timeout: 25_000 });
+    if (stream || connected) await expect(page.locator('.object-path [aria-current]')).toHaveText(snapshotRow ? 'Snapshots' : vm.name);
     else await expect(page.getByText('VM inventory unavailable. Retry by refreshing the page.')).toBeVisible();
     await expect(dialog).toHaveCount(0);
     if (snapshotRow) await expect(rowButton).toBeDisabled();
     await update(permissions);
-    if (snapshotRow) await expect(rowButton).toBeEnabled();
+    if (snapshotRow) await expect(rowButton).toBeEnabled({ timeout: connected ? 25_000 : 8_000 });
+    if (connected) expect(sessionReads).toBe(0);
     await expect(page.locator('.object-path [aria-current]')).toHaveText(snapshotRow ? 'Snapshots' : vm.name);
     await expect(dialog).toHaveCount(0);
     await openAction();

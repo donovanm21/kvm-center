@@ -60,7 +60,11 @@ const RETRY_MS = 5_000;
  * session ended. onRefused is called then, to check the session, and a new
  * stream is opened a little later.
  */
-export function subscribeToServerEvents(qc: QueryClient, onRefused: () => void): () => void {
+export function subscribeToServerEvents(
+  qc: QueryClient,
+  onRefused: () => void,
+  onPermissions: (id: string, permissions: string[]) => void,
+): () => void {
   setSSEStatus('connecting');
   let es: EventSource;
   let retry: number | undefined;
@@ -96,6 +100,13 @@ export function subscribeToServerEvents(qc: QueryClient, onRefused: () => void):
     for (const type of Object.keys(INVALIDATION_MAP)) {
       es.addEventListener(type, () => invalidate(type));
     }
+    es.addEventListener('permissions', (event) => {
+      const data = JSON.parse(event.data);
+      if (typeof data?.user_id === 'string' && Array.isArray(data.permissions)
+        && data.permissions.every((p: unknown) => typeof p === 'string')) {
+        onPermissions(data.user_id, data.permissions);
+      }
+    });
     es.onopen = onOpen;
     es.onerror = () => {
       // The topbar pill shows "reconnecting…" while we wait.
