@@ -61,6 +61,10 @@ func TestMongoIntegrationLegacyImportFreshDestination(t *testing.T) {
 			t.Fatal(err)
 		}
 		closeBootBackend(selected)
+		// Restart before Store hydration, as if the process stopped after import.
+		if next, err := bootstrapBackend("", "", path); err == nil || next != nil {
+			t.Fatal("restart without MongoDB configuration selected JSON")
+		}
 		got, err := b.Load(ctx)
 		if err != nil || len(got.Hosts) != 1 || got.Hosts["source"] == nil {
 			t.Fatalf("import on boot %d: %v", i, err)

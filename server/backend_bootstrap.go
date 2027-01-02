@@ -183,6 +183,11 @@ func importBootSource(ctx context.Context, path string, dst Backend, overlayRest
 	if err := os.Rename(path, path+".migrated"); err != nil {
 		return errors.New("Mongo migration completed but source archive failed. Startup stopped for recovery")
 	}
+	// The source is now archived. A stop before Store hydration must not
+	// allow a restart without Mongo configuration to open an empty JSON store.
+	if err := recordMongoBackend(path); err != nil {
+		return errors.New("Mongo migration completed but backend selection could not be recorded. Startup stopped for recovery")
+	}
 	if err := os.Remove(pending); err != nil {
 		return errors.New("Mongo migration completed but the import marker could not be cleared")
 	}
@@ -198,8 +203,8 @@ func initializeBootStore(backend Backend, dataFile string) (*Store, error) {
 		return nil, fmt.Errorf("%s store hydration failed; startup stopped", backend.Name())
 	}
 	if backend.Name() == "mongo" {
-		// Compatible with the existing private checkout's data.json.backend marker.
-		// Record only after initialization; failure must not silently lose the guard.
+		// Imports already recorded the selection before clearing their guard.
+		// Other Mongo starts first record it here, after successful hydration.
 		if err := recordMongoBackend(dataFile); err != nil {
 			closeBootBackend(backend)
 			return nil, errors.New("cannot record Mongo backend selection; startup stopped")

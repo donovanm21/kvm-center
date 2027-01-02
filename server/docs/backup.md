@@ -120,7 +120,11 @@ fresh destination. Keep other writers stopped throughout the import.
 
 For the default data path, a successful import archives the source as
 `data.json.migrated`. Preserve any earlier archive separately before a
-new import. A remaining `data.json.importing` marker stops startup.
+new import. The server records MongoDB in `data.json.backend` before
+clearing the import marker. If startup reports missing MongoDB configuration,
+restore the connection settings for the verified destination before restarting.
+
+A remaining `data.json.importing` marker stops startup.
 Preserve the source, archive and destination for diagnosis. After a
 partial write, restore the pre-import volume and retry against a fresh
 database. If the import completed, verify the destination and archived
