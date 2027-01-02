@@ -123,7 +123,13 @@ func (c *outcomeCache) lookup(id string) (status int, body []byte, cachedAt time
 	if !IsTerminalOpState(op.State) {
 		return 0, nil, time.Time{}, false
 	}
-	return synthesizeOutcomeFromOp(op)
+	status, body, cachedAt, ok = synthesizeOutcomeFromOp(op)
+	if op.State == OpStateUnknown {
+		// A duplicate command must still be refused, but a poll has no
+		// final HTTP status to report. A synthetic 500 ends reconciliation.
+		status = 0
+	}
+	return status, body, cachedAt, ok
 }
 
 // recorderWriter captures the response bytes + status so the outcome

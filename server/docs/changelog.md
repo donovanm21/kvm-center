@@ -47,6 +47,7 @@ history for per-commit detail.
 - `/health` answers 503 only when the server cannot reach its database. Before, a single offline hypervisor was enough, and orchestrators that restart unhealthy containers restarted the server for it. `overall` in the answer still tells the state of the whole system: monitors that watched the status code for hypervisors should use it.
 
 ### Fixed
+- After an agent restart, checking a command whose result is still unknown no longer reports a definite failure. The server keeps checking until the deadline.
 - Settings → Users now shows each role and local group once when an account contains repeated assignment IDs.
 - Settings → Groups refreshes member counts after you create, edit or delete a user (#792).
 - Groups counts each member once even when an account lists the same group more than once (#795).

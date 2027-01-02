@@ -734,6 +734,9 @@ func handleCommandOutcome(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(body, &parsed)
 	resp.Message = parsed.Message
+	if resp.Outcome == "unknown" {
+		resp.Message = cmp.Or(parsed.Error, parsed.Message)
+	}
 	if resp.Outcome == "failed" {
 		if parsed.Error != "" {
 			resp.Error = parsed.Error
