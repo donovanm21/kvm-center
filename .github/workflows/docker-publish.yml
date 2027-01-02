@@ -97,6 +97,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Multi-arch build + push
+        id: image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -147,6 +148,7 @@ jobs:
 
       # Only now, so that they stay on the last good version when the test fails.
       - name: Move the rolling tags
+        id: rolling
         env:
           REPO: thedon21/kvm-center
           V: ${{ steps.ver.outputs.version }}
@@ -167,6 +169,7 @@ jobs:
           readme-filepath: ./docs/dockerhub-description.md
 
       - name: Cosign sign (version-tagged manifest)
+        id: sign
         env:
           COSIGN_KEY: ${{ secrets.COSIGN_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
@@ -255,16 +258,15 @@ jobs:
           ────────────────────────────────
           docker-publish summary (github mirror)
           ────────────────────────────────
-          tags pushed:
-            thedon21/kvm-center:$V
-            thedon21/kvm-center:$MM
-            thedon21/kvm-center:$MAJ
-            thedon21/kvm-center:latest
-          arches:   linux/amd64, linux/arm64
-          smoke:    ${{ steps.smoke.outcome }}
-          cosign:   signed thedon21/kvm-center:$V
-
-          verify:
-            cosign verify --key https://raw.githubusercontent.com/donovanm21/kvm-center/main/docs/security/cosign.pub thedon21/kvm-center:$V
-          ────────────────────────────────
+          version image: ${{ steps.image.outcome }}
+          amd64 smoke:   ${{ steps.smoke.outcome }}
+          rolling tags:  ${{ steps.rolling.outcome }}
+          cosign:        ${{ steps.sign.outcome }}
           EOF
+          if [ -n "$V" ]; then
+            echo "Target image: thedon21/kvm-center:$V (linux/amd64, linux/arm64)"
+            echo "Rolling tag targets: $MM, $MAJ, latest"
+          fi
+          if [ "${{ steps.sign.outcome }}" = "success" ]; then
+            echo "Verify: cosign verify --key https://raw.githubusercontent.com/donovanm21/kvm-center/main/docs/security/cosign.pub thedon21/kvm-center:$V"
+          fi

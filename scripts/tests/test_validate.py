@@ -570,6 +570,21 @@ class PublicationTests(unittest.TestCase):
         docker = (workflows / "docker-publish.yml").read_text()
         self.assertLess(docker.index("id: smoke"), docker.index(":latest\""))
 
+    def test_docker_summary_reports_actual_publication_outcomes(self):
+        workflow = (SCRIPT.parent.parent / ".github/workflows/docker-publish.yml").read_text()
+        steps, summary = workflow.split("      - name: Summary\n")
+        self.assertIn("if: always()", summary)
+        self.assertNotIn("tags pushed:", summary)
+        self.assertNotIn("cosign:   signed", summary)
+        for step, command in (("image", "docker/build-push-action@"),
+                              ("smoke", "docker run --rm"),
+                              ("rolling", "imagetools create"),
+                              ("sign", "cosign sign --yes")):
+            with self.subTest(step=step):
+                block, = (block for block in steps.split("      - name: ") if command in block)
+                self.assertIn(f"id: {step}\n", block)
+                self.assertIn("${{ steps." + step + ".outcome }}", summary)
+
 
 class CIWaitTests(unittest.TestCase):
     def run_gate(self, result, max_wait="1"):
