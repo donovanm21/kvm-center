@@ -321,3 +321,75 @@ func TestMongoBootstrapKeepsEarlierArchive(t *testing.T) {
 		t.Fatal("prior archive overwritten")
 	}
 }
+
+func TestMongoBootstrapImportedSourceRequiresMongoBeforeHydration(t *testing.T) {
+	for _, prior := range []string{"absent", "json"} {
+		t.Run(prior, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "data.json")
+			raw := []byte(`{"hosts":{"source":{"id":"source"}}}`)
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if prior == "json" {
+				if err := os.WriteFile(path+".backend", []byte("json\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f := &bootFixtureBackend{ready: true, data: &persistData{}}
+			b, err := bootstrapBackendWith(context.Background(), "configured", path, func() Backend { return f }, bootNoDelay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Simulate a stop between bootstrapBackend and initializeBootStore in main.
+			closeBootBackend(b)
+			if data, err := os.ReadFile(path + ".migrated"); err != nil || !bytes.Equal(data, raw) || f.data.Hosts["source"] == nil {
+				t.Fatal("import did not preserve the source")
+			}
+			if _, err := os.Stat(path + ".importing"); !os.IsNotExist(err) {
+				t.Fatal("completed import still pending")
+			}
+			if next, err := bootstrapBackendWith(context.Background(), "", path, nil, nil); err == nil || next != nil {
+				t.Fatal("restart selected JSON after the source moved to MongoDB")
+			}
+			next, err := bootstrapBackendWith(context.Background(), "configured", path, func() Backend { return f }, bootNoDelay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeBootBackend(next)
+			s, err := initializeBootStore(next, path)
+			if err != nil || len(s.hosts) != 1 || s.hosts["source"] == nil {
+				t.Fatalf("configured restart lost inventory: %v", err)
+			}
+		})
+	}
+}
+
+func TestMongoBootstrapImportKeepsGuardOnMarkerFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	raw := []byte(`{"hosts":{"source":{"id":"source"}}}`)
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".backend", 0700); err != nil {
+		t.Fatal(err)
+	}
+	f := &bootFixtureBackend{ready: true, data: &persistData{}}
+	start := func() (Backend, error) {
+		return bootstrapBackendWith(context.Background(), "configured", path, func() Backend { return f }, bootNoDelay)
+	}
+	if b, err := start(); b != nil || err == nil || f.closes != 1 {
+		t.Fatal("accepted import without a selection marker")
+	}
+	if got, err := os.ReadFile(path + ".migrated"); err != nil || !bytes.Equal(got, raw) || f.data.Hosts["source"] == nil {
+		t.Fatal("missing archive or imported host")
+	}
+	if err := os.Remove(path + ".backend"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := start(); b != nil || err == nil {
+		t.Fatal("restart ignored incomplete import")
+	}
+	if b, err := bootstrapBackendWith(context.Background(), "", path, nil, nil); b != nil || err == nil {
+		t.Fatal("JSON startup ignored incomplete import")
+	}
+}
