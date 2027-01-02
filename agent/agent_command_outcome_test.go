@@ -7,6 +7,7 @@ package main
 //   4. return 400 when request_id is missing.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -122,4 +123,30 @@ func doGet(t *testing.T, target string) *httptest.ResponseRecorder {
 	rr := httptest.NewRecorder()
 	handleCommandOutcome(rr, req)
 	return rr
+}
+
+func TestCommandOutcome_InterruptedMigrationStaysUnknown(t *testing.T) {
+	store := withOpsStore(t)
+	resetOutcomes(t)
+	deps, probe := newReconcileDeps(t)
+	probe.now = time.Now()
+	ctx := context.Background()
+	op := Operation{RequestID: "req_interrupted", Action: "MIGRATE", VMName: "vm1", State: OpStateRunning, SubmittedAt: probe.now}
+	if err := store.Insert(ctx, op); err != nil {
+		t.Fatal(err)
+	}
+	reconcileBootRow(ctx, store, &op, deps)
+	saved, err := store.Get(ctx, op.RequestID)
+	if err != nil || saved == nil || saved.State != OpStateUnknown || saved.Error == "" {
+		t.Fatalf("expected an unresolved migration after recovery, got %+v, %v", saved, err)
+	}
+
+	rr := doGet(t, "/command-outcome?request_id="+op.RequestID)
+	var got models.CommandOutcomeResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if rr.Code != http.StatusOK || got.RequestID != op.RequestID || got.Outcome != "unknown" || got.StatusCode != 0 || got.Message != saved.Error {
+		t.Fatalf("polling an unresolved migration returned HTTP %d, %+v", rr.Code, got)
+	}
 }
